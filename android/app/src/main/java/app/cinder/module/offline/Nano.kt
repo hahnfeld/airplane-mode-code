@@ -83,11 +83,48 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
         }
     })
 
-    /** AICore's word on [which]: a [FeatureStatus], or UNAVAILABLE if it can't be asked. */
-    fun availability(which: Which): Int = runCatching {
+    /** Why [availability] last found a model unavailable, when asking failed outright rather than AICore saying so. */
+    private val problems = java.util.concurrent.ConcurrentHashMap<Which, String>()
+
+    /** AICore's word on [which]: a [FeatureStatus], or UNAVAILABLE if it can't be asked ([problem] then says why). */
+    fun availability(which: Which): Int = try {
         val c = models[which]?.client ?: client(which)
-        try { ask { c.checkStatus() } } finally { if (models[which] == null) c.close() }
-    }.getOrElse { Log.w(TAG, "checkStatus(${which.id}) failed", it); FeatureStatus.UNAVAILABLE }
+        val status = try { ask { c.checkStatus() } } finally { if (models[which] == null) c.close() }
+        problems.remove(which)
+        status
+    } catch (e: Throwable) {   // a missing class or a refused binding is as much "unavailable" as an exception
+        Log.w(TAG, "checkStatus(${which.id}) failed", e)
+        problems[which] = describe(e)
+        FeatureStatus.UNAVAILABLE
+    }
+
+    /** What went wrong asking about [which], if asking is what failed. */
+    fun problem(which: Which): String? = problems[which]
+
+    /**
+     * What a failed lookup can't say for itself: whether AICore is on the phone and which version,
+     * and what it says of the model an app gets without choosing one.
+     */
+    fun environment(): List<String> = listOf(
+        "AICore app: " + runCatching { ctx.packageManager.getPackageInfo(AICORE, 0).let { "${it.versionName} (${it.longVersionCode})" } }
+            .getOrElse { "not found (${it.javaClass.simpleName})" },
+        "AICore's default model: " + try {
+            val c = Generation.getClient()
+            try { STATUS[ask { c.checkStatus() }] ?: "unknown" } finally { c.close() }
+        } catch (e: Throwable) { "asking failed: ${describe(e)}" },
+        "this app: ${ctx.packageName}, targets API ${ctx.applicationInfo.targetSdkVersion}, on ${Build.MODEL}, Android " +
+            "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+    )
+
+    /** An error from AICore or on the way to it, with AICore's own codes where it gave them. */
+    private fun describe(e: Throwable): String {
+        val ai = generateSequence(e) { it.cause }.filterIsInstance<GenAiException>().firstOrNull()
+        val what = if (e is kotlinx.coroutines.TimeoutCancellationException) "AICore didn't answer in ${ASK_MS / 1000} s"
+            else "${e.javaClass.simpleName}: ${e.message ?: "no message"}"
+        val cause = e.cause?.takeIf { it !== ai && it !== e }?.let { "; caused by ${it.javaClass.simpleName}: ${it.message}" }.orEmpty()
+        return (ai?.let { "AICore error ${it.errorCode} (its own code ${runCatching { it.aiCoreErrorCode }.getOrNull()}, type " +
+            "${runCatching { it.aiCoreErrorType }.getOrNull()}), " } ?: "") + (what + cause).take(400)
+    }
 
     /** [which], if it's downloaded: with its name, token limit and features as AICore reports them. */
     @Synchronized fun model(which: Which): Model? {
@@ -159,10 +196,12 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
             val state = availability(which)
             val model = if (state == FeatureStatus.AVAILABLE) model(which) else null
             installed.put(JSONObject().put("id", which.id).put("label", which.label).put("status", STATUS[state] ?: "unknown ($state)")
+                .put("problem", problem(which) ?: JSONObject.NULL)
                 .put("name", model?.name ?: JSONObject.NULL).put("token_limit", model?.limit ?: JSONObject.NULL)
                 .put("features", JSONArray(model?.features.orEmpty().map { FEATURES[it] ?: "feature $it" })))
         }
         return JSONObject().put("models", installed).put("default", Which.default.id).put("on_screen", visible())
+            .put("environment", JSONArray(environment()))
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
     }
 
@@ -412,6 +451,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
             out("Cinder Lite offline model test")
             out("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             if (!nano.visible()) out("! Cinder Lite isn't on screen: AICore will refuse. Run this from the Shell tab and stay on it.")
+            nano.environment().forEach(out)
             out("")
             out("== Models")
             val ready = Which.all.mapNotNull { which ->
@@ -420,7 +460,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
                 out("${which.id}: ${STATUS[state] ?: state}" + (model?.let {
                     ", ${it.name ?: "unnamed"}, token limit ${it.limit ?: "not reported"}, features: " +
                         it.features.joinToString(", ") { f -> FEATURES[f] ?: "$f" }.ifEmpty { "none reported" }
-                } ?: ""))
+                } ?: nano.problem(which)?.let { " — $it" } ?: ""))
                 model
             }
             if (ready.isEmpty()) return out("\nNo model is ready. In the AICore app, download one, then run this again.")
@@ -571,6 +611,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
 
     private companion object {
         const val TAG = "cinder-offline"
+        const val AICORE = "com.google.android.aicore"
         const val ASK_MS = 20_000L
         const val TEST_MS = 10 * 60_000L
         /** How long a request waits for Cinder Lite to come back on screen. */

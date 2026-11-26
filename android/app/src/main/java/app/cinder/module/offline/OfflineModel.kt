@@ -46,8 +46,13 @@ object OfflineModel : Module {
 
     override fun steps(ctx: Context, sandbox: Sandbox) = listOf(
         Step.work("Find Gemini Nano on this phone", "Through AICore, Android's own service for on-device models.",
-            done = { status(ctx) != FeatureStatus.UNAVAILABLE }) {
-            if (refresh(ctx) == FeatureStatus.UNAVAILABLE) error(NO_MODEL)
+            done = { status(ctx) != FeatureStatus.UNAVAILABLE }) { log ->
+            if (refresh(ctx) != FeatureStatus.UNAVAILABLE) return@work
+            // What AICore actually said, model by model: under Details, and the first of it in the row itself.
+            val nano = engine(ctx)
+            val said = Nano.Which.all.map { "${it.id}: ${nano.problem(it) ?: "AICore says it's unavailable to this app"}" } + nano.environment()
+            said.forEach(log)
+            error("$NO_MODEL\n\n${said.joinToString("\n")}")
         },
         Step.work("Download the model", "A few GB, fetched and kept by AICore, not Cinder Lite. Wi-Fi recommended.",
             download = true, done = { status(ctx) == FeatureStatus.AVAILABLE }) { log ->

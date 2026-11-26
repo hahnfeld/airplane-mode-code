@@ -45,6 +45,10 @@ def status():
             limit = m["token_limit"]
             line += f"  {m['name'] or 'unnamed'}, {str(limit) + ' tokens' if limit else 'limit not reported'}"
             line += "; " + (", ".join(m["features"]) or "no features reported")
+        if m.get("problem"):
+            line += "  (" + m["problem"] + ")"
+        print(line)
+    for line in s.get("environment", []):
         print(line)
     print("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
     if not s["on_screen"]:
