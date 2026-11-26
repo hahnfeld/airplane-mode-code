@@ -51,23 +51,26 @@ unset ANTHROPIC_API_KEY
 # One model for everything, background requests and subagents included: AICore keeps one loaded.
 export ANTHROPIC_MODEL="$model" ANTHROPIC_DEFAULT_HAIKU_MODEL="$model" CLAUDE_CODE_SUBAGENT_MODEL="$model"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME="Background requests" ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION="$model"
-# /model's own three entries, pointed at the models AICore offers this app on this phone, each as
-# AICore describes it: its name for the model and its context when it's ready, its state when not.
+# /model lists the models AICore has ready for this app on this phone, each as AICore describes it:
+# its own name for the model, and its context. They go in Claude Code's three named entries, and
+# availableModels keeps the list to them: an entry left over, or a model that isn't ready, isn't shown.
 # (AICore's API has no list of models, only "is this one there": the bridge asks about each. Claude
 # Code can ask a gateway for its models too, but only lists ones named like Claude's.)
-offered=$(printf %s "$status" | jq -r '.models[] | select(.status != "unavailable") | [.id, .label,
-  (if .status == "ready" then "\(.name // "on this phone") · \(.token_limit // "?") tokens"
-   else "\(.status) · offline download \(.id | sub("^nano-"; ""))" end)] | @tsv')
-# An entry left over (fewer than three models) is the model in use again, never one of Claude's own names.
+offered=$(printf %s "$status" | jq -r '.models[] | select(.status == "ready")
+  | [.id, .label, "\(.name // "on this phone") · \(.token_limit // "?") tokens"] | @tsv')
 tab=$(printf '\t')
 for slot in OPUS SONNET FABLE; do
   line=$(printf '%s\n' "$offered" | sed -n 1p)
   offered=$(printf '%s\n' "$offered" | sed 1d)
-  [ -n "$line" ] || line="$model${tab}$model${tab}in use"
+  [ -n "$line" ] || line="nano-none${tab}Not on this phone${tab}not available"
   id=${line%%"$tab"*}; rest=${line#*"$tab"}
   export "ANTHROPIC_DEFAULT_${slot}_MODEL=$id" "ANTHROPIC_DEFAULT_${slot}_MODEL_NAME=${rest%%"$tab"*}" \
     "ANTHROPIC_DEFAULT_${slot}_MODEL_DESCRIPTION=${rest#*"$tab"}"
 done
+# The Claude tab's own settings (its notification hooks), plus that list.
+settings=/tmp/claude-offline-settings.json
+jq --argjson ready "$(printf %s "$status" | jq -c '[.models[] | select(.status == "ready") | .id]')" \
+  '. + {availableModels: $ready}' /usr/local/libexec/cinder-settings.json > "$settings"
 # The context Claude Code plans around. Told of a small one (8,000 tokens, tried) it stops to summarise
 # the conversation after every turn, each time a slow request to the model; told of 32,000 it doesn't.
 # So it's never told of less, and when the model takes less the bridge drops the oldest turns itself.
@@ -95,6 +98,6 @@ mkdir -p -m 700 /tmp/cc-socks
 # small model can keep straight, and no MCP servers: each tool's description is prompt the model has to
 # read. Permission prompts are the plain kind: auto mode would ask the model to judge every command.
 exec /root/.local/bin/claude --messaging-socket-path "/tmp/cc-socks/$$.sock" \
-  --settings /usr/local/libexec/cinder-settings.json \
+  --settings "$settings" \
   --append-system-prompt "$brief" \
   --tools "Bash,Read,Edit,Write,Glob,Grep" --strict-mcp-config --permission-mode default "$@"
