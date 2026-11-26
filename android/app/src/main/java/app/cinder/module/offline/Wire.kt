@@ -312,6 +312,128 @@ object TextTools {
     }
 }
 
+/**
+ * Gemma's own way of asking for a tool, in the control tokens AICore spells out as text:
+ *   <ctrl42>call:Bash{command:<ctrl46>ls -la /<ctrl46>}<ctrl43>
+ * (<ctrl42> and <ctrl43> open and close a call; <ctrl46> quotes a string). AICore's function calling
+ * hands the call over properly and also streams this, which Claude Code would show as the model's
+ * words. Asked to write a <tool_call> block instead, the full model writes this anyway. So it's
+ * always taken out of the text, and read as a call when AICore didn't supply one.
+ */
+class CallMarkup(private val onText: (String) -> Unit) {
+    private val held = StringBuilder()
+    private val spans = mutableListOf<String>()
+    private var inside = false
+
+    fun feed(chunk: String) {
+        held.append(chunk)
+        while (true) {
+            if (inside) {
+                val end = held.indexOf(CLOSE)
+                if (end < 0) return
+                spans += held.substring(0, end)
+                held.delete(0, end + CLOSE.length)
+                inside = false
+            } else {
+                val at = held.indexOf(OPEN)
+                if (at < 0) {
+                    // Keep back only what could still grow into the opening token.
+                    var keep = minOf(held.length, OPEN.length - 1)
+                    while (keep > 0 && !OPEN.startsWith(held.substring(held.length - keep))) keep--
+                    return emit(held.length - keep)
+                }
+                emit(at)
+                held.delete(0, OPEN.length)
+                inside = true
+            }
+        }
+    }
+
+    private fun emit(upTo: Int) {
+        if (upTo <= 0) return
+        onText(held.substring(0, upTo))
+        held.delete(0, upTo)
+    }
+
+    /** The calls that were written out. Markup that doesn't read as a call is passed on as the text it is. */
+    fun finish(): List<Piece.Call> {
+        if (inside) spans += held.toString() else emit(held.length)
+        held.setLength(0)
+        return spans.mapNotNull { span -> parse(span) ?: null.also { onText(OPEN + span + CLOSE) } }
+    }
+
+    private fun parse(span: String): Piece.Call? {
+        val match = Regex("""^\s*call:([\w.-]+)\s*\{(.*)\}\s*$""", RegexOption.DOT_MATCHES_ALL).find(span) ?: return null
+        return runCatching { Piece.Call(newId(), match.groupValues[1], Reader(match.groupValues[2]).members(end = null)) }.getOrNull()
+    }
+
+    /** The arguments: JSON's shape, but with bare keys, <ctrl46> for quotes, and sometimes no quotes at all. */
+    private class Reader(private val s: String) {
+        private var i = 0
+
+        fun members(end: Char?): JSONObject {
+            val out = JSONObject()
+            while (true) {
+                skipSpace()
+                if (i >= s.length || s[i] == end) { i++; return out }
+                val colon = s.indexOf(':', i).takeIf { it >= 0 } ?: error("no key")
+                val key = s.substring(i, colon).trim().trim('"').removeSurrounding(QUOTE)
+                i = colon + 1
+                out.put(key, value(inObject = true))
+                skipSpace()
+                if (i < s.length && s[i] == ',') i++
+            }
+        }
+
+        private fun value(inObject: Boolean): Any {
+            skipSpace()
+            return when {
+                s.startsWith(QUOTE, i) -> {
+                    val close = s.indexOf(QUOTE, i + QUOTE.length).takeIf { it >= 0 } ?: s.length
+                    s.substring(i + QUOTE.length, close).also { i = minOf(s.length, close + QUOTE.length) }
+                }
+                i < s.length && s[i] == '{' -> { i++; members(end = '}') }
+                i < s.length && s[i] == '[' -> {
+                    i++
+                    val out = JSONArray()
+                    while (true) {
+                        skipSpace()
+                        if (i >= s.length || s[i] == ']') { i++; break }
+                        out.put(value(inObject = false))
+                        skipSpace()
+                        if (i < s.length && s[i] == ',') i++
+                    }
+                    out
+                }
+                else -> {
+                    // Unquoted: a number or true/false, or a string the model didn't quote, which runs to
+                    // the next "key:" (it may have commas of its own) or the closing bracket.
+                    val rest = s.substring(i)
+                    val stop = (if (inObject) Regex(""",\s*[\w-]+\s*:|\}""") else Regex("""[,\]]""")).find(rest)?.range?.first ?: rest.length
+                    val bare = rest.substring(0, stop).trim()
+                    i += stop
+                    bare.toLongOrNull()?.let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) it.toInt() else it } ?: bare.toDoubleOrNull()
+                        ?: when (bare) { "true" -> true; "false" -> false; "null" -> JSONObject.NULL; else -> bare.trim('"') }
+                }
+            }
+        }
+
+        private fun skipSpace() { while (i < s.length && s[i].isWhitespace()) i++ }
+    }
+
+    private companion object {
+        const val OPEN = "<ctrl42>"
+        const val CLOSE = "<ctrl43>"
+        const val QUOTE = "<ctrl46>"
+    }
+}
+
+/** [calls] with each tool's name as it was offered: a small model will call bash for Bash. */
+fun List<Piece.Call>.named(tools: List<Tool>): List<Piece.Call> = map { call ->
+    val offered = tools.firstOrNull { it.name.equals(call.name, ignoreCase = true) }?.name
+    if (offered == null || offered == call.name) call else Piece.Call(call.id, offered, call.input)
+}
+
 private val idChars = ('a'..'z') + ('A'..'Z') + ('0'..'9')
 
 /** A tool_use id in Anthropic's shape, for calls the model didn't number itself. */

@@ -265,7 +265,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
             }
             if (!awaitScreen(reply)) return
             val error = try {
-                return generate(model, request, native, reply, tokens ?: estimate(chat))
+                return generate(model, request, native, reply, tokens ?: estimate(chat), chat.tools)
             } catch (e: CancellationException) {
                 return   // the client went away
             } catch (e: Exception) {
@@ -279,8 +279,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
             when (code) {
                 GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> if (again) { Thread.sleep(1000); continue }
                 GenAiException.ErrorCode.BUSY -> if (again) { Thread.sleep(2000L * tries); continue }
-                // The limit AICore reported (or we assumed) was too generous for this request.
-                GenAiException.ErrorCode.REQUEST_TOO_LARGE -> if (again) { budget = budget * 3 / 4; continue }
+                // The limit AICore reported (or we assumed) was too generous for this request. Past its limit
+                // the preview answers with a plain compute error (seen at 46,847 tokens against 32,768).
+                GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> if (again) { budget = budget * 3 / 4; continue }
             }
             return reply.error(if (code == GenAiException.ErrorCode.BUSY) "overloaded_error" else "api_error", explain(code, error))
         }
@@ -301,9 +302,11 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
     }
 
     /** Runs [request] and passes what the model writes to [reply] as it comes: text, then any tool calls. */
-    private fun generate(model: Model, request: GenerateContentRequest, native: Boolean, reply: Reply, inputTokens: Int) {
+    private fun generate(model: Model, request: GenerateContentRequest, native: Boolean, reply: Reply, inputTokens: Int, tools: List<Tool>) {
         val calls = Collections.synchronizedList(mutableListOf<Piece.Call>())
         val scanner = if (native) null else TextTools.Scanner(reply::text)
+        // The model's own call markup comes out of the text first, whichever way tools were offered.
+        val markup = CallMarkup { text -> scanner?.feed(text) ?: reply.text(text) }
         var streamed = false
         val response = runBlocking {
             val job = coroutineContext[Job]
@@ -311,7 +314,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
                 override fun onNewText(text: String) {
                     if (reply.gone) { job?.cancel(); return }
                     streamed = true
-                    if (scanner != null) synchronized(scanner) { scanner.feed(text) } else reply.text(text)
+                    synchronized(markup) { markup.feed(text) }
                 }
 
                 override fun onNewFunctionCall(call: FunctionCall) { calls += piece(call) }
@@ -319,14 +322,18 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
         }
         val candidate = response.candidates.firstOrNull()
         // Whatever the callback wasn't given (some responses arrive whole) is in the response itself.
-        if (!streamed) candidate?.text?.takeIf { it.isNotEmpty() }?.let { text -> scanner?.feed(text) ?: reply.text(text) }
+        if (!streamed) candidate?.text?.takeIf { it.isNotEmpty() }?.let(markup::feed)
         if (calls.isEmpty()) candidate?.functionCalls?.forEach { calls += piece(it) }
+        // What AICore handed over as calls is the same thing as the markup: one or the other, not both.
+        val written = markup.finish()
+        if (calls.isEmpty()) calls += written
         scanner?.finish()?.let { calls += it }
         if (calls.isEmpty() && !reply.answered) reply.text("(The on-device model gave no answer.)")
-        calls.forEach(reply::call)
+        val named = calls.toList().named(tools)
+        named.forEach(reply::call)
         reply.finish(
             when {
-                calls.isNotEmpty() -> "tool_use"
+                named.isNotEmpty() -> "tool_use"
                 candidate?.finishReason == Candidate.FinishReason.MAX_TOKENS -> "max_tokens"
                 else -> "end_turn"
             }, inputTokens)
@@ -342,7 +349,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
             "AICore app's Settings has Bypass quota limits."
         GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "AICore's battery quota for Cinder Lite is used up for " +
             "now. For testing, the AICore app's Settings has Bypass quota limits."
-        GenAiException.ErrorCode.REQUEST_TOO_LARGE -> "The conversation is too long for the on-device model even after " +
+        GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> "The conversation is too long for the on-device model even after " +
             "trimming. /compact or /clear, or lower the limit: offline set limit <tokens>."
         GenAiException.ErrorCode.NOT_AVAILABLE, GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE, GenAiException.ErrorCode.AICORE_INCOMPATIBLE ->
             "AICore can't run this model right now (error $code). Update AICore in the Play Store, and check the model is " +
@@ -598,14 +605,15 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
             val candidate = response.candidates.firstOrNull()
             if (written.isEmpty()) written.append(candidate?.text.orEmpty())
             if (calls.isEmpty()) candidate?.functionCalls?.forEach { calls += nano.piece(it) }
-            var shown = written.toString()
-            if (text) {
-                val plain = StringBuilder()
-                val scanner = TextTools.Scanner { plain.append(it) }
-                scanner.feed(shown)
-                calls += scanner.finish()
-                shown = plain.toString()
-            }
+            // As the bridge reads a reply: the model's own call markup out of the text, then <tool_call> blocks.
+            val plain = StringBuilder()
+            val scanner = if (text) TextTools.Scanner { plain.append(it) } else null
+            val markup = CallMarkup { scanner?.feed(it) ?: plain.append(it) }
+            markup.feed(written.toString())
+            val marked = markup.finish()
+            if (calls.isEmpty()) calls += marked
+            scanner?.finish()?.let { calls += it }
+            val shown = plain.toString()
             return Answer(shown, calls, if (first == 0L) total else first, total)
         }
 
@@ -633,6 +641,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
         const val TAG = "cinder-offline"
         const val AICORE = "com.google.android.aicore"
         const val TRACE_LINES = 40
+        /** AICore's "inference failed: compute error", which has no name in ML Kit's own list. */
+        const val COMPUTE_ERROR = 5
         const val ASK_MS = 20_000L
         const val TEST_MS = 10 * 60_000L
         /** How long a request waits for Cinder Lite to come back on screen. */

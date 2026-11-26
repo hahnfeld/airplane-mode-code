@@ -563,9 +563,10 @@ on the phone's AI chip; with this module on, Cinder Lite serves it to Claude Cod
 Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the phone with
 `ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or changed.
 
-> **Status: not yet run on a phone.** It builds, and its bridge has been run against the real Claude
-> Code CLI (2.1.332) with a stand-in for the model: tool calls, streaming, `/model` and the launcher
-> all work there. What AICore itself accepts from an app is what `offline test` is for.
+> **Status: early.** Run on one phone, a Pixel 10 Pro on Android 17 with the AICore Developer
+> Preview. There, both preview models take 32,768 tokens and call tools through AICore's function
+> calling, and Claude Code lists files and runs commands at 6 to 16 seconds a turn. Longer tasks
+> haven't been tried.
 
 **What it needs.** A phone with AICore (Pixel 9 and later, and some others) and a locked bootloader.
 Google documents the stable models as taking under 4,000 tokens, which is less than Claude Code's
@@ -632,6 +633,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 
 - **Only while Cinder Lite is on screen.** AICore refuses apps in the background, a foreground
   service included. A request that arrives then waits for you to come back (up to half an hour).
+- **Every turn rereads the conversation.** AICore keeps nothing between requests (no prefix
+  caching in the preview), so the wait before the first word grows with the conversation. Measured
+  on the Pixel 10 Pro, full / fast model: 7 s / 3 s at 7,600 tokens, 16 s / 7 s at 15,000, 47 s / 21 s
+  at 31,000. `offline set limit 12000` keeps less of the conversation, for shorter waits.
 - **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
   tasks, lost on long ones. Text only: images and documents aren't passed on.
 - **AICore's quotas.** It limits how much each app may ask. For testing, the AICore app's Settings
