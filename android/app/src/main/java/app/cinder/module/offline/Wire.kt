@@ -1,0 +1,470 @@
+package app.cinder.module.offline
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.io.OutputStream
+
+/*
+ * Anthropic's Messages API as Claude Code speaks it, and what a small on-device model can take of it.
+ * Nothing here knows about Android or the model: [Bridge] serves it and an [Engine] answers it.
+ */
+
+/** A tool Claude Code offers the model: its name, what it's for, and its arguments as a JSON schema. */
+class Tool(val name: String, val description: String, val schema: JSONObject)
+
+/** One part of a turn. */
+sealed class Piece {
+    class Text(var text: String) : Piece()
+    /** The model asked for a tool. */
+    class Call(val id: String, val name: String, val input: JSONObject) : Piece()
+    /** What the tool gave back, in the user's next turn. */
+    class Result(val id: String, val name: String, var text: String, val error: Boolean) : Piece()
+}
+
+class Turn(val user: Boolean, val pieces: MutableList<Piece>)
+
+/** A /v1/messages request, reduced to what the model is given. */
+class Chat(
+    val model: String,
+    var system: String,
+    val turns: MutableList<Turn>,
+    var tools: List<Tool>,
+    val maxTokens: Int,
+    val temperature: Float?,
+    val stream: Boolean,
+    /** tool_choice named one tool: the model has to call it. */
+    val forcedTool: String?,
+) {
+    /** Its size in characters, the cheap stand-in for tokens. */
+    fun chars(): Int = system.length + turns.sumOf { t -> t.pieces.sumOf { it.chars() } } +
+        tools.sumOf { it.name.length + it.description.length + it.schema.toString().length }
+
+    companion object {
+        /** Reads a request body. Images, documents and thinking aren't passed on: the bridge is text only. */
+        fun parse(body: JSONObject): Chat {
+            val system = when (val s = body.opt("system")) {
+                is String -> s
+                is JSONArray -> s.objects().filter { it.optString("type") == "text" }.map { it.optString("text") }
+                    // Claude Code's billing marker, which means nothing to another model.
+                    .filterNot { it.startsWith("x-anthropic-billing-header") }.joinToString("\n\n")
+                else -> ""
+            }
+            val names = mutableMapOf<String, String>()   // tool_use id -> tool name, for its result
+            val turns = mutableListOf<Turn>()
+            for (message in body.optJSONArray("messages").objects()) {
+                val user = message.optString("role") != "assistant"
+                val pieces = mutableListOf<Piece>()
+                when (val content = message.opt("content")) {
+                    is String -> if (content.isNotBlank()) pieces += Piece.Text(content)
+                    is JSONArray -> for (block in content.objects()) when (block.optString("type")) {
+                        "text" -> block.optString("text").takeIf { it.isNotBlank() }?.let { pieces += Piece.Text(it) }
+                        "tool_use" -> {
+                            val id = block.optString("id")
+                            names[id] = block.optString("name")
+                            pieces += Piece.Call(id, block.optString("name"), block.optJSONObject("input") ?: JSONObject())
+                        }
+                        "tool_result" -> {
+                            val id = block.optString("tool_use_id")
+                            pieces += Piece.Result(id, names[id] ?: "tool", plain(block.opt("content")), block.optBoolean("is_error"))
+                        }
+                        "image", "document" -> pieces += Piece.Text(OMITTED)
+                    }
+                }
+                if (pieces.isEmpty()) continue
+                // The model takes strictly alternating turns.
+                if (turns.lastOrNull()?.user == user) turns.last().pieces += pieces else turns += Turn(user, pieces)
+            }
+            val choice = body.optJSONObject("tool_choice")
+            val tools = if (choice?.optString("type") == "none") emptyList() else
+                body.optJSONArray("tools").objects().filter { it.has("input_schema") }   // not Anthropic's server-side tools
+                    .map { Tool(it.optString("name"), it.optString("description"), it.getJSONObject("input_schema")) }
+            return Chat(
+                model = body.optString("model"), system = system, turns = turns, tools = tools,
+                maxTokens = body.optInt("max_tokens", 4096),
+                temperature = if (body.has("temperature")) body.optDouble("temperature").toFloat() else null,
+                stream = body.optBoolean("stream"),
+                forcedTool = choice?.takeIf { it.optString("type") == "tool" }?.optString("name"),
+            )
+        }
+
+        private const val OMITTED = "[An image or document was attached here. The on-device model was given text only.]"
+
+        /** A tool result's content, which is a string or a list of blocks. */
+        private fun plain(content: Any?): String = when (content) {
+            is String -> content
+            is JSONArray -> content.objects().joinToString("\n") { if (it.optString("type") == "text") it.optString("text") else OMITTED }
+            else -> ""
+        }
+    }
+}
+
+private fun Piece.chars() = when (this) {
+    is Piece.Text -> text.length
+    is Piece.Call -> name.length + input.toString().length
+    is Piece.Result -> text.length
+}
+
+internal fun JSONArray?.objects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+// ---------------- making it fit ----------------
+
+/**
+ * Claude Code describes its tools for a model with room to spare: several thousand tokens each for
+ * Bash and a few others. [keep] (when any of them is offered) leaves only those tools, and each
+ * description is cut to its opening [maxDescription] characters, with the arguments' own notes cut
+ * shorter. A tool the request forces is always kept.
+ */
+fun Chat.condense(keep: Set<String>?, maxDescription: Int) {
+    val kept = tools.filter { keep == null || it.name in keep || it.name == forcedTool }.ifEmpty { tools }
+    tools = kept.map { Tool(it.name, opening(it.description, maxDescription), slim(it.schema, maxDescription / 3) as JSONObject) }
+}
+
+/** The start of [text], up to [max] characters, ending at a paragraph or sentence where one is near. */
+private fun opening(text: String, max: Int): String {
+    val t = text.trim()
+    if (t.length <= max) return t
+    val head = t.substring(0, max)
+    val cut = listOf(head.lastIndexOf("\n\n"), head.lastIndexOf(". ") + 1, head.lastIndexOf('\n')).firstOrNull { it > max / 3 }
+    return head.substring(0, cut ?: max).trim()
+}
+
+/** A JSON schema without what only a validator reads, and with shorter descriptions. */
+private fun slim(node: Any?, max: Int): Any? = when (node) {
+    is JSONObject -> JSONObject().also { out ->
+        for (key in node.keys()) when (key) {
+            "\$schema", "additionalProperties", "\$id", "title", "examples", "default" -> {}
+            // A property may itself be named "description": only a string is one.
+            "description" -> node.opt(key).let { out.put(key, if (it is String) opening(it, max) else slim(it, max)) }
+            else -> out.put(key, slim(node.opt(key), max))
+        }
+    }
+    is JSONArray -> JSONArray().also { out -> for (i in 0 until node.length()) out.put(slim(node.opt(i), max)) }
+    else -> node
+}
+
+/**
+ * Cuts the conversation down until [size] says it fits [budget]: first the long tool results (a file
+ * that was read, a build's output), then the oldest turns after the first, then whatever long text is
+ * left. Returns whether it fits. Claude Code compacts for itself as it nears the window it's told of
+ * (CLAUDE_CODE_MAX_CONTEXT_TOKENS, which claude-offline sets), so this is for what gets past that.
+ */
+fun Chat.fit(budget: Int, size: (Chat) -> Int): Boolean {
+    var dropped = false
+    while (size(this) > budget) {
+        val results = turns.flatMap { it.pieces }.filterIsInstance<Piece.Result>()
+        val longest = results.maxByOrNull { it.text.length }
+        if (longest != null && longest.text.length > CLIP) {
+            longest.text = clip(longest.text, maxOf(CLIP, longest.text.length / 2))
+        } else if (turns.size > 2) {
+            turns.removeAt(1)
+            dropped = true
+        } else {
+            val text = turns.flatMap { it.pieces }.filterIsInstance<Piece.Text>().maxByOrNull { it.text.length }
+            if (text != null && text.text.length > CLIP) text.text = clip(text.text, maxOf(CLIP, text.text.length / 2))
+            else if (system.length > CLIP) system = clip(system, maxOf(CLIP, system.length / 2))
+            else break
+        }
+    }
+    if (dropped) {
+        repair()
+        turns.first().pieces.add(0, Piece.Text("[Earlier messages were left out to fit the on-device model's context.]"))
+    }
+    return size(this) <= budget
+}
+
+private const val CLIP = 3000
+
+/** The head and tail of [text], [keep] characters in all, saying how much went from between them. */
+private fun clip(text: String, keep: Int): String {
+    val head = keep * 2 / 3
+    val tail = keep - head
+    return text.substring(0, head) + "\n[… ${text.length - keep} characters left out to fit the on-device model …]\n" +
+        text.substring(text.length - tail)
+}
+
+/**
+ * After turns are dropped: a result whose call went, or a call whose result did, becomes plain text
+ * (the model's tool-calling format wants them in pairs), a model turn left at the front goes, and
+ * turns of the same side left next to each other become one.
+ */
+private fun Chat.repair() {
+    while (turns.size > 1 && !turns.first().user) turns.removeAt(0)
+    val calls = turns.flatMap { it.pieces }.filterIsInstance<Piece.Call>().map { it.id }.toSet()
+    val results = turns.flatMap { it.pieces }.filterIsInstance<Piece.Result>().map { it.id }.toSet()
+    for (turn in turns) turn.pieces.replaceAll {
+        when {
+            it is Piece.Result && it.id !in calls -> Piece.Text("[The result of an earlier ${it.name} call]\n${it.text}")
+            it is Piece.Call && it.id !in results -> Piece.Text("[Called ${it.name} with ${it.input}]")
+            else -> it
+        }
+    }
+    var i = 1
+    while (i < turns.size) {
+        if (turns[i].user == turns[i - 1].user) turns[i - 1].pieces += turns.removeAt(i).pieces else i++
+    }
+}
+
+// ---------------- tools as text ----------------
+
+/**
+ * Tool calling for a model (or an AICore) without function calling of its own: the tools are
+ * described in the system prompt, the model asks for one in a <tool_call> block, and calls and
+ * results in the conversation so far are written the same way.
+ */
+object TextTools {
+    private const val OPEN = "<tool_call>"
+    private const val CLOSE = "</tool_call>"
+
+    /** What the system prompt gains: how to call a tool, and each tool with its arguments. */
+    fun instructions(chat: Chat): String = buildString {
+        append("# Tools\n\nYou can call the tools below. To call one, write a block exactly like this and then stop:\n\n")
+        append("$OPEN\n{\"name\": \"<tool name>\", \"input\": {<its arguments, as JSON>}}\n$CLOSE\n\n")
+        append("You're given the result in the next message. Call one tool at a time, and only these tools. ")
+        append("When you have what you need, answer in plain text without a block.\n")
+        chat.forcedTool?.let { append("For this reply you must call the $it tool.\n") }
+        for (tool in chat.tools) {
+            append("\n## ${tool.name}\n${tool.description}\n")
+            val properties = tool.schema.optJSONObject("properties") ?: continue
+            val required = tool.schema.optJSONArray("required")?.let { r -> (0 until r.length()).map { r.optString(it) } }.orEmpty()
+            if (properties.length() > 0) append("Arguments:\n")
+            for (name in properties.keys()) {
+                val p = properties.optJSONObject(name) ?: JSONObject()
+                val type = p.optJSONArray("enum")?.let { e -> (0 until e.length()).joinToString(" | ") { JSONObject.quote(e.optString(it)) } }
+                    ?: p.optString("type", "any")
+                append("- $name ($type${if (name in required) ", required" else ""})")
+                p.optString("description").takeIf { it.isNotBlank() }?.let { append(": ${it.replace('\n', ' ')}") }
+                append('\n')
+            }
+        }
+    }
+
+    fun call(piece: Piece.Call) = "$OPEN\n${JSONObject().put("name", piece.name).put("input", piece.input)}\n$CLOSE"
+
+    fun result(piece: Piece.Result) =
+        "<tool_result name=\"${piece.name}\"${if (piece.error) " error=\"true\"" else ""}>\n${piece.text}\n</tool_result>"
+
+    /**
+     * Reads the model's reply as it arrives: text goes to [onText] at once, except a tail that might
+     * be the start of a <tool_call>, and everything from the first block on is kept for [finish].
+     */
+    class Scanner(private val onText: (String) -> Unit) {
+        private val held = StringBuilder()
+        private var calling = false
+
+        fun feed(chunk: String) {
+            held.append(chunk)
+            if (calling) return
+            val at = held.indexOf(OPEN)
+            if (at >= 0) {
+                calling = true
+                emit(at)
+                return
+            }
+            // Keep back only what could still grow into the tag.
+            var keep = minOf(held.length, OPEN.length - 1)
+            while (keep > 0 && !OPEN.startsWith(held.substring(held.length - keep))) keep--
+            emit(held.length - keep)
+        }
+
+        private fun emit(upTo: Int) {
+            if (upTo <= 0) return
+            onText(held.substring(0, upTo))
+            held.delete(0, upTo)
+        }
+
+        /** The calls the reply ended with. A block that isn't a call after all is passed on as text. */
+        fun finish(): List<Piece.Call> {
+            if (!calling) {
+                emit(held.length)
+                return emptyList()
+            }
+            val calls = held.split(OPEN).drop(1).mapNotNull { block ->
+                val json = firstObject(block.substringBefore(CLOSE)) ?: return@mapNotNull null
+                val name = json.optString("name").ifBlank { json.optString("tool") }.ifBlank { return@mapNotNull null }
+                val input = json.optJSONObject("input") ?: json.optJSONObject("arguments") ?: json.optJSONObject("parameters") ?: JSONObject()
+                Piece.Call(newId(), name, input)
+            }
+            if (calls.isEmpty()) emit(held.length)
+            return calls
+        }
+
+        /** The first complete JSON object in [text], whatever the model wrapped it in (a code fence, a word of preamble). */
+        private fun firstObject(text: String): JSONObject? {
+            val start = text.indexOf('{')
+            if (start < 0) return null
+            var depth = 0
+            var quoted = false
+            var i = start
+            while (i < text.length) {
+                val c = text[i]
+                when {
+                    quoted && c == '\\' -> i++
+                    c == '"' -> quoted = !quoted
+                    !quoted && c == '{' -> depth++
+                    !quoted && c == '}' -> if (--depth == 0) return runCatching { JSONObject(text.substring(start, i + 1)) }.getOrNull()
+                }
+                i++
+            }
+            return null
+        }
+    }
+}
+
+private val idChars = ('a'..'z') + ('A'..'Z') + ('0'..'9')
+
+/** A tool_use id in Anthropic's shape, for calls the model didn't number itself. */
+fun newId() = "toolu_" + (1..24).map { idChars.random() }.joinToString("")
+
+// ---------------- the reply ----------------
+
+/**
+ * A /v1/messages response on [out]: server-sent events as Claude Code expects them when the request
+ * streams, one JSON message when it doesn't. Every method may be called from any thread; once the
+ * client has gone ([gone]) they do nothing, and the engine stops generating.
+ */
+class Reply(private val out: OutputStream, private val stream: Boolean, private val model: String) {
+    private val id = "msg_" + newId().removePrefix("toolu_")
+    private val text = StringBuilder()
+    private val content = JSONArray()   // finished blocks, for the non-streaming answer
+    private var index = 0
+    private var open = false            // a text block is open at [index]
+    private var started = false
+    private var finished = false
+    private var outputChars = 0
+    @Volatile var gone = false
+        private set
+    /** Whether anything the model wrote has reached the client: before that, a failed attempt can be retried. */
+    val answered get() = synchronized(this) { outputChars > 0 }
+
+    /** Sends the response head, so the client knows it was heard while the model reads the prompt. */
+    @Synchronized fun start(inputTokens: Int) {
+        if (started) return
+        started = true
+        if (!stream) return
+        raw("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+        event("message_start", JSONObject().put("message", JSONObject()
+            .put("id", id).put("type", "message").put("role", "assistant").put("model", model)
+            .put("content", JSONArray()).put("stop_reason", JSONObject.NULL).put("stop_sequence", JSONObject.NULL)
+            .put("usage", usage(inputTokens, 0))))
+    }
+
+    /** Keeps the connection alive while nothing else is being sent. */
+    @Synchronized fun ping() {
+        if (stream && started && !finished) event("ping", JSONObject())
+    }
+
+    @Synchronized fun text(delta: String) {
+        if (delta.isEmpty() || finished) return
+        outputChars += delta.length
+        text.append(delta)
+        if (!stream) return
+        if (!open) {
+            open = true
+            event("content_block_start", JSONObject().put("index", index).put("content_block", JSONObject().put("type", "text").put("text", "")))
+        }
+        event("content_block_delta", JSONObject().put("index", index).put("delta", JSONObject().put("type", "text_delta").put("text", delta)))
+    }
+
+    @Synchronized fun call(call: Piece.Call) {
+        if (finished) return
+        closeText()
+        val input = call.input.toString()
+        outputChars += call.name.length + input.length
+        content.put(JSONObject().put("type", "tool_use").put("id", call.id).put("name", call.name).put("input", call.input))
+        if (stream) {
+            event("content_block_start", JSONObject().put("index", index).put("content_block",
+                JSONObject().put("type", "tool_use").put("id", call.id).put("name", call.name).put("input", JSONObject())))
+            event("content_block_delta", JSONObject().put("index", index).put("delta", JSONObject().put("type", "input_json_delta").put("partial_json", input)))
+            event("content_block_stop", JSONObject().put("index", index))
+        }
+        index++
+    }
+
+    private fun closeText() {
+        if (text.isEmpty()) return
+        content.put(JSONObject().put("type", "text").put("text", text.toString()))
+        text.setLength(0)
+        if (stream && open) event("content_block_stop", JSONObject().put("index", index))
+        open = false
+        index++
+    }
+
+    /** Ends the message. [stopReason] is Anthropic's: end_turn, tool_use or max_tokens. */
+    @Synchronized fun finish(stopReason: String, inputTokens: Int) {
+        if (finished) return
+        start(inputTokens)
+        closeText()
+        finished = true
+        val outputTokens = (outputChars + 3) / 4
+        if (stream) {
+            event("message_delta", JSONObject().put("delta", JSONObject().put("stop_reason", stopReason).put("stop_sequence", JSONObject.NULL))
+                .put("usage", JSONObject().put("output_tokens", outputTokens)))
+            event("message_stop", JSONObject())
+        } else {
+            json(200, JSONObject().put("id", id).put("type", "message").put("role", "assistant").put("model", model)
+                .put("content", content).put("stop_reason", stopReason).put("stop_sequence", JSONObject.NULL)
+                .put("usage", usage(inputTokens, outputTokens)))
+        }
+    }
+
+    /**
+     * Ends the message with an error of Anthropic's [type] (overloaded_error, api_error,
+     * invalid_request_error, rate_limit_error…), which Claude Code shows the user, or retries.
+     */
+    @Synchronized fun error(type: String, message: String) {
+        if (finished) return
+        finished = true
+        val body = JSONObject().put("type", "error").put("error", JSONObject().put("type", type).put("message", message))
+        if (stream && started) event("error", body.getJSONObject("error").let { JSONObject().put("error", it) }) else json(status(type), body)
+    }
+
+    private fun usage(input: Int, output: Int) = JSONObject().put("input_tokens", input).put("output_tokens", output)
+        .put("cache_creation_input_tokens", 0).put("cache_read_input_tokens", 0)
+
+    private fun event(name: String, data: JSONObject) = raw("event: $name\ndata: ${data.put("type", name)}\n\n")
+
+    private fun json(status: Int, body: JSONObject) = raw(httpJson(status, body))
+
+    private fun raw(s: String) {
+        if (gone) return
+        try {
+            out.write(s.toByteArray())
+            out.flush()
+        } catch (e: IOException) {
+            gone = true
+        }
+    }
+
+    companion object {
+        private fun status(type: String) = when (type) {
+            "invalid_request_error" -> 400
+            "authentication_error" -> 401
+            "not_found_error" -> 404
+            "rate_limit_error" -> 429
+            "overloaded_error" -> 529
+            else -> 500
+        }
+
+        fun httpJson(status: Int, body: JSONObject): String {
+            val bytes = body.toString().toByteArray()
+            return "HTTP/1.1 $status ${if (status == 200) "OK" else "Error"}\r\nContent-Type: application/json\r\n" +
+                "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n$body"
+        }
+    }
+}
+
+/** What answers a [Chat]: the phone's model on the phone ([Nano]), a stand-in in tests. */
+interface Engine {
+    /** Answers [chat] into [reply], which has been started. Blocks until it's finished or failed. */
+    fun answer(chat: Chat, reply: Reply)
+    /** About how many tokens [chat] is, without running the model. */
+    fun estimate(chat: Chat): Int
+    /** What the model is and can do, for `offline status`. */
+    fun status(): JSONObject
+    /** `offline test`: tries the model out, a line of findings at a time. */
+    fun test(out: (String) -> Unit)
+    /** `offline set`: changes a setting; returns what to tell the user. */
+    fun set(key: String, value: String): String
+}

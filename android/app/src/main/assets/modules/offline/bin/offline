@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""offline: the phone's own model (Gemini Nano, through Android's AICore), as Cinder Lite's bridge serves it.
+
+It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite is on screen.
+  offline [status]        the models AICore has, which are ready, and each one's context limit
+  offline test            tries every ready model: speed, how long a prompt it really takes, tool calls.
+                          Takes a few minutes; also saved to /sdcard/Download/cinder-offline-test.txt
+  offline set KEY VALUE   tools auto|native|text  how tools reach the model: AICore's function calling, or
+                                                  written into the prompt (auto: function calling if it has it)
+                          toolset core|all        which of Claude Code's tools the model is shown
+                          limit auto|TOKENS       the context to work within, if AICore's own figure is wrong
+claude-offline starts Claude Code on it.
+"""
+import json, sys, urllib.error, urllib.parse, urllib.request
+
+BRIDGE = "/usr/local/libexec/offline-bridge"
+REPORT = "/sdcard/Download/cinder-offline-test.txt"
+
+
+def bridge():
+    try:
+        with open(BRIDGE) as f:
+            env = dict(line.strip().split("=", 1) for line in f if "=" in line)
+        return env["OFFLINE_URL"], env["OFFLINE_TOKEN"]
+    except (OSError, KeyError):
+        sys.exit("offline: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite")
+
+
+def call(method, path, timeout):
+    url, token = bridge()
+    request = urllib.request.Request(url + path, method=method, headers={"Authorization": "Bearer " + token})
+    try:
+        return urllib.request.urlopen(request, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        sys.exit("offline: the bridge said: " + e.read().decode(errors="replace"))
+    except OSError as e:
+        sys.exit(f"offline: the bridge didn't answer ({e}): restart Cinder Lite (⋮ → Stop, then open it again)")
+
+
+def status():
+    s = json.load(call("GET", "/cinder/status", 60))
+    for m in s["models"]:
+        line = f"{m['id']:<18} {m['status']}"
+        if m["status"] == "ready":
+            limit = m["token_limit"]
+            line += f"  {m['name'] or 'unnamed'}, {str(limit) + ' tokens' if limit else 'limit not reported'}"
+            line += "; " + (", ".join(m["features"]) or "no features reported")
+        print(line)
+    print("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
+    if not s["on_screen"]:
+        print("Cinder Lite isn't on screen: the model won't answer until it is.")
+
+
+def test():
+    try:
+        report = open(REPORT, "w")
+    except OSError:
+        report = None
+    # Each line as it's found: the long prompts take a while.
+    for raw in call("POST", "/cinder/test", 3600):
+        line = raw.decode(errors="replace")
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        if report:
+            report.write(line)
+    if report:
+        report.close()
+        print("Saved to " + REPORT)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args == ["status"]:
+        status()
+    elif args == ["test"]:
+        test()
+    elif len(args) == 3 and args[0] == "set":
+        path = "/cinder/set?" + urllib.parse.quote(args[1]) + "=" + urllib.parse.quote(args[2])
+        print(json.load(call("POST", path, 60))["message"])
+    else:
+        print(__doc__.strip())
+        return 0 if args in (["help"], ["-h"], ["--help"]) else 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

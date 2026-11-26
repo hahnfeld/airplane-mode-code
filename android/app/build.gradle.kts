@@ -88,4 +88,7 @@ dependencies {
     // hev-socks5-tunnel 2.19.0 (MIT), its release AAR as published (sha256 fbbf014c1c4c6d1e0922db88542abd9dc726600473bdfdc8039ed157b4ba02b0):
     // Network Monitor: turns the VPN's packets back into connections for mitmproxy (see module/traffic/TrafficVpn).
     implementation(files("libs/hev-socks5-tunnel-2.19.0.aar"))
+    // Offline Model: Gemini Nano through Android's AICore (see module/offline/Nano). Google's ML Kit Prompt API,
+    // which is the only way an app reaches AICore; it brings Play services' base libraries and Kotlin coroutines.
+    implementation(libs.mlkit.genai.prompt)
 }

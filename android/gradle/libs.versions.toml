@@ -3,6 +3,7 @@ agp = "9.4.1"
 kotlin = "2.4.21"
 termux = "0.118.0"
 shizuku = "13.1.5"
+mlkitGenaiPrompt = "1.0.0-beta5"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -13,3 +14,4 @@ kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 termux-terminal-view = { group = "com.termux.termux-app", name = "terminal-view", version.ref = "termux" }
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+mlkit-genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "mlkitGenaiPrompt" }

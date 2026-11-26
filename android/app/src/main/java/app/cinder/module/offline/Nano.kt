@@ -1,0 +1,615 @@
+package app.cinder.module.offline
+
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import app.cinder.prefs
+import com.google.mlkit.genai.common.DownloadStatus
+import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.common.FunctionArgValue
+import com.google.mlkit.genai.common.FunctionCall
+import com.google.mlkit.genai.common.GenAiException
+import com.google.mlkit.genai.common.StreamingCallback
+import com.google.mlkit.genai.prompt.Candidate
+import com.google.mlkit.genai.prompt.Content
+import com.google.mlkit.genai.prompt.Feature
+import com.google.mlkit.genai.prompt.FunctionCallPart
+import com.google.mlkit.genai.prompt.FunctionResponsePart
+import com.google.mlkit.genai.prompt.GenerateContentRequest
+import com.google.mlkit.genai.prompt.Generation
+import com.google.mlkit.genai.prompt.GenerativeModel
+import com.google.mlkit.genai.prompt.ModelPreference
+import com.google.mlkit.genai.prompt.ModelReleaseStage
+import com.google.mlkit.genai.prompt.SystemInstruction
+import com.google.mlkit.genai.prompt.TextPart
+import com.google.mlkit.genai.prompt.generationConfig
+import com.google.mlkit.genai.prompt.modelConfig
+import com.google.mlkit.genai.schema.tools.FunctionDeclaration
+import com.google.mlkit.genai.schema.tools.FunctionSchema
+import com.google.mlkit.genai.schema.tools.FunctionType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Collections
+import java.util.concurrent.locks.ReentrantLock
+
+/**
+ * The phone's own model: Gemini Nano, which Android's AICore runs on the phone's AI chip, reached
+ * through ML Kit's Prompt API. This is the [Engine] behind [Bridge].
+ *
+ * AICore has up to four models, by release stage (stable, or the Developer Preview's) and size
+ * (full or fast). Which of them a request gets is in its model name ([Which]); the API can't list
+ * them, only say whether the one asked for is there.
+ *
+ * Two of AICore's rules shape this. It answers only while the app is the one on screen, so a
+ * request that arrives while Cinder Lite is in the background waits until it's back ([visible]).
+ * And its context is small next to what Claude Code sends, so tool descriptions are cut down and a
+ * conversation that outgrows the model's limit loses its oldest turns ([Chat.fit]).
+ *
+ * Everything here blocks (on AICore, over binder): never call it on the main thread.
+ */
+class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engine {
+
+    /** One of AICore's models, by the two things the API lets an app choose. */
+    data class Which(val fast: Boolean, val preview: Boolean) {
+        /** Its name in requests (ANTHROPIC_MODEL) and to the user: nano-full-preview, nano-fast… */
+        val id get() = "nano-" + (if (fast) "fast" else "full") + (if (preview) "-preview" else "")
+        val label get() = "Gemini Nano " + (if (fast) "Fast" else "Full") + (if (preview) " [Preview]" else "")
+
+        companion object {
+            val all = listOf(Which(false, true), Which(true, true), Which(false, false), Which(true, false))
+            /** The Developer Preview's full model: the most capable, and the one with room for Claude Code. */
+            val default = all.first()
+            /** The model a request names (less Claude Code's own [1m] mark); null for any other name. */
+            fun named(model: String) = all.firstOrNull { it.id == model.substringBefore('[') }
+        }
+    }
+
+    /** A model that's on the phone and ready. */
+    class Model(val which: Which, val client: GenerativeModel, val name: String?, val limit: Int?, val features: Set<Int>)
+
+    private val queue = ReentrantLock(true)   // AICore runs one request at a time; ours wait their turn, in order
+    private val models = java.util.concurrent.ConcurrentHashMap<Which, Model>()
+    /** Characters per token, as the model last counted them: turns a size in characters into an estimate. */
+    @Volatile private var charsPerToken = 3.5
+
+    private fun client(which: Which): GenerativeModel = Generation.getClient(generationConfig {
+        modelConfig = modelConfig {
+            releaseStage = if (which.preview) ModelReleaseStage.PREVIEW else ModelReleaseStage.STABLE
+            preference = if (which.fast) ModelPreference.FAST else ModelPreference.FULL
+        }
+    })
+
+    /** AICore's word on [which]: a [FeatureStatus], or UNAVAILABLE if it can't be asked. */
+    fun availability(which: Which): Int = runCatching {
+        val c = models[which]?.client ?: client(which)
+        try { ask { c.checkStatus() } } finally { if (models[which] == null) c.close() }
+    }.getOrElse { Log.w(TAG, "checkStatus(${which.id}) failed", it); FeatureStatus.UNAVAILABLE }
+
+    /** [which], if it's downloaded: with its name, token limit and features as AICore reports them. */
+    @Synchronized fun model(which: Which): Model? {
+        models[which]?.let { return it }
+        if (availability(which) != FeatureStatus.AVAILABLE) return null
+        val c = client(which)
+        return Model(
+            which, c,
+            name = runCatching { ask { c.getBaseModelName() } }.getOrNull(),
+            limit = runCatching { ask { c.getTokenLimit() } }.getOrNull()?.takeIf { it > 0 },
+            features = runCatching { ask { c.getAvailableFeatures() } }.getOrNull().orEmpty().toSet(),
+        ).also { models[which] = it }
+    }
+
+    /** Downloads [which] through AICore (a few GB), reporting progress to [log]. */
+    fun download(which: Which, log: (String) -> Unit) {
+        val c = client(which)
+        try {
+            runBlocking {
+                var total = 0L
+                var next = 0L
+                c.download().collect { status ->
+                    when (status) {
+                        is DownloadStatus.DownloadStarted -> { total = status.bytesToDownload; log("downloading ${total shr 20} MB…") }
+                        is DownloadStatus.DownloadProgress -> if (status.totalBytesDownloaded >= next) {
+                            log("  ${status.totalBytesDownloaded shr 20} of ${total shr 20} MB")
+                            next = status.totalBytesDownloaded + (100L shl 20)
+                        }
+                        is DownloadStatus.DownloadFailed -> throw status.e
+                        else -> log("downloaded")
+                    }
+                }
+            }
+        } finally {
+            c.close()
+        }
+    }
+
+    /** For AICore's quick questions: an answer, or an exception if it doesn't come. */
+    private fun <T> ask(question: suspend () -> T): T = runBlocking { withTimeout(ASK_MS) { question() } }
+
+    // ---------------- settings ----------------
+
+    private fun setting(key: String) = prefs(ctx).getString("offline.$key", null) ?: SETTINGS.getValue(key).first()
+
+    override fun set(key: String, value: String): String {
+        val allowed = SETTINGS[key] ?: return "No such setting. There are: " +
+            SETTINGS.entries.joinToString("; ") { "${it.key} (${it.value.joinToString(", ")})" }
+        if (value !in allowed && !(key == "limit" && value.toIntOrNull() != null))
+            return "$key can be: ${allowed.joinToString(", ")}"
+        prefs(ctx).edit().putString("offline.$key", value).apply()
+        return "$key is now $value"
+    }
+
+    /** The context a request to [model] may fill, in tokens: what AICore reports, unless `offline set limit` says otherwise. */
+    private fun limit(model: Model) = setting("limit").toIntOrNull() ?: model.limit
+        ?: if (model.which.preview) UNKNOWN_PREVIEW_LIMIT else UNKNOWN_LIMIT
+
+    /** Whether tools go to [model] as AICore's own function calling, or written into the prompt ([TextTools]). */
+    private fun native(model: Model) = when (setting("tools")) {
+        "native" -> true
+        "text" -> false
+        else -> Feature.FUNCTION_CALLING in model.features
+    }
+
+    override fun status(): JSONObject {
+        val installed = JSONArray()
+        for (which in Which.all) {
+            val state = availability(which)
+            val model = if (state == FeatureStatus.AVAILABLE) model(which) else null
+            installed.put(JSONObject().put("id", which.id).put("label", which.label).put("status", STATUS[state] ?: "unknown ($state)")
+                .put("name", model?.name ?: JSONObject.NULL).put("token_limit", model?.limit ?: JSONObject.NULL)
+                .put("features", JSONArray(model?.features.orEmpty().map { FEATURES[it] ?: "feature $it" })))
+        }
+        return JSONObject().put("models", installed).put("default", Which.default.id).put("on_screen", visible())
+            .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
+    }
+
+    // ---------------- answering ----------------
+
+    override fun estimate(chat: Chat) = (chat.chars() / charsPerToken).toInt() + 16
+
+    override fun answer(chat: Chat, reply: Reply) {
+        queue.lock()
+        try {
+            if (!reply.gone) answerNow(chat, reply)
+        } finally {
+            queue.unlock()
+        }
+    }
+
+    private fun answerNow(chat: Chat, reply: Reply) {
+        val which = Which.named(chat.model) ?: Which.default
+        val model = model(which) ?: return reply.error("api_error", "${which.label} isn't ready on this phone " +
+            "(AICore says: ${STATUS[availability(which)]}). offline status lists the models that are; in the AICore app " +
+            "you can download it. Then start again, naming one that's ready: claude-offline full, say.")
+        val native = native(model)
+        chat.condense(if (setting("toolset") == "all") null else CORE_TOOLS, DESCRIPTION)
+        val limit = limit(model)
+        val maxOutput = minOf(chat.maxTokens, MAX_OUTPUT, limit / 4)
+        var budget = limit - maxOutput - MARGIN
+        var tries = 0
+        while (true) {
+            // By estimate, then by the model's own count: a wrong guess is put right once, and remembered.
+            chat.fit(budget, ::estimate)
+            var request = request(chat, model, native, maxOutput)
+            var tokens = count(model, request)
+            if (tokens != null) {
+                charsPerToken = (chat.chars().toDouble() / tokens).coerceIn(1.5, 6.0)
+                if (tokens > budget) {
+                    chat.fit(budget, ::estimate)
+                    request = request(chat, model, native, maxOutput)
+                    tokens = count(model, request)
+                }
+            }
+            if (!awaitScreen(reply)) return
+            val error = try {
+                return generate(model, request, native, reply, tokens ?: estimate(chat))
+            } catch (e: CancellationException) {
+                return   // the client went away
+            } catch (e: Exception) {
+                e
+            }
+            if (reply.gone) return
+            val code = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<GenAiException>().firstOrNull()?.errorCode
+            Log.w(TAG, "generate failed (AICore error $code)", error)
+            // Once the client has part of an answer, a second attempt would repeat it.
+            val again = !reply.answered && ++tries <= RETRIES
+            when (code) {
+                GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> if (again) { Thread.sleep(1000); continue }
+                GenAiException.ErrorCode.BUSY -> if (again) { Thread.sleep(2000L * tries); continue }
+                // The limit AICore reported (or we assumed) was too generous for this request.
+                GenAiException.ErrorCode.REQUEST_TOO_LARGE -> if (again) { budget = budget * 3 / 4; continue }
+            }
+            return reply.error(if (code == GenAiException.ErrorCode.BUSY) "overloaded_error" else "api_error", explain(code, error))
+        }
+    }
+
+    /** AICore refuses an app that isn't on screen, so wait for Cinder Lite to be. False if the client gave up first. */
+    private fun awaitScreen(reply: Reply): Boolean {
+        val until = System.currentTimeMillis() + OFF_SCREEN_MS
+        while (!visible()) {
+            if (reply.gone) return false
+            if (System.currentTimeMillis() > until) {
+                reply.error("api_error", "The on-device model only answers while Cinder Lite is on screen. Come back to it and try again.")
+                return false
+            }
+            Thread.sleep(300)
+        }
+        return true
+    }
+
+    /** Runs [request] and passes what the model writes to [reply] as it comes: text, then any tool calls. */
+    private fun generate(model: Model, request: GenerateContentRequest, native: Boolean, reply: Reply, inputTokens: Int) {
+        val calls = Collections.synchronizedList(mutableListOf<Piece.Call>())
+        val scanner = if (native) null else TextTools.Scanner(reply::text)
+        var streamed = false
+        val response = runBlocking {
+            val job = coroutineContext[Job]
+            model.client.generateContent(request, object : StreamingCallback {
+                override fun onNewText(text: String) {
+                    if (reply.gone) { job?.cancel(); return }
+                    streamed = true
+                    if (scanner != null) synchronized(scanner) { scanner.feed(text) } else reply.text(text)
+                }
+
+                override fun onNewFunctionCall(call: FunctionCall) { calls += piece(call) }
+            })
+        }
+        val candidate = response.candidates.firstOrNull()
+        // Whatever the callback wasn't given (some responses arrive whole) is in the response itself.
+        if (!streamed) candidate?.text?.takeIf { it.isNotEmpty() }?.let { text -> scanner?.feed(text) ?: reply.text(text) }
+        if (calls.isEmpty()) candidate?.functionCalls?.forEach { calls += piece(it) }
+        scanner?.finish()?.let { calls += it }
+        if (calls.isEmpty() && !reply.answered) reply.text("(The on-device model gave no answer.)")
+        calls.forEach(reply::call)
+        reply.finish(
+            when {
+                calls.isNotEmpty() -> "tool_use"
+                candidate?.finishReason == Candidate.FinishReason.MAX_TOKENS -> "max_tokens"
+                else -> "end_turn"
+            }, inputTokens)
+    }
+
+    /** [request]'s size as the model counts it, or null if AICore won't say. */
+    private fun count(model: Model, request: GenerateContentRequest): Int? =
+        runCatching { ask { model.client.countTokens(request) }.totalTokens }.getOrNull()?.takeIf { it > 0 }
+
+    private fun explain(code: Int?, error: Throwable): String = when (code) {
+        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "AICore only answers while Cinder Lite is the app on screen."
+        GenAiException.ErrorCode.BUSY -> "AICore is busy, or this app has sent it too much in a short time. For testing, the " +
+            "AICore app's Settings has Bypass quota limits."
+        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "AICore's battery quota for Cinder Lite is used up for " +
+            "now. For testing, the AICore app's Settings has Bypass quota limits."
+        GenAiException.ErrorCode.REQUEST_TOO_LARGE -> "The conversation is too long for the on-device model even after " +
+            "trimming. /compact or /clear, or lower the limit: offline set limit <tokens>."
+        GenAiException.ErrorCode.NOT_AVAILABLE, GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE, GenAiException.ErrorCode.AICORE_INCOMPATIBLE ->
+            "AICore can't run this model right now (error $code). Update AICore in the Play Store, and check the model is " +
+                "downloaded in the AICore app."
+        else -> "AICore failed (error ${code ?: "unknown"}): ${error.message ?: error}"
+    }
+
+    // ---------------- a Chat as an AICore request ----------------
+
+    /**
+     * [chat] as AICore takes it. With [native] tools, calls and their results are AICore's own
+     * function parts and the tools are declared; otherwise all of it is text ([TextTools]). A call
+     * to a tool that's no longer offered (it was condensed away) is text either way.
+     */
+    private fun request(chat: Chat, model: Model, native: Boolean, maxOutput: Int): GenerateContentRequest {
+        val offered = chat.tools.map { it.name }.toSet()
+        var system = chat.system
+        if (chat.tools.isNotEmpty()) {
+            if (!native) system = "$system\n\n${TextTools.instructions(chat)}"
+            else chat.forcedTool?.let { system = "$system\n\nFor this reply you must call the $it tool." }
+        }
+        val systemPart = Feature.SYSTEM_PROMPT in model.features
+        val contents = chat.turns.mapIndexed { i, turn ->
+            Content.Builder().role(if (turn.user) Content.Role.USER else Content.Role.MODEL).apply {
+                // A model without a system prompt of its own is given it at the top of the first turn.
+                if (i == 0 && !systemPart && system.isNotBlank()) addPart(TextPart(system))
+                for (piece in turn.pieces) addPart(when (piece) {
+                    is Piece.Text -> TextPart(piece.text)
+                    is Piece.Call ->
+                        if (native && piece.name in offered) FunctionCallPart(FunctionCall(piece.name, arguments(piece.input), piece.id))
+                        else TextPart(TextTools.call(piece))
+                    is Piece.Result ->
+                        if (native && piece.name in offered)
+                            FunctionResponsePart(piece.id, piece.name, mapOf((if (piece.error) "error" else "output") to piece.text))
+                        else TextPart(TextTools.result(piece))
+                })
+            }.build()
+        }
+        return GenerateContentRequest.Builder(contents).apply {
+            if (systemPart && system.isNotBlank()) systemInstruction = SystemInstruction(system)
+            maxOutputTokens = maxOutput
+            chat.temperature?.let { temperature = it.coerceIn(0f, 1f) }
+            if (native && chat.tools.isNotEmpty()) setTools(chat.tools.map { FunctionDeclaration(it.name, it.description, schema(it.schema)) })
+        }.build()
+    }
+
+    /** A JSON schema as AICore's own. What it has no word for (oneOf, patterns, formats) is left out. */
+    private fun schema(json: JSONObject): FunctionSchema {
+        val types = when (val t = json.opt("type")) {
+            is String -> listOf(t)
+            is JSONArray -> (0 until t.length()).map { t.optString(it) }
+            else -> emptyList()
+        }
+        val type = types.firstOrNull { it != "null" }
+        // No type of its own: the first of its alternatives stands for it.
+        if (type == null) (json.optJSONArray("anyOf") ?: json.optJSONArray("oneOf")).objects()
+            .firstOrNull { it.optString("type") != "null" }?.let { return schema(it) }
+        val properties = json.optJSONObject("properties")?.let { p -> p.keys().asSequence().associateWith { schema(p.optJSONObject(it) ?: JSONObject()) } }
+        return FunctionSchema(
+            when (type) {
+                "string" -> FunctionType.STRING
+                "number" -> FunctionType.NUMBER
+                "integer" -> FunctionType.INTEGER
+                "boolean" -> FunctionType.BOOLEAN
+                "array" -> FunctionType.ARRAY
+                "object" -> FunctionType.OBJECT
+                else -> if (properties != null) FunctionType.OBJECT else FunctionType.STRING
+            },
+            json.optString("description").ifBlank { null },
+            properties,
+            json.optJSONArray("required")?.let { r -> (0 until r.length()).map { r.optString(it) } },
+            json.optJSONArray("enum")?.let { e -> (0 until e.length()).map { e.optString(it) } },
+            null,
+            if ("null" in types) true else null,
+            json.optJSONObject("items")?.let(::schema),
+        )
+    }
+
+    private fun arguments(json: JSONObject): Map<String, FunctionArgValue> =
+        json.keys().asSequence().mapNotNull { key -> argument(json.opt(key))?.let { key to it } }.toMap()
+
+    private fun argument(value: Any?): FunctionArgValue? = when (value) {
+        is String -> FunctionArgValue.StringValue(value)
+        is Boolean -> FunctionArgValue.BoolValue(value)
+        is Int -> FunctionArgValue.IntValue(value)
+        is Long -> FunctionArgValue.LongValue(value)
+        is Number -> FunctionArgValue.DoubleValue(value.toDouble())
+        is JSONArray -> FunctionArgValue.ListValue((0 until value.length()).mapNotNull { argument(value.opt(it)) })
+        is JSONObject -> FunctionArgValue.MapValue(arguments(value))
+        else -> null
+    }
+
+    private fun json(value: FunctionArgValue): Any = when (value) {
+        is FunctionArgValue.StringValue -> value.value
+        is FunctionArgValue.BoolValue -> value.value
+        is FunctionArgValue.IntValue -> value.value
+        is FunctionArgValue.LongValue -> value.value
+        is FunctionArgValue.DoubleValue -> value.value
+        is FunctionArgValue.ListValue -> JSONArray(value.values.map(::json))
+        is FunctionArgValue.MapValue -> JSONObject(value.map.mapValues { json(it.value) })
+        else -> value.toString()
+    }
+
+    private fun piece(call: FunctionCall) =
+        Piece.Call(call.id?.takeIf { it.isNotBlank() } ?: newId(), call.name, JSONObject(call.arguments.mapValues { json(it.value) }))
+
+    // ---------------- offline test ----------------
+
+    /**
+     * Finds out what the models on this phone really take, since Google's documentation and the
+     * preview differ: which are there, their limits, how fast a long prompt is read, where the
+     * context actually ends, and whether tool calls come back, as function calls and as text.
+     */
+    override fun test(out: (String) -> Unit) {
+        queue.lock()
+        try {
+            SelfTest(this, out).run()
+        } finally {
+            queue.unlock()
+        }
+    }
+
+    private class SelfTest(private val nano: Nano, private val out: (String) -> Unit) {
+        private class Answer(val text: String, val calls: List<Piece.Call>, val firstMs: Long, val totalMs: Long)
+
+        fun run() {
+            out("Cinder Lite offline model test")
+            out("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            if (!nano.visible()) out("! Cinder Lite isn't on screen: AICore will refuse. Run this from the Shell tab and stay on it.")
+            out("")
+            out("== Models")
+            val ready = Which.all.mapNotNull { which ->
+                val state = nano.availability(which)
+                val model = if (state == FeatureStatus.AVAILABLE) nano.model(which) else null
+                out("${which.id}: ${STATUS[state] ?: state}" + (model?.let {
+                    ", ${it.name ?: "unnamed"}, token limit ${it.limit ?: "not reported"}, features: " +
+                        it.features.joinToString(", ") { f -> FEATURES[f] ?: "$f" }.ifEmpty { "none reported" }
+                } ?: ""))
+                model
+            }
+            if (ready.isEmpty()) return out("\nNo model is ready. In the AICore app, download one, then run this again.")
+            for (model in ready) runCatching { test(model) }.onFailure { out("! stopped: ${describe(it)}") }
+            out("\nDone. Claude Code needs roughly 8,000 tokens of context to start, and tool calls that work one way or the other.")
+        }
+
+        private fun test(model: Model) {
+            out("\n== ${model.which.id} (${model.which.label})")
+            step("short prompt") {
+                val a = ask(model, listOf(user("Reply with the single word READY.")))
+                "${quote(a.text)}, first word after ${a.firstMs} ms, done in ${a.totalMs} ms"
+            }
+            step("system prompt") {
+                val a = ask(model, listOf(user("What is the capital of France?")), system = "Whatever you are asked, reply with exactly the word BANANA.")
+                (if ("BANANA" in a.text.uppercase()) "followed" else "NOT followed") + ": ${quote(a.text)}"
+            }
+            step("earlier turns") {
+                val a = ask(model, listOf(user("My name is Zed."), Turn(false, mutableListOf(Piece.Text("Hello, Zed."))), user("What is my name? One word.")))
+                (if ("ZED" in a.text.uppercase()) "remembered" else "NOT remembered") + ": ${quote(a.text)}"
+            }
+            tools(model, native = true)
+            tools(model, native = false)
+            context(model)
+        }
+
+        /** One tool, asked for and answered: the round trip Claude Code makes on every step of its work. */
+        private fun tools(model: Model, native: Boolean) = step("tool call, ${if (native) "function calling" else "as text"}") {
+            val bash = Tool("Bash", "Runs a shell command and returns its output.", JSONObject().put("type", "object")
+                .put("properties", JSONObject().put("command", JSONObject().put("type", "string").put("description", "The command to run")))
+                .put("required", JSONArray().put("command")))
+            val turns = mutableListOf(user("Which files are in /tmp? Use the Bash tool to find out."))
+            val first = ask(model, turns, tools = listOf(bash), native = native)
+            val call = first.calls.firstOrNull() ?: return@step "NO CALL, it wrote: ${quote(first.text)}"
+            turns += Turn(false, mutableListOf(call))
+            turns += Turn(true, mutableListOf(Piece.Result(call.id, call.name, "notes.txt\nzebra.log", false)))
+            val second = ask(model, turns, tools = listOf(bash), native = native)
+            "called ${call.name} ${call.input} after ${first.totalMs} ms; given the result, it " +
+                (if ("zebra" in second.text.lowercase()) "used it" else "did NOT use it") + ": ${quote(second.text)}"
+        }
+
+        /** Longer and longer prompts with a word hidden at each end, until one is refused or a word is lost. */
+        private fun context(model: Model) {
+            out("context, by prompt size (a word hidden at each end; AICore reports a limit of ${model.limit ?: "nothing"}):")
+            var beyond = false
+            for (size in LADDER) {
+                if (beyond) break
+                val (first, last) = "MARIGOLD" to "LANTERN"
+                val prompt = filler(size, first, last)
+                val request = nano.request(chat(listOf(user(prompt))), model, native = false, maxOutput = 32)
+                val tokens = nano.count(model, request)
+                // One step past the reported limit shows whether it's enforced; further is pointless.
+                if (model.limit != null && (tokens ?: size) > model.limit) beyond = true
+                val line = try {
+                    val a = generate(model, request)
+                    val found = listOf(first in a.text.uppercase(), last in a.text.uppercase())
+                    val verdict = when (found) {
+                        listOf(true, true) -> "both words"
+                        listOf(true, false) -> "LOST THE END"
+                        listOf(false, true) -> "LOST THE START"
+                        else -> "LOST BOTH: ${quote(a.text)}"
+                    }
+                    if (found != listOf(true, true)) beyond = true
+                    "$verdict, first word after ${a.firstMs / 1000.0} s"
+                } catch (e: Exception) {
+                    beyond = true
+                    "REFUSED: ${describe(e)}"
+                }
+                out("  ${tokens ?: "~$size"} tokens: $line")
+                if (size == REPEAT && !beyond) step("  the same prompt again (is the prefix cached?)") {
+                    "first word after ${generate(model, request).firstMs / 1000.0} s"
+                }
+            }
+        }
+
+        private fun step(name: String, body: () -> String) =
+            out("$name: " + try { body() } catch (e: Exception) { "FAILED: ${describe(e)}" })
+
+        private fun describe(e: Throwable): String {
+            val code = generateSequence(e) { it.cause }.filterIsInstance<GenAiException>().firstOrNull()?.errorCode
+            return (code?.let { "AICore error $it, " } ?: "") + (e.message ?: e.toString()).take(300)
+        }
+
+        private fun user(text: String) = Turn(true, mutableListOf(Piece.Text(text)))
+        private fun quote(text: String) = "\"" + text.trim().replace('\n', ' ').take(160) + "\""
+
+        private fun chat(turns: List<Turn>, system: String = "", tools: List<Tool> = emptyList()) =
+            Chat("", system, turns.toMutableList(), tools, 256, null, false, null)
+
+        private fun ask(model: Model, turns: List<Turn>, system: String = "", tools: List<Tool> = emptyList(), native: Boolean = false): Answer =
+            generate(model, nano.request(chat(turns, system, tools), model, native, 256), text = !native && tools.isNotEmpty())
+
+        /** One request, timed. With [text], tool calls are read out of what the model wrote. */
+        private fun generate(model: Model, request: GenerateContentRequest, text: Boolean = false): Answer {
+            val started = System.currentTimeMillis()
+            var first = 0L
+            val written = StringBuilder()
+            val calls = mutableListOf<Piece.Call>()
+            val response = runBlocking {
+                withTimeout(TEST_MS) {
+                    model.client.generateContent(request, object : StreamingCallback {
+                        override fun onNewText(text: String) {
+                            if (first == 0L) first = System.currentTimeMillis() - started
+                            synchronized(written) { written.append(text) }
+                        }
+
+                        override fun onNewFunctionCall(call: FunctionCall) {
+                            if (first == 0L) first = System.currentTimeMillis() - started
+                            synchronized(calls) { calls += nano.piece(call) }
+                        }
+                    })
+                }
+            }
+            val total = System.currentTimeMillis() - started
+            val candidate = response.candidates.firstOrNull()
+            if (written.isEmpty()) written.append(candidate?.text.orEmpty())
+            if (calls.isEmpty()) candidate?.functionCalls?.forEach { calls += nano.piece(it) }
+            var shown = written.toString()
+            if (text) {
+                val plain = StringBuilder()
+                val scanner = TextTools.Scanner { plain.append(it) }
+                scanner.feed(shown)
+                calls += scanner.finish()
+                shown = plain.toString()
+            }
+            return Answer(shown, calls, if (first == 0L) total else first, total)
+        }
+
+        /** About [tokens] tokens of plain sentences, [first] near the start and [last] near the end, and the question. */
+        private fun filler(tokens: Int, first: String, last: String): String {
+            val random = java.util.Random(42)
+            val body = StringBuilder("Read this document. A question follows at the very end.\n\n")
+            var line = 0
+            var words = 0
+            val wanted = (tokens / TOKENS_PER_WORD).toInt()
+            while (words < wanted) {
+                line++
+                val n = 9 + random.nextInt(8)
+                body.append("$line. ").append((1..n).joinToString(" ") { WORDS[random.nextInt(WORDS.size)] }).append(".\n")
+                words += n + 1
+                if (line == 5) body.append("NOTE A: the opening code word is $first.\n")
+            }
+            body.append("NOTE B: the closing password is $last.\n")
+            repeat(5) { body.append("${++line}. ").append((1..12).joinToString(" ") { WORDS[random.nextInt(WORDS.size)] }).append(".\n") }
+            return body.append("\nWhat is the opening code word from NOTE A, and the closing password from NOTE B? Answer with just the two words.").toString()
+        }
+    }
+
+    private companion object {
+        const val TAG = "cinder-offline"
+        const val ASK_MS = 20_000L
+        const val TEST_MS = 10 * 60_000L
+        /** How long a request waits for Cinder Lite to come back on screen. */
+        const val OFF_SCREEN_MS = 30 * 60_000L
+        const val RETRIES = 5
+        /**
+         * The context assumed when AICore doesn't report one: Google's documented figure for the stable
+         * models, and a cautious one for the preview's, which take several times that. A guess that's
+         * too high is found out by AICore refusing the request, and the next try is smaller.
+         */
+        const val UNKNOWN_LIMIT = 4000
+        const val UNKNOWN_PREVIEW_LIMIT = 16000
+        /** The most one reply may be: the AICore app's own default. */
+        const val MAX_OUTPUT = 4096
+        /** Tokens kept free for what the model adds around a request (turn markers, the tool format). */
+        const val MARGIN = 256
+        /** A tool description's share of the prompt, in characters. */
+        const val DESCRIPTION = 600
+        /** Claude Code's tools that work with no network and that a small model can keep straight. */
+        val CORE_TOOLS = setOf("Bash", "Read", "Edit", "Write", "Glob", "Grep")
+        val SETTINGS = mapOf(
+            "tools" to listOf("auto", "native", "text"),
+            "toolset" to listOf("core", "all"),
+            "limit" to listOf("auto"),
+        )
+        val STATUS = mapOf(
+            FeatureStatus.UNAVAILABLE to "unavailable", FeatureStatus.DOWNLOADABLE to "not downloaded",
+            FeatureStatus.DOWNLOADING to "downloading", FeatureStatus.AVAILABLE to "ready",
+        )
+        val FEATURES = mapOf(
+            Feature.SYSTEM_PROMPT to "system prompt", Feature.THINKING_MODE to "thinking", Feature.PREFIX_CACHING to "prefix caching",
+            Feature.STRUCTURED_OUTPUT to "structured output", Feature.FUNCTION_CALLING to "function calling",
+        )
+        val LADDER = listOf(2_000, 4_000, 8_000, 12_000, 16_000, 24_000, 32_000, 48_000, 64_000, 96_000, 128_000)
+        const val REPEAT = 8_000
+        const val TOKENS_PER_WORD = 1.45
+        val WORDS = ("the river station keeps a small lamp near window every morning people carry bread across bridge while gray " +
+            "birds circle above quiet market old clock tower rings twice before noon and farmers bring apples carrots onions from " +
+            "valley road children count boats on water teacher writes long notes about weather wind rain snow summer garden grows " +
+            "slowly behind stone wall where cats sleep under wooden bench travelers ask for maps tea soup blankets then walk north").split(' ')
+    }
+}

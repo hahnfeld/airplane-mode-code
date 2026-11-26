@@ -61,7 +61,7 @@ Cinder Lite provides a Linux environment for the binary to run in, and a termina
 | Shell | One-shot commands on Android's host shell | A real bash in the sandbox, kept alongside Claude |
 | Phone files | Upload/export buttons | Shared storage mounted at `/sdcard` |
 | Claude Code install | Latest from npm, unverified | Latest from npm, sha512-verified, then Claude Code's native install, updated daily |
-| Code | ~6,500 lines of Kotlin + JNI PTY library | ~1,800 lines in 5 Kotlin files, plus ~2,400 for the three optional modules, each in its own package |
+| Code | ~6,500 lines of Kotlin + JNI PTY library | ~1,800 lines in 5 Kotlin files, plus ~2,400 for three optional modules and ~1,400 for the experimental Offline Model, each in its own package |
 | Release APK | ~33 MB (debug) | ~5 MB, signed, R8-shrunk |
 
 **Removed:** the stream-json bridge and transcript UI, markdown/LaTeX rendering, model/effort/
@@ -128,6 +128,8 @@ the 32-bit proot loader.
   - **Network Monitor** — what the phone's apps send and receive, HTTPS included where an app allows
     it, captured by mitmproxy in the sandbox for Claude to read
   - **App Development** — building Android apps on the phone, and taking APKs apart
+  - **Offline Model** (experimental) — Claude Code on the phone's own model, Gemini Nano, when
+    there's no network
 
 **Storage:** the APK is ~5 MB, but after first-run setup the sandbox takes about 500 MB (Claude Code
 is ~240 MB, plus the rootfs and base tools). Network Monitor adds about 50 MB; App Development about
@@ -215,7 +217,7 @@ no kernel involvement.
 
 ## Modules
 
-The base app runs Claude Code and nothing else. Three modules add more, each off until you turn it
+The base app runs Claude Code and nothing else. Four modules add more, each off until you turn it
 on in ⋮ → **Modules**:
 
 | Module | What Claude can do with it | What turning it on downloads |
@@ -223,6 +225,7 @@ on in ⋮ → **Modules**:
 | [Phone Use](#phone-use) | run `adb shell` commands through Shizuku, and use apps on a separate phone screen | nothing |
 | [Network Monitor](#network-monitor) | see what the phone's apps send and receive | mitmproxy, ~50 MB |
 | [App Development](#app-development) | build Android apps, and take APKs apart | ~450 MB of tools, plus a ~260 MB copy of the device's libraries |
+| [Offline Model](#offline-model-experimental) (experimental) | nothing new: it stands in for Claude when there's no network | nothing into the sandbox; AICore fetches its own model (a few GB) if it hasn't |
 
 A module that's off isn't there for Claude: its commands aren't in the sandbox, Claude's brief
 doesn't mention it (only that it exists and where to turn it on), and its parts of the app are
@@ -553,6 +556,100 @@ on stdin), and otherwise copies it to Downloads for you to open. If a piece goes
 installer puts it back when run. Turning the module off removes
 the commands from Claude's sight; you can keep the downloads, or delete them.
 
+### Offline Model (experimental)
+
+Claude Code on the phone's own model, for when there's no network. Android's AICore runs Gemini Nano
+on the phone's AI chip; with this module on, Cinder Lite serves it to Claude Code in place of
+Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the phone with
+`ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or changed.
+
+> **Status: not yet run on a phone.** It builds, and its bridge has been run against the real Claude
+> Code CLI (2.1.332) with a stand-in for the model: tool calls, streaming, `/model` and the launcher
+> all work there. What AICore itself accepts from an app is what `offline test` is for.
+
+**What it needs.** A phone with AICore (Pixel 9 and later, and some others) and a locked bootloader.
+Google documents the stable models as taking under 4,000 tokens, which is less than Claude Code's
+own prompt, so in practice it needs the **AICore Developer Preview** models (Gemini Nano 4, built on
+Gemma 4): Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview,
+then download a model in the AICore app.
+
+**Turning it on.** ⋮ → **Modules** → **Offline Model**. Its checklist finds a model through AICore,
+and has AICore download one if none is on the phone.
+
+**Using it.** In the Shell (⋮ → Shell):
+
+```sh
+claude-offline                 # Claude Code on Gemini Nano 4 Full [Preview]
+claude-offline fast-preview    # …or another of AICore's models
+offline status                 # the models AICore has, which are ready, each one's context limit
+offline test                   # measures them; also saved to /sdcard/Download/cinder-offline-test.txt
+```
+
+| `claude-offline …` | AICore's model | In `/model` |
+|---|---|---|
+| `full-preview` (default) | Gemini Nano 4 Full [Preview], on Gemma 4 E4B | Nano Full [Preview] |
+| `fast-preview` | Gemini Nano 4 Fast [Preview], on Gemma 4 E2B | Nano Fast [Preview] |
+| `full` | the stable full model | Nano Full |
+| `fast` | the stable fast model | — |
+
+AICore's API lets an app ask for a release stage (stable or preview) and a size (full or fast), not
+list what's installed, so those are the four names; `offline status` says which are really there.
+`/model` switches between them inside Claude Code.
+
+`offline test` finds out what the models on this phone really take, since Google's documentation and
+the preview differ: each model's reported limit and features, how long it takes over prompts from
+2,000 to 128,000 tokens and where it stops reading them, and whether a tool call makes the round
+trip, both as AICore's own function calling and written as text.
+
+#### How it works
+
+```
+sandbox   claude-offline       sets ANTHROPIC_BASE_URL and a token, then runs claude
+            │  Anthropic's Messages API, over HTTP on 127.0.0.1
+            ▼
+app       Bridge               checks the token; one request at a time
+            │
+          Nano                 cuts the request down to fit, waits for the app to be on screen
+            │  ML Kit's Prompt API (binder)
+            ▼
+AICore    Gemini Nano          on the phone's AI chip; text back as it's written
+```
+
+- **The bridge** (`Bridge.kt`) listens on a loopback port. Claude Code only speaks HTTP, so unlike
+  `rish` this can't be a Unix socket in private storage, and other apps can reach a loopback port. So
+  every request has to carry a token made fresh each time the app starts, which is in a file only
+  Cinder Lite's own uid can read.
+- **Making it fit** (`Wire.kt`). `claude-offline` starts Claude Code with six tools (Bash, Read, Edit,
+  Write, Glob, Grep), no MCP servers and plain permission prompts; the bridge cuts each tool's
+  description to its opening lines. That makes a first request roughly 5,000 tokens, going by its size
+  in characters. As a conversation
+  outgrows the model's limit, the bridge clips long tool results, then drops the oldest turns.
+- **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
+  described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
+  `offline set tools native|text|auto` picks.
+
+#### Limits
+
+- **Only while Cinder Lite is on screen.** AICore refuses apps in the background, a foreground
+  service included. A request that arrives then waits for you to come back (up to half an hour).
+- **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
+  tasks, lost on long ones. Text only: images and documents aren't passed on.
+- **AICore's quotas.** It limits how much each app may ask. For testing, the AICore app's Settings
+  has *Bypass quota limits* (it applies to every app, so turn it off afterwards).
+- **Not on iOS.**
+
+#### What it adds to the app
+
+Unlike the other modules, part of this one is in the APK whether it's on or not: Google's ML Kit
+Prompt API is the only way an app reaches AICore, and it's a library, not a download.
+
+- **Size.** The release APK goes from 5.2 MB to 6.5 MB.
+- **License.** ML Kit is Google's, under the [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms),
+  not open source; see the notices in the APK.
+- **Google's own reporting.** ML Kit comes with Google's usage reporting (its `datatransport`
+  library, which sends to Google), and starts a little of itself with the app. The model runs on the
+  phone, but this is the one part of Cinder Lite that isn't quiet, and it hasn't been turned off.
+
 <br>
 
 ## Building
@@ -635,7 +732,8 @@ The APK bundles open-source components: proot (GPL-2.0), libtalloc (LGPL-3.0), l
 (BSD-3-Clause), the unmodified Alpine Linux 3.24.2 minirootfs (busybox, apk-tools and others under
 GPL-2.0; musl MIT; OpenSSL Apache-2.0; ca-certificates MPL-2.0; zlib), Termux terminal-view /
 terminal-emulator (Apache-2.0), the Kotlin standard library (Apache-2.0), the Shizuku API (MIT)
-and a subset of the Noto Sans Symbols 2 font (OFL-1.1). Exact versions, a
+and a subset of the Noto Sans Symbols 2 font (OFL-1.1). One part is not open source: Google's ML Kit
+Prompt API, for the Offline Model module, under the ML Kit Terms of Service. Exact versions, a
 per-package license list, links to corresponding source and the full license texts are in
 [`app/src/main/assets/licenses/`](app/src/main/assets/licenses/THIRD-PARTY-NOTICES.md), which ships
 inside the APK.

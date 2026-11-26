@@ -8,12 +8,13 @@ import app.cinder.Sandbox
 import app.cinder.Step
 import app.cinder.prefs
 import app.cinder.module.dev.AppDevelopment
+import app.cinder.module.offline.OfflineModel
 import app.cinder.module.phone.PhoneUse
 import app.cinder.module.traffic.NetworkMonitor
 
 /**
  * An optional part of Cinder Lite, off until the user turns it on in ⋮ → Modules. The base app runs
- * Claude Code; a module adds one kind of reach on top: Phone Use, Network Monitor, App Development.
+ * Claude Code; a module adds one kind of reach on top: Phone Use, Network Monitor, App Development, Offline Model.
  *
  * Each one is a package under app/cinder/module/ plus a folder under assets/modules/<id>/:
  *   bin/        helpers, in /usr/local/bin (on PATH) only while it's on
@@ -91,7 +92,7 @@ interface Module {
 /** The modules, which are on, and switching them. */
 object Modules {
     /** In the order ⋮ → Modules lists them. */
-    val all: List<Module> = listOf(PhoneUse, NetworkMonitor, AppDevelopment)
+    val all: List<Module> = listOf(PhoneUse, NetworkMonitor, AppDevelopment, OfflineModel)
 
     private const val KEY = "modules"
 

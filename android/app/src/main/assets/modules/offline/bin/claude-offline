@@ -1,0 +1,73 @@
+#!/bin/sh
+# claude-offline: Claude Code on the phone's own model (Gemini Nano, through Android's AICore). No
+# network and no Claude account: Cinder Lite answers Anthropic's API on this phone (the Offline Model
+# module's bridge) and this points Claude Code at it, the way it's pointed at any gateway.
+#   claude-offline [full-preview|fast-preview|full|fast] [claude's own arguments…]
+# The first word picks one of AICore's models (default full-preview; offline status lists what's
+# ready); /model switches between them once it's running. Your Claude login isn't used or changed:
+# plain claude is as before.
+me=claude-offline
+bridge=/usr/local/libexec/offline-bridge
+case "$1" in
+  -h|--help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0 ;;
+esac
+if [ ! -r "$bridge" ]; then
+  echo "$me: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite" >&2
+  exit 1
+fi
+. "$bridge"
+
+model=nano-full-preview
+case "$1" in
+  full-preview|fast-preview|full|fast) model=nano-$1; shift ;;
+esac
+
+# The model has to be on the phone, and its context is what Claude Code is told to work within.
+status=$(curl -s -m 30 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/status")
+if [ -z "$status" ]; then
+  echo "$me: the bridge didn't answer: restart Cinder Lite (⋮ → Stop, then open it again)" >&2
+  exit 1
+fi
+state=$(printf %s "$status" | jq -r --arg m "$model" '.models[] | select(.id == $m) | .status')
+if [ "$state" != ready ]; then
+  echo "$me: $model is ${state:-unknown} on this phone. Ready:" \
+    "$(printf %s "$status" | jq -r '[.models[] | select(.status == "ready") | .id | sub("^nano-"; "")] | join(", ") | if . == "" then "none (download one in the AICore app)" else . end')" >&2
+  exit 1
+fi
+limit=$(printf %s "$status" | jq -r --arg m "$model" '(.settings.limit | tonumber? // null) // (.models[] | select(.id == $m) | .token_limit) // empty')
+
+state_of() { printf %s "$status" | jq -r --arg m "$1" '.models[] | select(.id == $m) | .status'; }
+
+export ANTHROPIC_BASE_URL="$OFFLINE_URL" ANTHROPIC_AUTH_TOKEN="$OFFLINE_TOKEN"
+unset ANTHROPIC_API_KEY
+# One model for everything, background requests and subagents included: AICore keeps one loaded.
+export ANTHROPIC_MODEL="$model" ANTHROPIC_DEFAULT_HAIKU_MODEL="$model" CLAUDE_CODE_SUBAGENT_MODEL="$model"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME="Background requests" ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION="$model"
+# /model's own entries, pointed at AICore's models. (Claude Code can ask a gateway for its models
+# instead, but only lists ones named like Claude's.)
+export ANTHROPIC_DEFAULT_OPUS_MODEL=nano-full-preview ANTHROPIC_DEFAULT_OPUS_MODEL_NAME="Nano Full [Preview]" \
+  ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION="On this phone · $(state_of nano-full-preview)"
+export ANTHROPIC_DEFAULT_SONNET_MODEL=nano-fast-preview ANTHROPIC_DEFAULT_SONNET_MODEL_NAME="Nano Fast [Preview]" \
+  ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION="On this phone · $(state_of nano-fast-preview)"
+export ANTHROPIC_DEFAULT_FABLE_MODEL=nano-full ANTHROPIC_DEFAULT_FABLE_MODEL_NAME="Nano Full" \
+  ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION="On this phone · $(state_of nano-full)"
+# The context Claude Code plans around. Told of a small one (8,000 tokens, tried) it stops to summarise
+# the conversation after every turn, each time a slow request to the model; told of 32,000 it doesn't.
+# So it's never told of less, and when the model takes less the bridge drops the oldest turns itself.
+[ -n "$limit" ] && [ "$limit" -gt 32000 ] || limit=32000
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$limit" CLAUDE_CODE_MAX_OUTPUT_TOKENS=2048 MAX_THINKING_TOKENS=0
+# Nothing but the bridge: no update check, telemetry or feature flags (there's no network to reach them),
+# and none of Anthropic's experimental extras, which the bridge would only drop.
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1
+# A long prompt takes the phone a while to read, and the model waits while Cinder Lite is off screen.
+export API_TIMEOUT_MS=1800000
+
+echo "Claude Code on $model, on this phone. It only answers while Cinder Lite is on screen."
+mkdir -p -m 700 /tmp/cc-socks
+# As the Claude tab starts it (MainActivity.CLAUDE), with only the tools that work offline and that a
+# small model can keep straight, and no MCP servers: each tool's description is prompt the model has to
+# read. Permission prompts are the plain kind: auto mode would ask the model to judge every command.
+exec /root/.local/bin/claude --messaging-socket-path "/tmp/cc-socks/$$.sock" \
+  --settings /usr/local/libexec/cinder-settings.json \
+  --append-system-prompt "$(cat /usr/local/libexec/cinder-brief.md)" \
+  --tools "Bash,Read,Edit,Write,Glob,Grep" --strict-mcp-config --permission-mode default "$@"
