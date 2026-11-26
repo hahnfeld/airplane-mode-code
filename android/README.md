@@ -567,6 +567,10 @@ Anthropic's API. Claude Code itself is the same unmodified binary, pointed at th
 > Preview. There, both preview models take 32,768 tokens and call tools through AICore's function
 > calling, and Claude Code lists files and runs commands at 6 to 16 seconds a turn. Longer tasks
 > haven't been tried.
+>
+> **It doesn't work in a normal release build yet.** R8 breaks Google's library: every lookup fails
+> with a `NullPointerException`. Until that's found, build with `cinder.minify=false` in
+> `local.properties` (a 16 MB APK) to use this module.
 
 **What it needs.** A phone with AICore (Pixel 9 and later, and some others) and a locked bootloader.
 Google documents the stable models as taking under 4,000 tokens, which is less than Claude Code's
@@ -577,11 +581,23 @@ then download a model in the AICore app.
 **Turning it on.** ⋮ → **Modules** → **Offline Model**. Its checklist finds a model through AICore,
 and has AICore download one if none is on the phone.
 
-**Using it.** In the Shell (⋮ → Shell):
+**Using it.** With the module on, the Claude tab looks each time Claude starts: if the phone has no
+working internet connection, Claude Code starts on the phone's model, and a message says so. With a
+connection it starts as usual, on your Claude account. ⋮ → **Offline Model** changes that:
+
+| ⋮ → Offline Model | The Claude tab runs on the phone's model |
+|---|---|
+| Use when there's no internet (the default) | when Claude starts without a working connection |
+| Always use | every time, connection or not |
+| Never use | only by hand, from the Shell |
+
+A session keeps the side it started on. If the connection goes (or comes back) while Claude is
+running, ⋮ → Restart Claude looks again. In the Shell it's all there by hand:
 
 ```sh
 claude-offline                 # Claude Code on Gemini Nano 4 Full [Preview]
 claude-offline fast-preview    # …or another of AICore's models
+offline set model fast-preview # …or make that the one Claude starts on
 offline status                 # the models AICore has, which are ready, each one's context limit
 offline test                   # measures them; also saved to /sdcard/Download/cinder-offline-test.txt
 ```
@@ -606,6 +622,7 @@ trip, both as AICore's own function calling and written as text.
 
 ```
 sandbox   claude-offline       sets ANTHROPIC_BASE_URL and a token, then runs claude
+            │                  (run by the Claude tab itself when there's no internet)
             │  Anthropic's Messages API, over HTTP on 127.0.0.1
             ▼
 app       Bridge               checks the token; one request at a time

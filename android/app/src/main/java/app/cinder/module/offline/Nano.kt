@@ -240,7 +240,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
     }
 
     private fun answerNow(chat: Chat, reply: Reply) {
-        val which = Which.named(chat.model) ?: Which.default
+        val which = Which.named(chat.model) ?: Which.named("nano-" + setting("model")) ?: Which.default
         val model = model(which) ?: return reply.error("api_error", "${which.label} isn't ready on this phone " +
             "(AICore says: ${STATUS[availability(which)]}). offline status lists the models that are; in the AICore app " +
             "you can download it. Then start again, naming one that's ready: claude-offline full, say.")
@@ -667,6 +667,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
             "tools" to listOf("auto", "native", "text"),
             "toolset" to listOf("core", "all"),
             "limit" to listOf("auto"),
+            // The model Claude starts on when none is named; /model changes it for a session.
+            "model" to Which.all.map { it.id.removePrefix("nano-") },
         )
         val STATUS = mapOf(
             FeatureStatus.UNAVAILABLE to "unavailable", FeatureStatus.DOWNLOADABLE to "not downloaded",

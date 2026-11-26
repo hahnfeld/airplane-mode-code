@@ -87,7 +87,24 @@ interface Module {
 
     /** The app is back on screen (from Settings, say): anything it should look at again. */
     fun onResume(activity: Activity) {}
+
+    /**
+     * What the Claude tab runs in place of Claude Code's own start (a /bin/sh command line), or null
+     * for the usual. Asked each time Claude starts, off the main thread. Offline Model answers when
+     * Claude should run on the phone's model.
+     */
+    fun claude(ctx: Context): String? = null
+
+    /**
+     * Its own settings, listed under its name in the ⋮ menu while it's on: alternatives, one of them
+     * in force. Asked on the main thread. Each takes effect when Claude next starts, so the app
+     * offers to restart it.
+     */
+    fun choices(ctx: Context): List<Choice> = emptyList()
 }
+
+/** One of a module's alternatives in the ⋮ menu: its label, whether it's the one in force, and choosing it. */
+class Choice(val title: String, val chosen: Boolean, val choose: () -> Unit)
 
 /** The modules, which are on, and switching them. */
 object Modules {
@@ -102,6 +119,9 @@ object Modules {
     }
 
     fun isOn(ctx: Context, module: Module) = module in enabled(ctx)
+
+    /** What the Claude tab should run in place of Claude Code's own start, if a module that's on says so. */
+    fun claude(ctx: Context) = enabled(ctx).firstNotNullOfOrNull { it.claude(ctx) }
 
     /** The module that answers request file [name], if one is on. */
     fun answering(ctx: Context, name: String) = enabled(ctx).find { name in it.requests }

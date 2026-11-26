@@ -3,21 +3,24 @@
 # network and no Claude account: Cinder Lite answers Anthropic's API on this phone (the Offline Model
 # module's bridge) and this points Claude Code at it, the way it's pointed at any gateway.
 #   claude-offline [full-preview|fast-preview|full|fast] [claude's own arguments…]
-# The first word picks one of AICore's models (default full-preview; offline status lists what's
-# ready); /model switches between them once it's running. Your Claude login isn't used or changed:
-# plain claude is as before.
+# The first word picks one of AICore's models (otherwise the one offline set model names, at first
+# full-preview; offline status lists what's ready); /model switches between them once it's running.
+# The Claude tab runs this by itself when there's no internet (⋮ → Offline Model says when). Your
+# Claude login isn't used or changed: plain claude is as before.
 me=claude-offline
 bridge=/usr/local/libexec/offline-bridge
+# How "couldn't start" is told from Claude Code's own exit: the Claude tab then leaves the reason on screen.
+could_not_start=78
 case "$1" in
   -h|--help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0 ;;
 esac
 if [ ! -r "$bridge" ]; then
   echo "$me: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite" >&2
-  exit 1
+  exit $could_not_start
 fi
 . "$bridge"
 
-model=nano-full-preview
+model=
 case "$1" in
   full-preview|fast-preview|full|fast) model=nano-$1; shift ;;
 esac
@@ -26,13 +29,15 @@ esac
 status=$(curl -s -m 60 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/status")
 if [ -z "$status" ]; then
   echo "$me: the bridge didn't answer: restart Cinder Lite (⋮ → Stop, then open it again)" >&2
-  exit 1
+  exit $could_not_start
 fi
+[ -n "$model" ] || model=nano-$(printf %s "$status" | jq -r '.settings.model // "full-preview"')
 state=$(printf %s "$status" | jq -r --arg m "$model" '.models[] | select(.id == $m) | .status')
 if [ "$state" != ready ]; then
   echo "$me: $model is ${state:-unknown} on this phone. Ready:" \
     "$(printf %s "$status" | jq -r '[.models[] | select(.status == "ready") | .id | sub("^nano-"; "")] | join(", ") | if . == "" then "none (download one in the AICore app)" else . end')" >&2
-  exit 1
+  printf %s "$status" | jq -r '.models[] | select(.problem != null) | "  \(.id): \(.problem)"' >&2
+  exit $could_not_start
 fi
 limit=$(printf %s "$status" | jq -r --arg m "$model" '(.settings.limit | tonumber? // null) // (.models[] | select(.id == $m) | .token_limit) // empty')
 

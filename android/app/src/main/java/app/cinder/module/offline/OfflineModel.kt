@@ -2,10 +2,16 @@ package app.cinder.module.offline
 
 import android.app.Activity
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import app.cinder.MainActivity
 import app.cinder.Sandbox
 import app.cinder.Step
+import app.cinder.module.Choice
 import app.cinder.module.Module
 import app.cinder.prefs
 import com.google.mlkit.genai.common.FeatureStatus
@@ -39,10 +45,54 @@ object OfflineModel : Module {
     /** The best any model is at, as AICore last said (a [FeatureStatus]); null until it's been asked this run. */
     @Volatile private var best: Int? = null
 
-    override val summary = "In the Shell (⋮ → Shell), claude-offline starts Claude Code on the phone's own model: no network, " +
-        "no Claude account. claude-offline fast-preview (or full, fast) picks another of AICore's models, as does /model " +
-        "once it's running. offline test measures what the models can take, and offline status lists them. The model " +
-        "only answers while Cinder Lite is on screen, and it's far weaker than Claude: good for small, plain tasks."
+    override val summary = "From now on, when Claude starts and the phone has no internet, it runs on the phone's own model " +
+        "instead: no network, no Claude account. ⋮ → Offline Model changes that to always or never, and /model switches " +
+        "between AICore's models once it's running. In the Shell, claude-offline starts it by hand, offline test measures " +
+        "what the models can take and offline status lists them. The model only answers while Cinder Lite is on screen, " +
+        "and it's far weaker than Claude: good for small, plain tasks."
+
+    /** When the Claude tab runs on the phone's model: [AUTO] (no internet when Claude starts), [ALWAYS] or [NEVER]. */
+    private const val USE = "offline.use"
+    private const val AUTO = "auto"
+    private const val ALWAYS = "always"
+    private const val NEVER = "never"
+    /** claude-offline's exit status for "couldn't start" (no bridge, no model): then its message stays up, and Enter tries again. */
+    private const val COULD_NOT_START = 78
+    // Not exec: when claude-offline can't start, the app's own "exited" notice would wipe what it said was wrong.
+    private const val CLAUDE = "while :; do claude-offline; s=\$?; [ \$s = $COULD_NOT_START ] || exit \$s; " +
+        "printf '\\nPress Enter to try again. The menu (⋮ → Offline Model) chooses when this model is used.\\n'; " +
+        "read -r _ || exit \$s; done"
+
+    private fun use(ctx: Context) = prefs(ctx).getString(USE, AUTO) ?: AUTO
+
+    override fun choices(ctx: Context) = listOf(
+        "Use when there's no internet" to AUTO, "Always use" to ALWAYS, "Never use" to NEVER,
+    ).map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } }
+
+    /**
+     * Claude on the phone's model, when the user's choice says so. [AUTO] goes by whether the phone
+     * has a working connection as Claude starts: a session that's running keeps the side it started
+     * on, and ⋮ → Restart Claude looks again.
+     */
+    override fun claude(ctx: Context): String? {
+        val use = use(ctx)
+        if (use == NEVER || use == AUTO && online(ctx)) return null
+        // claude-offline reads the bridge's address at once, so the bridge is up before it starts.
+        runCatching { bridge(ctx.applicationContext) }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
+        val why = if (use == AUTO) "No internet: " else ""
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(ctx, "${why}Claude Code is running on this phone's model", Toast.LENGTH_LONG).show()
+        }
+        return CLAUDE
+    }
+
+    /** Whether the phone has a connection that Android has seen reach the internet (not just a Wi-Fi it's joined). */
+    private fun online(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
 
     override fun steps(ctx: Context, sandbox: Sandbox) = listOf(
         Step.work("Find Gemini Nano on this phone", "Through AICore, Android's own service for on-device models.",
@@ -92,33 +142,32 @@ object OfflineModel : Module {
     /** Where claude-offline and offline find the bridge: its address and this run's token, readable only by this app's uid. */
     private fun address(ctx: Context) = File(ctx.filesDir, "libexec/offline-bridge")
 
-    /** Starts the bridge (once), and looks at what AICore has. */
+    /** The bridge, started if it isn't running, with its address where the helpers look. Off the main thread. */
+    @Synchronized private fun bridge(app: Context): Bridge = bridge ?: Bridge(engine(app)) { Log.w(TAG, it) }.also { started ->
+        started.start()
+        bridge = started
+        // Written whole, then renamed: a helper never reads half of it, or the last run's.
+        val file = address(app)
+        file.parentFile?.mkdirs()
+        val part = File(file.path + ".part")
+        part.writeText("OFFLINE_URL=http://127.0.0.1:${started.port}\nOFFLINE_TOKEN=${started.token}\n")
+        check(part.renameTo(file)) { "couldn't write ${file.name}" }
+    }
+
+    /** Starts the bridge, and looks at what AICore has. */
     override fun start(ctx: Context) {
         val app = ctx.applicationContext
         thread(name = "offline-start") {
             runCatching {
-                synchronized(this) {
-                    if (bridge == null) {
-                        val started = Bridge(engine(app)) { Log.w(TAG, it) }.also { it.start() }
-                        bridge = started
-                        // Written whole, then renamed: a helper never reads half of it.
-                        val file = address(app)
-                        file.parentFile?.mkdirs()
-                        val part = File(file.path + ".part")
-                        part.writeText("OFFLINE_URL=http://127.0.0.1:${started.port}\nOFFLINE_TOKEN=${started.token}\n")
-                        check(part.renameTo(file)) { "couldn't write ${file.name}" }
-                    }
-                }
+                bridge(app)
                 refresh(app)
             }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
         }
     }
 
-    override fun stop(ctx: Context) {
-        synchronized(this) {
-            bridge?.stop()
-            bridge = null
-        }
+    @Synchronized override fun stop(ctx: Context) {
+        bridge?.stop()
+        bridge = null
         address(ctx).delete()
     }
 
