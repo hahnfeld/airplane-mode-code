@@ -582,14 +582,14 @@ then download a model in the AICore app.
 and has AICore download one if none is on the phone.
 
 **Using it.** With the module on, the Claude tab looks each time Claude starts: if the phone has no
-working internet connection, Claude Code starts on the phone's model, and a message says so. With a
-connection it starts as usual, on your Claude account. ⋮ → **Offline Model** changes that:
+working internet connection, or Claude Code isn't signed in here, it starts on the phone's model, and
+a message says which. With a connection and a login it starts as usual, on your Claude account. ⋮ → **Offline Model** changes that:
 
 | ⋮ → Offline Model | The Claude tab runs on the phone's model |
 |---|---|
-| Use when there's no internet (the default) | when Claude starts without a working connection |
+| Use when offline or not signed in (the default) | when Claude starts without a working connection or a login |
 | Always use | every time, connection or not |
-| Never use | only by hand, from the Shell |
+| Never use | only by hand, from the Shell (and the way to reach Claude's own sign-in) |
 
 A session keeps the side it started on. If the connection goes (or comes back) while Claude is
 running, ⋮ → Restart Claude looks again. In the Shell it's all there by hand:
@@ -622,7 +622,7 @@ trip, both as AICore's own function calling and written as text.
 
 ```
 sandbox   claude-offline       sets ANTHROPIC_BASE_URL and a token, then runs claude
-            │                  (run by the Claude tab itself when there's no internet)
+            │                  (run by the Claude tab itself when Claude can't work)
             │  Anthropic's Messages API, over HTTP on 127.0.0.1
             ▼
 app       Bridge               checks the token; one request at a time

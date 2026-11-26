@@ -10,8 +10,8 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
                           toolset core|all        which of Claude Code's tools the model is shown
                           limit auto|TOKENS       the context to work within, if AICore's own figure is wrong
                           model full-preview|fast-preview|full|fast   the model Claude starts on
-claude-offline starts Claude Code on it; the Claude tab does by itself when there's no internet
-(⋮ → Offline Model says when).
+claude-offline starts Claude Code on it; the Claude tab does by itself when there's no internet or no
+Claude login (⋮ → Offline Model says when).
 """
 import json, sys, urllib.error, urllib.parse, urllib.request
 

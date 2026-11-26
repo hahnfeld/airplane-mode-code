@@ -5,8 +5,8 @@
 #   claude-offline [full-preview|fast-preview|full|fast] [claude's own arguments…]
 # The first word picks one of AICore's models (otherwise the one offline set model names, at first
 # full-preview; offline status lists what's ready); /model switches between them once it's running.
-# The Claude tab runs this by itself when there's no internet (⋮ → Offline Model says when). Your
-# Claude login isn't used or changed: plain claude is as before.
+# The Claude tab runs this by itself when Claude can't work: no internet, or no login (⋮ → Offline
+# Model says when). Your Claude login isn't used or changed: plain claude is as before.
 me=claude-offline
 bridge=/usr/local/libexec/offline-bridge
 # How "couldn't start" is told from Claude Code's own exit: the Claude tab then leaves the reason on screen.

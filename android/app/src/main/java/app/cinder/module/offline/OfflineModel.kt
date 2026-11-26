@@ -14,6 +14,7 @@ import app.cinder.Step
 import app.cinder.module.Choice
 import app.cinder.module.Module
 import app.cinder.prefs
+import app.cinder.readSandboxFile
 import com.google.mlkit.genai.common.FeatureStatus
 import java.io.File
 import kotlin.concurrent.thread
@@ -45,13 +46,13 @@ object OfflineModel : Module {
     /** The best any model is at, as AICore last said (a [FeatureStatus]); null until it's been asked this run. */
     @Volatile private var best: Int? = null
 
-    override val summary = "From now on, when Claude starts and the phone has no internet, it runs on the phone's own model " +
-        "instead: no network, no Claude account. ⋮ → Offline Model changes that to always or never, and /model switches " +
+    override val summary = "From now on, when Claude starts and the phone has no internet, or you aren't signed in to " +
+        "Claude here, it runs on the phone's own model instead: no network, no Claude account. ⋮ → Offline Model changes that to always or never, and /model switches " +
         "between AICore's models once it's running. In the Shell, claude-offline starts it by hand, offline test measures " +
         "what the models can take and offline status lists them. The model only answers while Cinder Lite is on screen, " +
         "and it's far weaker than Claude: good for small, plain tasks."
 
-    /** When the Claude tab runs on the phone's model: [AUTO] (no internet when Claude starts), [ALWAYS] or [NEVER]. */
+    /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet, or no login), [ALWAYS] or [NEVER]. */
     private const val USE = "offline.use"
     private const val AUTO = "auto"
     private const val ALWAYS = "always"
@@ -66,24 +67,53 @@ object OfflineModel : Module {
     private fun use(ctx: Context) = prefs(ctx).getString(USE, AUTO) ?: AUTO
 
     override fun choices(ctx: Context) = listOf(
-        "Use when there's no internet" to AUTO, "Always use" to ALWAYS, "Never use" to NEVER,
+        "Use when offline or not signed in" to AUTO, "Always use" to ALWAYS, "Never use" to NEVER,
     ).map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } }
 
     /**
-     * Claude on the phone's model, when the user's choice says so. [AUTO] goes by whether the phone
-     * has a working connection as Claude starts: a session that's running keeps the side it started
-     * on, and ⋮ → Restart Claude looks again.
+     * Claude on the phone's model, when the user's choice says so. [AUTO] goes by whether Claude
+     * itself could work as it starts: the phone needs a working connection, and Claude Code a login
+     * (without one it would only ask for it, which is no use to someone here for the phone's model).
+     * A session that's running keeps the side it started on, and ⋮ → Restart Claude looks again.
      */
     override fun claude(ctx: Context): String? {
-        val use = use(ctx)
-        if (use == NEVER || use == AUTO && online(ctx)) return null
+        val why = when (use(ctx)) {
+            NEVER -> return null
+            ALWAYS -> ""
+            else -> when {
+                !online(ctx) -> "No internet: "
+                !signedIn(ctx) -> "Not signed in to Claude (⋮ → Offline Model → Never use, to sign in): "
+                else -> return null
+            }
+        }
         // claude-offline reads the bridge's address at once, so the bridge is up before it starts.
         runCatching { bridge(ctx.applicationContext) }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
-        val why = if (use == AUTO) "No internet: " else ""
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(ctx, "${why}Claude Code is running on this phone's model", Toast.LENGTH_LONG).show()
         }
         return CLAUDE
+    }
+
+    /**
+     * Whether Claude Code in the sandbox has something to sign in with: a Claude login or Console key
+     * (its credentials file, or the account it records in ~/.claude.json), or settings that point it
+     * at another provider or key. When that can't be told (a file too big to read), it's taken as yes:
+     * the user's own Claude is never set aside on a guess.
+     */
+    private fun signedIn(ctx: Context): Boolean {
+        val home = File(ctx.filesDir, "home")
+        if (File(home, ".claude/.credentials.json").length() > 0) return true
+        val config = File(home, ".claude.json")
+        if (config.exists()) {
+            val text = readSandboxFile(config, 8 shl 20) ?: return true
+            if ("\"oauthAccount\"" in text || "\"primaryApiKey\"" in text) return true
+        }
+        for (name in listOf(".claude/settings.json", ".claude/settings.local.json")) {
+            val file = File(home, name).takeIf { it.exists() } ?: continue
+            val text = readSandboxFile(file, 1 shl 20) ?: return true
+            if (listOf("apiKeyHelper", "ANTHROPIC_", "CLAUDE_CODE_USE_", "AWS_").any { it in text }) return true
+        }
+        return false
     }
 
     /** Whether the phone has a connection that Android has seen reach the internet (not just a Wi-Fi it's joined). */
