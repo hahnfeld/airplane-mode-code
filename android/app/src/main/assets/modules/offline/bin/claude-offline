@@ -31,10 +31,32 @@ if [ -z "$status" ]; then
   echo "$me: the bridge didn't answer: restart Cinder Lite (⋮ → Stop, then open it again)" >&2
   exit $could_not_start
 fi
+# Settings and history of its own, apart from Claude's. /model saves a pick as "opus", "sonnet" or
+# "fable" (the entry it was listed under) in the user's settings: kept here, it means one of the
+# phone's models the next time this starts; in Claude's own settings it would quietly change which of
+# Claude's models the user's account runs on.
+export CLAUDE_CONFIG_DIR=/root/.claude-offline
+mkdir -p "$CLAUDE_CONFIG_DIR"
+if [ ! -e "$CLAUDE_CONFIG_DIR/.claude.json" ] && [ -r /root/.claude.json ]; then
+  # The first time, what the user has already answered for Claude Code in this sandbox comes along: its
+  # first-run screens, the theme, and which folders they said they trust. Otherwise Claude Code asks afresh.
+  jq '{hasCompletedOnboarding, lastOnboardingVersion, theme,
+       projects: ((.projects // {}) | map_values({hasTrustDialogAccepted} | select(.hasTrustDialogAccepted == true)))}
+      | with_entries(select(.value != null))' /root/.claude.json > "$CLAUDE_CONFIG_DIR/.claude.json" 2>/dev/null ||
+    rm -f "$CLAUDE_CONFIG_DIR/.claude.json"
+fi
+# /model's three named entries, always the same three models, so a saved pick keeps its meaning.
+# (The stable fast model has no entry: claude-offline fast.)
+entries="OPUS:nano-full-preview SONNET:nano-fast-preview FABLE:nano-full"
 if [ -z "$model" ]; then
-  # The one offline set model names, if AICore has it ready; otherwise the first that is.
-  model=$(printf %s "$status" | jq -r '("nano-" + (.settings.model // "full-preview")) as $want
-    | [.models[] | select(.status == "ready") | .id] | if index($want) then $want else (.[0] // $want) end')
+  # What /model last saved, then what offline set model names: whichever AICore has ready. Otherwise the first that is.
+  saved=$(jq -r '.model // empty' "$CLAUDE_CONFIG_DIR/settings.json" 2>/dev/null | sed 's/\[.*//')
+  for entry in $entries; do
+    [ "$(printf %s "${entry%%:*}" | tr A-Z a-z)" = "$saved" ] && saved=${entry#*:}
+  done
+  model=$(printf %s "$status" | jq -r --arg saved "$saved" '[.models[] | select(.status == "ready") | .id] as $ready
+    | [$saved, "nano-" + (.settings.model // "full-preview")] | map(select(. as $m | $ready | index($m))) | .[0] // $ready[0]
+    // ("nano-" + (.settings.model // "full-preview"))')
 fi
 state=$(printf %s "$status" | jq -r --arg m "$model" '.models[] | select(.id == $m) | .status')
 if [ "$state" != ready ]; then
@@ -52,20 +74,15 @@ unset ANTHROPIC_API_KEY
 export ANTHROPIC_MODEL="$model" ANTHROPIC_DEFAULT_HAIKU_MODEL="$model" CLAUDE_CODE_SUBAGENT_MODEL="$model"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME="Background requests" ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION="$model"
 # /model lists the models AICore has ready for this app on this phone, each as AICore describes it:
-# its own name for the model, and its context. They go in Claude Code's three named entries, and
-# availableModels keeps the list to them: an entry left over, or a model that isn't ready, isn't shown.
+# its own name for the model, and its context. They're Claude Code's three named entries, and
+# availableModels keeps the list to the ones that are ready.
 # (AICore's API has no list of models, only "is this one there": the bridge asks about each. Claude
 # Code can ask a gateway for its models too, but only lists ones named like Claude's.)
-offered=$(printf %s "$status" | jq -r '.models[] | select(.status == "ready")
-  | [.id, .label, "\(.name // "on this phone") · \(.token_limit // "?") tokens"] | @tsv')
-tab=$(printf '\t')
-for slot in OPUS SONNET FABLE; do
-  line=$(printf '%s\n' "$offered" | sed -n 1p)
-  offered=$(printf '%s\n' "$offered" | sed 1d)
-  [ -n "$line" ] || line="nano-none${tab}Not on this phone${tab}not available"
-  id=${line%%"$tab"*}; rest=${line#*"$tab"}
-  export "ANTHROPIC_DEFAULT_${slot}_MODEL=$id" "ANTHROPIC_DEFAULT_${slot}_MODEL_NAME=${rest%%"$tab"*}" \
-    "ANTHROPIC_DEFAULT_${slot}_MODEL_DESCRIPTION=${rest#*"$tab"}"
+for entry in $entries; do
+  slot=${entry%%:*}; id=${entry#*:}
+  export "ANTHROPIC_DEFAULT_${slot}_MODEL=$id" \
+    "ANTHROPIC_DEFAULT_${slot}_MODEL_NAME=$(printf %s "$status" | jq -r --arg m "$id" '.models[] | select(.id == $m) | .label')" \
+    "ANTHROPIC_DEFAULT_${slot}_MODEL_DESCRIPTION=$(printf %s "$status" | jq -r --arg m "$id" '.models[] | select(.id == $m) | "\(.name // "on this phone") · \(.token_limit // "?") tokens"')"
 done
 # The Claude tab's own settings (its notification hooks), plus that list.
 settings=/tmp/claude-offline-settings.json

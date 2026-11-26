@@ -614,7 +614,8 @@ AICore's API lets an app ask for a release stage (stable or preview) and a size 
 list what's installed, so those are the four names. Everything else is asked of AICore each time:
 `offline status` says which of the four it offers this app on this phone, each one's own name,
 context limit and features. `/model` inside Claude Code lists the ones that are ready, described the
-same way, and with no model named Claude starts on the first of them. A model AICore lists as "not
+same way. A pick saved there is the model the next start uses; with nothing saved, the first that's
+ready. A model AICore lists as "not
 downloaded" has to be asked for, even one the phone's AICore app shows as installed (the stable full
 model, on a Pixel): AICore fetches for an app only when the app asks. ⋮ → Offline Model → **Get …
 (not downloaded)** asks, as does `offline download full`, and says how it went.
@@ -648,6 +649,11 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   description to its opening lines. That makes a first request roughly 5,000 tokens, going by its size
   in characters. As a conversation
   outgrows the model's limit, the bridge clips long tool results, then drops the oldest turns.
+- **Settings of its own.** `claude-offline` runs Claude Code with `CLAUDE_CONFIG_DIR=/root/.claude-offline`:
+  its own settings, history and conversations. `/model` saves a pick as "opus", "sonnet" or "fable"
+  (the entry it was listed under), which there means one of the phone's models; in Claude's own
+  settings it would change which of Claude's models your account runs on. Your first-run answers
+  and trusted folders are copied in once. Your Claude permissions, CLAUDE.md and hooks aren't used.
 - **What the model is told.** Not the Claude tab's brief, which is written for Claude with a network
   to install from. `claude-offline` gives it a short one of its own (`offline-brief.md`): where it
   is, what's installed, and to assume there's no internet and ask before anything that downloads or
