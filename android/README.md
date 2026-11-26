@@ -614,9 +614,10 @@ AICore's API lets an app ask for a release stage (stable or preview) and a size 
 list what's installed, so those are the four names. Everything else is asked of AICore each time:
 `offline status` says which of the four it offers this app on this phone, each one's own name,
 context limit and features. `/model` inside Claude Code lists the ones that are ready, described the
-same way, and with no model named Claude starts on the first of them. One AICore lists as "not
-downloaded" (the stable full model, on a Pixel whose AICore app shows it installed) can be asked
-for with `offline download full`.
+same way, and with no model named Claude starts on the first of them. A model AICore lists as "not
+downloaded" has to be asked for, even one the phone's AICore app shows as installed (the stable full
+model, on a Pixel): AICore fetches for an app only when the app asks. ⋮ → Offline Model → **Get …
+(not downloaded)** asks, as does `offline download full`, and says how it went.
 
 `offline test` finds out what the models on this phone really take, since Google's documentation and
 the preview differ: each model's reported limit and features, how long it takes over prompts from

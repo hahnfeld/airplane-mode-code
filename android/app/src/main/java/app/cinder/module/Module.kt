@@ -96,15 +96,18 @@ interface Module {
     fun claude(ctx: Context): String? = null
 
     /**
-     * Its own settings, listed under its name in the ⋮ menu while it's on: alternatives, one of them
-     * in force. Asked on the main thread. Each takes effect when Claude next starts, so the app
-     * offers to restart it.
+     * Its own entries, listed under its name in the ⋮ menu while it's on. Asked on the main thread.
+     * Mostly alternatives, one of them in force, which take effect when Claude next starts: the app
+     * offers to restart it. One with [Choice.restart] false is something to do, there and then.
      */
     fun choices(ctx: Context): List<Choice> = emptyList()
 }
 
-/** One of a module's alternatives in the ⋮ menu: its label, whether it's the one in force, and choosing it. */
-class Choice(val title: String, val chosen: Boolean, val choose: () -> Unit)
+/**
+ * One of a module's entries in the ⋮ menu: its label, whether it's the alternative in force, and
+ * choosing it. [restart] says the choice only counts once Claude starts again; false for an action.
+ */
+class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true, val choose: () -> Unit)
 
 /** The modules, which are on, and switching them. */
 object Modules {

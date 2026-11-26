@@ -368,8 +368,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         for (module in on) {
             val choices = module.choices(this@MainActivity).ifEmpty { continue }
             val sub = menu.addSubMenu(module.title)
-            for (choice in choices) sub.add(choice.title).setCheckable(true).setChecked(choice.chosen)
-                .setOnMenuItemClickListener { if (!choice.chosen) { choice.choose(); offerRestart(module, choice.title) }; true }
+            for (choice in choices) sub.add(choice.title).setCheckable(choice.restart).setChecked(choice.chosen)
+                .setOnMenuItemClickListener {
+                    if (!choice.chosen) { choice.choose(); if (choice.restart) offerRestart(module, choice.title) }
+                    true
+                }
         }
         menu.add("Reinstall sandbox").setOnMenuItemClickListener { confirmReinstall(); true }
     }.show()

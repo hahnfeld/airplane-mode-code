@@ -204,7 +204,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val ready = model(which)
         out(if (ready == null) "AICore finished, but says ${which.label} is ${STATUS[availability(which)]}."
             else "${which.label} is ready: ${ready.name ?: "unnamed"}, token limit ${ready.limit ?: "not reported"}. " +
-                "claude-offline ${which.id.removePrefix("nano-")} starts Claude Code on it.")
+                "It's in /model when Claude next starts (claude-offline ${which.id.removePrefix("nano-")} in the Shell).")
     }
 
     /** For AICore's quick questions: an answer, or an exception if it doesn't come. */

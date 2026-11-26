@@ -71,7 +71,36 @@ object OfflineModel : Module {
 
     override fun choices(ctx: Context) = listOf(
         "Use when offline or not signed in" to AUTO, "Always use" to ALWAYS, "Never use" to NEVER,
-    ).map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } }
+    ).map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
+        // A model AICore offers this app but hasn't fetched for it: an app has to ask (Google's own
+        // sample calls download() on this state), and the checklist only asks when no model is ready.
+        states.filterValues { it == FeatureStatus.DOWNLOADABLE || it == FeatureStatus.DOWNLOADING }.keys.map { which ->
+            Choice("Get ${which.label} (not downloaded)", chosen = false, restart = false) { fetch(ctx.applicationContext, which) }
+        }
+
+    /** What AICore last said of each model; [choices] is asked on the main thread, which can't ask AICore. */
+    @Volatile private var states: Map<Nano.Which, Int> = emptyMap()
+
+    /** Has AICore fetch [which], saying how it went: how much there was to fetch isn't known until it's asked. */
+    private fun fetch(app: Context, which: Nano.Which) {
+        val main = Handler(Looper.getMainLooper())
+        fun say(text: String) = main.post { Toast.makeText(app, text, Toast.LENGTH_LONG).show() }
+        say("Asking AICore for ${which.label}…")
+        thread(name = "offline-download") {
+            var last = ""
+            var size = ""
+            runCatching {
+                engine(app).download(which.id) { line ->
+                    Log.i(TAG, line)
+                    last = line.trim()
+                    // The one line worth interrupting for on the way: that it's a real download, and how big.
+                    if (last.startsWith("downloading") && size.isEmpty()) { size = last; say("${which.label}: $last Keep Cinder Lite open.") }
+                }
+                refresh(app)
+            }.onFailure { last = "couldn't fetch it: ${it.message ?: it}" }
+            say(last)
+        }
+    }
 
     /**
      * Claude on the phone's model, when the user's choice says so. [AUTO] goes by whether Claude
@@ -165,7 +194,8 @@ object OfflineModel : Module {
     /** Asks AICore about every model; the best answer is the module's. Off the main thread. */
     private fun refresh(ctx: Context): Int {
         val nano = engine(ctx)
-        val status = nano.survey().values.max()
+        states = nano.survey()
+        val status = states.values.max()
         best = status
         prefs(ctx).edit().putInt(STATUS, status).apply()
         return status
