@@ -46,11 +46,14 @@ object OfflineModel : Module {
     /** The best any model is at, as AICore last said (a [FeatureStatus]); null until it's been asked this run. */
     @Volatile private var best: Int? = null
 
-    override val summary = "From now on, when Claude starts and the phone has no internet, or you aren't signed in to " +
-        "Claude here, it runs on the phone's own model instead: no network, no Claude account. ⋮ → Offline Model changes that to always or never, and /model switches " +
-        "between AICore's models once it's running. In the Shell, claude-offline starts it by hand, offline test measures " +
-        "what the models can take and offline status lists them. The model only answers while Cinder Lite is on screen, " +
-        "and it's far weaker than Claude: good for small, plain tasks."
+    // Short lines: it's read on a phone, under the checklist.
+    override val summary = "Claude now starts on this phone's own model whenever Claude itself can't work: no internet, " +
+        "or not signed in here.\n\n" +
+        "• ⋮ → Offline Model: use it always, or never.\n" +
+        "• /model switches between the phone's models.\n" +
+        "• It only answers while Cinder Lite is on screen.\n" +
+        "• It's far weaker than Claude: best for small, plain tasks.\n\n" +
+        "In the Shell: offline status, offline test, claude-offline."
 
     /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet, or no login), [ALWAYS] or [NEVER]. */
     private const val USE = "offline.use"
@@ -143,7 +146,9 @@ object OfflineModel : Module {
             }
             error("$NO_MODEL\n\n${said.joinToString("\n")}")
         },
-        Step.work("Download the model", "A few GB, fetched and kept by AICore, not Cinder Lite. Wi-Fi recommended.",
+        // Usually nothing to fetch: a phone with AICore has its models already, and the row is just ticked.
+        Step.work("Make sure a model is ready", "None is on the phone yet. AICore can download one: a few GB, kept by " +
+            "AICore, not Cinder Lite. Wi-Fi recommended.",
             download = true, done = { status(ctx) == FeatureStatus.AVAILABLE }) { log ->
             val nano = engine(ctx)
             // The first that can be had, the Developer Preview's full model before the others.
@@ -167,7 +172,7 @@ object OfflineModel : Module {
     }
 
     @Synchronized private fun engine(ctx: Context) =
-        nano ?: Nano(ctx.applicationContext) { MainActivity.visible }.also { nano = it }
+        nano ?: Nano(ctx.applicationContext, { MainActivity.visible }, { online(ctx.applicationContext) }).also { nano = it }
 
     /** Where claude-offline and offline find the bridge: its address and this run's token, readable only by this app's uid. */
     private fun address(ctx: Context) = File(ctx.filesDir, "libexec/offline-bridge")

@@ -51,7 +51,7 @@ import java.util.concurrent.locks.ReentrantLock
  *
  * Everything here blocks (on AICore, over binder): never call it on the main thread.
  */
-class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engine {
+class Nano(private val ctx: Context, private val visible: () -> Boolean, private val online: () -> Boolean) : Engine {
 
     /** One of AICore's models, by the two things the API lets an app choose. */
     data class Which(val fast: Boolean, val preview: Boolean) {
@@ -183,6 +183,30 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
         }
     }
 
+    /**
+     * `offline download`: AICore lists a model an app hasn't used as "not downloaded" even when the
+     * phone has it (the stable full model, on a Pixel that shows it in the AICore app), and says
+     * nothing of how much is left to fetch. Asking is the only way to find out.
+     */
+    override fun download(model: String, out: (String) -> Unit) {
+        val which = Which.named("nano-" + model.removePrefix("nano-"))
+            ?: return out("No such model. There are: " + Which.all.joinToString(", ") { it.id.removePrefix("nano-") })
+        when (availability(which)) {
+            FeatureStatus.AVAILABLE -> return out("${which.label} is ready already.")
+            FeatureStatus.UNAVAILABLE -> return out("AICore doesn't offer ${which.label} to this app" + (problem(which)?.let { " ($it)" } ?: "") + ".")
+        }
+        out("asking AICore for ${which.label}…")
+        try {
+            download(which, out)
+        } catch (e: Exception) {
+            return out("AICore couldn't fetch it: ${describe(e)}")
+        }
+        val ready = model(which)
+        out(if (ready == null) "AICore finished, but says ${which.label} is ${STATUS[availability(which)]}."
+            else "${which.label} is ready: ${ready.name ?: "unnamed"}, token limit ${ready.limit ?: "not reported"}. " +
+                "claude-offline ${which.id.removePrefix("nano-")} starts Claude Code on it.")
+    }
+
     /** For AICore's quick questions: an answer, or an exception if it doesn't come. */
     private fun <T> ask(question: suspend () -> T): T = runBlocking { withTimeout(ASK_MS) { question() } }
 
@@ -222,6 +246,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
                 .put("features", JSONArray(model?.features.orEmpty().map { FEATURES[it] ?: "feature $it" })))
         }
         return JSONObject().put("models", installed).put("default", Which.default.id).put("on_screen", visible())
+            .put("online", online())
             .put("environment", JSONArray(environment.get())).put("trace", trace ?: JSONObject.NULL)
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
     }
@@ -240,7 +265,11 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
     }
 
     private fun answerNow(chat: Chat, reply: Reply) {
-        val which = Which.named(chat.model) ?: Which.named("nano-" + setting("model")) ?: Which.default
+        // A request that names one of AICore's models gets it. Any other name (Claude's own, from /model's
+        // default entry) gets the one offline set model names if that's ready, else the first that is.
+        val which = Which.named(chat.model)
+            ?: (listOfNotNull(Which.named("nano-" + setting("model"))) + Which.all).firstOrNull { model(it) != null }
+            ?: Which.default
         val model = model(which) ?: return reply.error("api_error", "${which.label} isn't ready on this phone " +
             "(AICore says: ${STATUS[availability(which)]}). offline status lists the models that are; in the AICore app " +
             "you can download it. Then start again, naming one that's ready: claude-offline full, say.")

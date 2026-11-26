@@ -587,6 +587,8 @@ interface Engine {
     fun status(): JSONObject
     /** `offline test`: tries the model out, a line of findings at a time. */
     fun test(out: (String) -> Unit)
+    /** `offline download`: has the model named [model] fetched, a line of progress at a time. */
+    fun download(model: String, out: (String) -> Unit)
     /** `offline set`: changes a setting; returns what to tell the user. */
     fun set(key: String, value: String): String
 }

@@ -578,8 +578,8 @@ own prompt, so in practice it needs the **AICore Developer Preview** models (Gem
 Gemma 4): Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview,
 then download a model in the AICore app.
 
-**Turning it on.** ⋮ → **Modules** → **Offline Model**. Its checklist finds a model through AICore,
-and has AICore download one if none is on the phone.
+**Turning it on.** ⋮ → **Modules** → **Offline Model**. Its checklist finds a model through AICore.
+Usually one is on the phone already; if none is, it offers to have AICore download one.
 
 **Using it.** With the module on, the Claude tab looks each time Claude starts: if the phone has no
 working internet connection, or Claude Code isn't signed in here, it starts on the phone's model, and
@@ -599,19 +599,24 @@ claude-offline                 # Claude Code on Gemini Nano 4 Full [Preview]
 claude-offline fast-preview    # …or another of AICore's models
 offline set model fast-preview # …or make that the one Claude starts on
 offline status                 # the models AICore has, which are ready, each one's context limit
+offline download full          # has AICore fetch one it lists as "not downloaded"
 offline test                   # measures them; also saved to /sdcard/Download/cinder-offline-test.txt
 ```
 
-| `claude-offline …` | AICore's model | In `/model` |
-|---|---|---|
-| `full-preview` (default) | Gemini Nano 4 Full [Preview], on Gemma 4 E4B | Nano Full [Preview] |
-| `fast-preview` | Gemini Nano 4 Fast [Preview], on Gemma 4 E2B | Nano Fast [Preview] |
-| `full` | the stable full model | Nano Full |
-| `fast` | the stable fast model | — |
+| `claude-offline …` | AICore's model |
+|---|---|
+| `full-preview` (default) | Gemini Nano 4 Full [Preview], on Gemma 4 E4B |
+| `fast-preview` | Gemini Nano 4 Fast [Preview], on Gemma 4 E2B |
+| `full` | the stable full model |
+| `fast` | the stable fast model |
 
 AICore's API lets an app ask for a release stage (stable or preview) and a size (full or fast), not
-list what's installed, so those are the four names; `offline status` says which are really there.
-`/model` switches between them inside Claude Code.
+list what's installed, so those are the four names. Everything else is asked of AICore each time:
+`offline status` says which of the four it offers this app on this phone, each one's own name,
+context limit and features. `/model` inside Claude Code lists the ones it offers, described the same
+way, and with no model named Claude starts on the first that's ready. One AICore lists as "not
+downloaded" (the stable full model, on a Pixel whose AICore app shows it installed) can be asked
+for with `offline download full`.
 
 `offline test` finds out what the models on this phone really take, since Google's documentation and
 the preview differ: each model's reported limit and features, how long it takes over prompts from
@@ -642,6 +647,11 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   description to its opening lines. That makes a first request roughly 5,000 tokens, going by its size
   in characters. As a conversation
   outgrows the model's limit, the bridge clips long tool results, then drops the oldest turns.
+- **What the model is told.** Not the Claude tab's brief, which is written for Claude with a network
+  to install from. `claude-offline` gives it a short one of its own (`offline-brief.md`): where it
+  is, what's installed, and to assume there's no internet and ask before anything that downloads or
+  installs, with whether the phone had a connection when the session started. Modules' own
+  instructions (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
   `offline set tools native|text|auto` picks.
