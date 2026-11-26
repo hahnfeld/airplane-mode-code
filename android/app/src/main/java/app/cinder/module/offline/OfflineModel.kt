@@ -52,6 +52,15 @@ object OfflineModel : Module {
             val nano = engine(ctx)
             val said = Nano.Which.all.map { "${it.id}: ${nano.problem(it) ?: "AICore says it's unavailable to this app"}" } + nano.environment()
             said.forEach(log)
+            nano.trace?.let { trace ->
+                // Where it failed, for a bug report: in Downloads if storage is allowed, and under Details either way.
+                val saved = runCatching {
+                    File(android.os.Environment.getExternalStorageDirectory(), "Download/cinder-offline-error.txt")
+                        .also { it.writeText((said + "" + trace).joinToString("\n") + "\n") }
+                }.getOrNull()
+                log(if (saved != null) "Saved with the trace below to Download/${saved.name}:" else "Where it failed:")
+                trace.lines().forEach(log)
+            }
             error("$NO_MODEL\n\n${said.joinToString("\n")}")
         },
         Step.work("Download the model", "A few GB, fetched and kept by AICore, not Cinder Lite. Wi-Fi recommended.",
@@ -71,7 +80,7 @@ object OfflineModel : Module {
     /** Asks AICore about every model; the best answer is the module's. Off the main thread. */
     private fun refresh(ctx: Context): Int {
         val nano = engine(ctx)
-        val status = Nano.Which.all.maxOf { nano.availability(it) }
+        val status = nano.survey().values.max()
         best = status
         prefs(ctx).edit().putInt(STATUS, status).apply()
         return status

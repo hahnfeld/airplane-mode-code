@@ -50,6 +50,8 @@ def status():
         print(line)
     for line in s.get("environment", []):
         print(line)
+    if s.get("trace"):
+        print("where the last lookup failed:\n" + s["trace"])
     print("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
     if not s["on_screen"]:
         print("Cinder Lite isn't on screen: the model won't answer until it is.")

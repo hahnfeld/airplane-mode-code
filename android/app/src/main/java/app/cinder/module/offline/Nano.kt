@@ -95,7 +95,27 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
     } catch (e: Throwable) {   // a missing class or a refused binding is as much "unavailable" as an exception
         Log.w(TAG, "checkStatus(${which.id}) failed", e)
         problems[which] = describe(e)
+        trace = "checkStatus(${which.id})\n" + e.stackTraceToString().lines().take(TRACE_LINES).joinToString("\n")
         FeatureStatus.UNAVAILABLE
+    }
+
+    /** Where the last failed lookup failed: for a bug report, since the phone's log isn't the user's to read. */
+    @Volatile var trace: String? = null
+        private set
+
+    /**
+     * AICore's word on every model, asked at once: one after another, four lookups that each wait
+     * out their time would keep the checklist and `offline status` waiting longer than they will.
+     */
+    fun survey(): Map<Which, Int> = together(Which.all.map { which -> { which to availability(which) } }).toMap()
+
+    private fun <T> together(tasks: List<() -> T>): List<T> {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(tasks.size)
+        try {
+            return tasks.map { task -> pool.submit(java.util.concurrent.Callable { task() }) }.map { it.get() }
+        } finally {
+            pool.shutdown()
+        }
     }
 
     /** What went wrong asking about [which], if asking is what failed. */
@@ -192,8 +212,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
 
     override fun status(): JSONObject {
         val installed = JSONArray()
-        for (which in Which.all) {
-            val state = availability(which)
+        // Alongside the survey, for the same reason the survey asks about every model at once.
+        val environment = java.util.concurrent.FutureTask { environment() }.also { kotlin.concurrent.thread { it.run() } }
+        for ((which, state) in survey()) {
             val model = if (state == FeatureStatus.AVAILABLE) model(which) else null
             installed.put(JSONObject().put("id", which.id).put("label", which.label).put("status", STATUS[state] ?: "unknown ($state)")
                 .put("problem", problem(which) ?: JSONObject.NULL)
@@ -201,7 +222,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
                 .put("features", JSONArray(model?.features.orEmpty().map { FEATURES[it] ?: "feature $it" })))
         }
         return JSONObject().put("models", installed).put("default", Which.default.id).put("on_screen", visible())
-            .put("environment", JSONArray(environment()))
+            .put("environment", JSONArray(environment.get())).put("trace", trace ?: JSONObject.NULL)
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
     }
 
@@ -454,8 +475,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
             nano.environment().forEach(out)
             out("")
             out("== Models")
-            val ready = Which.all.mapNotNull { which ->
-                val state = nano.availability(which)
+            val ready = nano.survey().mapNotNull { (which, state) ->
                 val model = if (state == FeatureStatus.AVAILABLE) nano.model(which) else null
                 out("${which.id}: ${STATUS[state] ?: state}" + (model?.let {
                     ", ${it.name ?: "unnamed"}, token limit ${it.limit ?: "not reported"}, features: " +
@@ -612,6 +632,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean) : Engin
     private companion object {
         const val TAG = "cinder-offline"
         const val AICORE = "com.google.android.aicore"
+        const val TRACE_LINES = 40
         const val ASK_MS = 20_000L
         const val TEST_MS = 10 * 60_000L
         /** How long a request waits for Cinder Lite to come back on screen. */

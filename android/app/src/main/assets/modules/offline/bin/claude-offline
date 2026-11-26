@@ -23,7 +23,7 @@ case "$1" in
 esac
 
 # The model has to be on the phone, and its context is what Claude Code is told to work within.
-status=$(curl -s -m 30 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/status")
+status=$(curl -s -m 60 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/status")
 if [ -z "$status" ]; then
   echo "$me: the bridge didn't answer: restart Cinder Lite (⋮ → Stop, then open it again)" >&2
   exit 1

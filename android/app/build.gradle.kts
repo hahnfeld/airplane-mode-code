@@ -18,6 +18,9 @@ android {
 
     defaultConfig {
         applicationId = localProperties.getProperty("cinder.applicationId") ?: "app.cinderlite"
+        // A second install (a test build beside the real one) can carry its own name on the home screen:
+        // `cinder.appName=Cinder Lite Test` in local.properties, with its own cinder.applicationId.
+        manifestPlaceholders["appName"] = localProperties.getProperty("cinder.appName") ?: "Cinder Lite"
         minSdk = 30
         // Deliberately 28: apps targeting API 29+ cannot exec binaries out of their own
         // writable data directory, which is exactly what the sandbox needs to do. Termux
@@ -46,8 +49,11 @@ android {
             // R8 drops unused Kotlin/library code (~2 MB). The stock rules keep classes with native
             // methods by name, which is what libtermux's JNI entry points need. Keep each release's
             // build/outputs/mapping/release/mapping.txt to read its stack traces.
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // `cinder.minify=false` in local.properties builds a test release without R8: bigger, but its
+            // stack traces read as written, and it tells a shrinking problem from any other.
+            val minify = localProperties.getProperty("cinder.minify") != "false"
+            isMinifyEnabled = minify
+            isShrinkResources = minify
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
