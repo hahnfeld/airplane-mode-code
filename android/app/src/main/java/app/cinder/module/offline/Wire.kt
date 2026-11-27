@@ -36,6 +36,9 @@ class Chat(
     /** tool_choice named one tool: the model has to call it. */
     val forcedTool: String?,
 ) {
+    /** What [fit] has had to leave out of it, which nothing in the conversation shows the user (offline status does). */
+    val trimmed = Trimmed()
+
     /** Its size in characters, the cheap stand-in for tokens. */
     fun chars(): Int = system.length + turns.sumOf { t -> t.pieces.sumOf { it.chars() } } +
         tools.sumOf { it.name.length + it.description.length + it.schema.toString().length }
@@ -99,6 +102,15 @@ class Chat(
     }
 }
 
+/** What was left out of a [Chat] to fit the model: turns dropped from its start, and the pieces cut short. */
+class Trimmed {
+    var turns = 0
+    /** By identity: a result cut twice is one result, and one whose turn was then dropped is no longer in the chat. */
+    val cut: MutableSet<Piece> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+    var system = false
+    val any get() = turns > 0 || cut.isNotEmpty() || system
+}
+
 private fun Piece.chars() = when (this) {
     is Piece.Text -> text.length
     is Piece.Call -> name.length + input.toString().length
@@ -151,20 +163,31 @@ private fun slim(node: Any?, max: Int): Any? = when (node) {
  * (CLAUDE_CODE_MAX_CONTEXT_TOKENS, which claude-offline sets), so this is for what gets past that.
  */
 fun Chat.fit(budget: Int, size: (Chat) -> Int): Boolean {
+    var lastSize = Int.MAX_VALUE
     var dropped = false
     while (size(this) > budget) {
+        // Every pass has to leave it smaller, or this would never end: a pass that can't is the last.
+        val before = chars()
+        if (before >= lastSize) break
+        lastSize = before
         val results = turns.flatMap { it.pieces }.filterIsInstance<Piece.Result>()
         val longest = results.maxByOrNull { it.text.length }
         if (longest != null && longest.text.length > CLIP) {
             longest.text = clip(longest.text, maxOf(CLIP, longest.text.length / 2))
+            trimmed.cut += longest
         } else if (turns.size > 2) {
             turns.removeAt(1)
             dropped = true
+            trimmed.turns++
         } else {
             val text = turns.flatMap { it.pieces }.filterIsInstance<Piece.Text>().maxByOrNull { it.text.length }
-            if (text != null && text.text.length > CLIP) text.text = clip(text.text, maxOf(CLIP, text.text.length / 2))
-            else if (system.length > CLIP) system = clip(system, maxOf(CLIP, system.length / 2))
-            else break
+            if (text != null && text.text.length > CLIP) {
+                text.text = clip(text.text, maxOf(CLIP, text.text.length / 2))
+                trimmed.cut += text
+            } else if (system.length > CLIP) {
+                system = clip(system, maxOf(CLIP, system.length / 2))
+                trimmed.system = true
+            } else break
         }
     }
     if (dropped) {
@@ -176,12 +199,16 @@ fun Chat.fit(budget: Int, size: (Chat) -> Int): Boolean {
 
 private const val CLIP = 3000
 
-/** The head and tail of [text], [keep] characters in all, saying how much went from between them. */
+/**
+ * The head and tail of [text], [keep] characters in all, saying how much went from between them. The
+ * note is part of the [keep]: a text cut to the least it's cut to ([CLIP]) is then no longer than
+ * that, and isn't picked to be cut again.
+ */
 private fun clip(text: String, keep: Int): String {
-    val head = keep * 2 / 3
-    val tail = keep - head
-    return text.substring(0, head) + "\n[… ${text.length - keep} characters left out to fit the on-device model …]\n" +
-        text.substring(text.length - tail)
+    val note = "\n[… ${text.length - keep} characters left out to fit the on-device model …]\n"
+    val room = (keep - note.length).coerceAtLeast(0)
+    val head = room * 2 / 3
+    return text.substring(0, head) + note + text.substring(text.length - (room - head))
 }
 
 /**

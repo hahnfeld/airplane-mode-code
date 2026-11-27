@@ -355,6 +355,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("online", online()).put("configured", (preferred ?: Which.default).id)
             .put("environment", JSONArray(environment.get())).put("trace", trace ?: JSONObject.NULL)
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
+            .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
+            .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
     }
 
     // ---------------- answering ----------------
@@ -381,6 +383,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "you can download it. Then start again, naming one that's ready: claude-offline full, say.")
         val native = native(model)
         chat.condense(if (setting("toolset") == "all") null else CORE_TOOLS, DESCRIPTION)
+        // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
+        val received = estimate(chat)
+        val turns = chat.turns.size
         val limit = limit(model)
         val maxOutput = minOf(chat.maxTokens, MAX_OUTPUT, limit / 4)
         var budget = limit - maxOutput - MARGIN
@@ -400,7 +405,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             }
             if (!awaitScreen(reply)) return
             val error = try {
-                return generate(model, request, native, reply, tokens ?: estimate(chat), chat.tools)
+                val sent = tokens ?: estimate(chat)
+                val firstWord = generate(model, request, native, reply, sent, chat.tools)
+                return record(chat, which, received, turns, sent, limit, firstWord)
             } catch (e: CancellationException) {
                 return   // the client went away
             } catch (e: Exception) {
@@ -437,7 +444,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     }
 
     /** Runs [request] and passes what the model writes to [reply] as it comes: text, then any tool calls. */
-    private fun generate(model: Model, request: GenerateContentRequest, native: Boolean, reply: Reply, inputTokens: Int, tools: List<Tool>) {
+    private fun generate(model: Model, request: GenerateContentRequest, native: Boolean, reply: Reply, inputTokens: Int, tools: List<Tool>): Long {
+        val started = System.currentTimeMillis()
+        var firstWord = 0L
         val calls = Collections.synchronizedList(mutableListOf<Piece.Call>())
         val scanner = if (native) null else TextTools.Scanner(reply::text)
         // The model's own call markup comes out of the text first, whichever way tools were offered.
@@ -448,11 +457,15 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             model.client.generateContent(request, object : StreamingCallback {
                 override fun onNewText(text: String) {
                     if (reply.gone) { job?.cancel(); return }
+                    if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
                     streamed = true
                     synchronized(markup) { markup.feed(text) }
                 }
 
-                override fun onNewFunctionCall(call: FunctionCall) { calls += piece(call) }
+                override fun onNewFunctionCall(call: FunctionCall) {
+                    if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
+                    calls += piece(call)
+                }
             })
         }
         val candidate = response.candidates.firstOrNull()
@@ -472,6 +485,30 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 candidate?.finishReason == Candidate.FinishReason.MAX_TOKENS -> "max_tokens"
                 else -> "end_turn"
             }, inputTokens)
+        return if (firstWord == 0L) System.currentTimeMillis() - started else firstWord
+    }
+
+    /** The last request answered, and the last that had to be cut down to fit, for offline status. */
+    @Volatile private var lastRequest: JSONObject? = null
+    @Volatile private var lastTrimmed: JSONObject? = null
+    private val answered = java.util.concurrent.atomic.AtomicInteger()
+    private val cutDown = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * Notes what a request came to. Claude Code is never told that the bridge cut a conversation down
+     * (it would only fail the request), and its own /context counts what it sent, not what the model
+     * was given: this is where the difference can be seen.
+     */
+    private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long) {
+        val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
+        val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
+            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit)
+            .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
+            .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })
+            .put("system_cut", chat.trimmed.system).put("trimmed", chat.trimmed.any).put("first_word_ms", firstWordMs)
+        answered.incrementAndGet()
+        lastRequest = entry
+        if (chat.trimmed.any) { cutDown.incrementAndGet(); lastTrimmed = entry }
     }
 
     /** [request]'s size as the model counts it, or null if AICore won't say. */

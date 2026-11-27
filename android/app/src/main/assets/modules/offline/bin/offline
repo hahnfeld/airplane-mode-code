@@ -59,6 +59,14 @@ def status():
     if s.get("trace"):
         print("where the last lookup failed:\n" + s["trace"])
     print("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
+    # What the model was really given. Claude Code's own /context counts what it sent: when a
+    # conversation outgrows the model, the bridge leaves out the rest without a word to either.
+    last, trimmed = s.get("last_request"), s.get("last_trimmed")
+    if last:
+        print("last request:   " + request(last))
+        if trimmed and trimmed != last:
+            print("last cut down:  " + request(trimmed))
+        print(f"since Cinder Lite started: {s['requests']} requests, {s['requests_trimmed']} cut down to fit")
     if not s["on_screen"]:
         print("Cinder Lite isn't on screen: the model won't answer until it is.")
 
@@ -67,6 +75,25 @@ def download(model):
     for raw in call("POST", "/cinder/download?" + urllib.parse.quote(model), 6 * 3600):
         sys.stdout.write(raw.decode(errors="replace"))
         sys.stdout.flush()
+
+
+def request(r):
+    """One request as the bridge noted it: what was sent of what came, and what was left out."""
+    text = f"{r['at']}  {r['model']}: "
+    if not r["trimmed"]:
+        text += f"all of it sent, {r['sent_tokens']:,} tokens (limit {r['limit']:,})"
+    else:
+        left = []
+        if r["turns_dropped"]:
+            left.append(f"the oldest {r['turns_dropped']} of {r['turns']} turns dropped")
+        if r["results_cut"]:
+            left.append(f"{r['results_cut']} long tool results (files read, command output) cut to their start and end")
+        if r["messages_cut"]:
+            left.append(f"{r['messages_cut']} long messages cut short")
+        if r["system_cut"]:
+            left.append("the system prompt cut short")
+        text += f"{r['sent_tokens']:,} tokens sent of about {r['received_tokens']:,} (limit {r['limit']:,}): " + "; ".join(left)
+    return text + f"; first word after {r['first_word_ms'] / 1000:.1f} s"
 
 
 def test():
