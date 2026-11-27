@@ -61,6 +61,20 @@ def status():
     print("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
     # What the model was really given. Claude Code's own /context counts what it sent: when a
     # conversation outgrows the model, the bridge leaves out the rest without a word to either.
+    doing = s.get("in_progress")
+    if doing:
+        # A long prompt is most of a minute's reading before the first word: this is how to tell that from stuck.
+        line = f"in progress:    {doing['model']}, {doing['seconds']} s so far: {doing['doing']}"
+        if doing.get("tokens"):
+            line += f" ({doing['tokens']:,} tokens"
+            line += f", {doing['reading_seconds']} s into it)" if doing.get("reading_seconds") is not None else ")"
+        if doing.get("first_word_ms") is not None:
+            line += f"; first word after {doing['first_word_ms'] / 1000:.1f} s, {doing['written_chars']:,} characters written"
+        if doing.get("tries"):
+            line += f"; attempt {doing['tries'] + 1}"
+        print(line)
+        if s.get("queued"):
+            print(f"                and {s['queued']} more waiting their turn")
     last, trimmed = s.get("last_request"), s.get("last_trimmed")
     if last:
         print("last request:   " + request(last))

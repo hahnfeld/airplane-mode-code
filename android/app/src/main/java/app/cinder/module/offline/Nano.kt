@@ -357,6 +357,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
+            .put("in_progress", now?.json() ?: JSONObject.NULL).put("queued", queued.size)
     }
 
     // ---------------- answering ----------------
@@ -364,13 +365,42 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     override fun estimate(chat: Chat) = (chat.chars() / charsPerToken).toInt() + 16
 
     override fun answer(chat: Chat, reply: Reply) {
+        val waiting = Progress(chat.model).also { queued += it }
         queue.lock()
         try {
-            if (!reply.gone) answerNow(chat, reply)
+            queued -= waiting
+            if (!reply.gone) {
+                now = waiting
+                answerNow(chat, reply)
+            }
         } finally {
+            now = null
+            queued -= waiting
             queue.unlock()
         }
     }
+
+    /**
+     * A request being answered, for offline status: a long prompt takes the model most of a minute to
+     * read before it writes a word, and from Claude Code that looks the same as a request that's stuck.
+     */
+    private class Progress(val model: String) {
+        val since = System.currentTimeMillis()
+        @Volatile var doing = "waiting for the model to be free"
+        @Volatile var tokens = 0
+        @Volatile var reading = 0L       // when the model was handed the prompt
+        @Volatile var firstWord = 0L     // when it wrote its first
+        val written = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var tries = 0
+
+        fun json(): JSONObject = JSONObject().put("model", model).put("doing", doing).put("seconds", (System.currentTimeMillis() - since) / 1000)
+            .put("tokens", tokens).put("written_chars", written.get()).put("tries", tries)
+            .put("first_word_ms", if (firstWord > 0) firstWord - reading else JSONObject.NULL)
+            .put("reading_seconds", if (reading > 0 && firstWord == 0L) (System.currentTimeMillis() - reading) / 1000 else JSONObject.NULL)
+    }
+
+    @Volatile private var now: Progress? = null
+    private val queued: MutableSet<Progress> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     private fun answerNow(chat: Chat, reply: Reply) {
         // A request that names one of AICore's models gets it. Any other name (nano-background, which is
@@ -403,7 +433,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                     tokens = count(model, request)
                 }
             }
+            now?.let { it.tokens = tokens ?: estimate(chat); it.tries = tries; it.doing = "waiting for Cinder Lite to be on screen" }
             if (!awaitScreen(reply)) return
+            now?.let { it.doing = "the model is reading the prompt"; it.reading = System.currentTimeMillis(); it.firstWord = 0 }
             val error = try {
                 val sent = tokens ?: estimate(chat)
                 val firstWord = generate(model, request, native, reply, sent, chat.tools)
@@ -416,6 +448,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             if (reply.gone) return
             val code = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<GenAiException>().firstOrNull()?.errorCode
             Log.w(TAG, "generate failed (AICore error $code)", error)
+            now?.doing = "trying again after AICore error ${code ?: "unknown"}"
             // Once the client has part of an answer, a second attempt would repeat it.
             val again = !reply.answered && ++tries <= RETRIES
             when (code) {
@@ -458,6 +491,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 override fun onNewText(text: String) {
                     if (reply.gone) { job?.cancel(); return }
                     if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
+                    now?.let { if (it.firstWord == 0L) { it.firstWord = System.currentTimeMillis(); it.doing = "the model is writing" }; it.written.addAndGet(text.length) }
                     streamed = true
                     synchronized(markup) { markup.feed(text) }
                 }
