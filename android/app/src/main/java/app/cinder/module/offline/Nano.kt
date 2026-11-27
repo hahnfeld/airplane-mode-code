@@ -55,16 +55,30 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     /** One of AICore's models, by the two things the API lets an app choose. */
     data class Which(val fast: Boolean, val preview: Boolean) {
-        /** Its name in requests (ANTHROPIC_MODEL) and to the user: nano-full-preview, nano-fast… */
-        val id get() = "nano-" + (if (fast) "fast" else "full") + (if (preview) "-preview" else "")
-        val label get() = "Gemini Nano " + (if (fast) "Fast" else "Full") + (if (preview) " [Preview]" else "")
+        /** Its name in requests (ANTHROPIC_MODEL), which Claude Code shows as the model in use: nano-full-preview, nano-full-stable… */
+        val id get() = "nano-" + (if (fast) "fast" else "full") + "-" + stage
+        /** What the user types for it (claude-offline full, offline set model fast-preview): the stable ones need no suffix. */
+        val word get() = (if (fast) "fast" else "full") + (if (preview) "-preview" else "")
+        val stage get() = if (preview) "preview" else "stable"
+        val label get() = label(null)
+
+        /**
+         * Its name as the AICore app has it: Gemini Nano 4 Full [Preview]. The generation is in
+         * AICore's own name for the model ([baseName]: nano-v4-full), once that's known.
+         */
+        fun label(baseName: String?): String {
+            val generation = baseName?.let { Regex("""v(\d+)""").find(it)?.groupValues?.get(1) }?.let { "$it " }.orEmpty()
+            return "Gemini Nano $generation" + (if (fast) "Fast" else "Full") + (if (preview) " [Preview]" else "")
+        }
 
         companion object {
             val all = listOf(Which(false, true), Which(true, true), Which(false, false), Which(true, false))
             /** The Developer Preview's full model: the most capable, and the one with room for Claude Code. */
             val default = all.first()
-            /** The model a request names (less Claude Code's own [1m] mark); null for any other name. */
-            fun named(model: String) = all.firstOrNull { it.id == model.substringBefore('[') }
+            /** The model a request names, by [id] or [word] (less any mark of Claude Code's own, like [1m]); null for any other name. */
+            fun named(model: String) = model.substringBefore('[').removePrefix("nano-").let { name ->
+                all.firstOrNull { it.word == name || it.id == "nano-$name" }
+            }
         }
     }
 
@@ -73,6 +87,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     private val queue = ReentrantLock(true)   // AICore runs one request at a time; ours wait their turn, in order
     private val models = java.util.concurrent.ConcurrentHashMap<Which, Model>()
+    /** The model the last request named: what a request that names none is answered by. */
+    @Volatile private var latest: Which? = null
     /** Characters per token, as the model last counted them: turns a size in characters into an estimate. */
     @Volatile private var charsPerToken = 3.5
 
@@ -189,8 +205,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * nothing of how much is left to fetch. Asking is the only way to find out.
      */
     override fun download(model: String, out: (String) -> Unit) {
-        val which = Which.named("nano-" + model.removePrefix("nano-"))
-            ?: return out("No such model. There are: " + Which.all.joinToString(", ") { it.id.removePrefix("nano-") })
+        val which = Which.named(model)
+            ?: return out("No such model. There are: " + Which.all.joinToString(", ") { it.word })
         when (availability(which)) {
             FeatureStatus.AVAILABLE -> return out("${which.label} is ready already.")
             FeatureStatus.UNAVAILABLE -> return out("AICore doesn't offer ${which.label} to this app" + (problem(which)?.let { " ($it)" } ?: "") + ".")
@@ -204,8 +220,40 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val ready = model(which)
         out(if (ready == null) "AICore finished, but says ${which.label} is ${STATUS[availability(which)]}."
             else "${which.label} is ready: ${ready.name ?: "unnamed"}, token limit ${ready.limit ?: "not reported"}. " +
-                "It's in /model when Claude next starts (claude-offline ${which.id.removePrefix("nano-")} in the Shell).")
+                "It's in /model when Claude next starts (claude-offline ${which.word} in the Shell).")
     }
+
+    /**
+     * Asks AICore for [which] when that costs next to nothing, and says whether it's ready now. A
+     * model the phone already has still reads "not downloaded" to an app until the app asks for it
+     * once, and then it's ready at once (the stable model, on a Pixel). But the same call on another
+     * phone is a download of gigabytes, and how big is only said once it starts: more than [most]
+     * bytes, and this lets go of it, leaving the user to ask for it knowingly ([download]).
+     */
+    fun prepare(which: Which, most: Long): Boolean {
+        val c = client(which)
+        try {
+            runBlocking {
+                withTimeout(PREPARE_MS) {
+                    c.download().collect { status ->
+                        when (status) {
+                            is DownloadStatus.DownloadStarted -> if (status.bytesToDownload > most) throw TooBig()
+                            is DownloadStatus.DownloadFailed -> throw status.e
+                            else -> {}
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            if (e !is TooBig) Log.w(TAG, "couldn't prepare ${which.id}: ${describe(e)}")
+            return false
+        } finally {
+            c.close()
+        }
+        return availability(which) == FeatureStatus.AVAILABLE
+    }
+
+    private class TooBig : Exception()
 
     /** For AICore's quick questions: an answer, or an exception if it doesn't come. */
     private fun <T> ask(question: suspend () -> T): T = runBlocking { withTimeout(ASK_MS) { question() } }
@@ -240,13 +288,14 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val environment = java.util.concurrent.FutureTask { environment() }.also { kotlin.concurrent.thread { it.run() } }
         for ((which, state) in survey()) {
             val model = if (state == FeatureStatus.AVAILABLE) model(which) else null
-            installed.put(JSONObject().put("id", which.id).put("label", which.label).put("status", STATUS[state] ?: "unknown ($state)")
+            installed.put(JSONObject().put("id", which.id).put("word", which.word).put("stage", which.stage)
+                .put("label", which.label(model?.name)).put("status", STATUS[state] ?: "unknown ($state)")
                 .put("problem", problem(which) ?: JSONObject.NULL)
                 .put("name", model?.name ?: JSONObject.NULL).put("token_limit", model?.limit ?: JSONObject.NULL)
                 .put("features", JSONArray(model?.features.orEmpty().map { FEATURES[it] ?: "feature $it" })))
         }
         return JSONObject().put("models", installed).put("default", Which.default.id).put("on_screen", visible())
-            .put("online", online())
+            .put("online", online()).put("configured", (Which.named(setting("model")) ?: Which.default).id)
             .put("environment", JSONArray(environment.get())).put("trace", trace ?: JSONObject.NULL)
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
     }
@@ -265,10 +314,11 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     }
 
     private fun answerNow(chat: Chat, reply: Reply) {
-        // A request that names one of AICore's models gets it. Any other name (Claude's own, from /model's
-        // default entry) gets the one offline set model names if that's ready, else the first that is.
-        val which = Which.named(chat.model)
-            ?: (listOfNotNull(Which.named("nano-" + setting("model"))) + Which.all).firstOrNull { model(it) != null }
+        // A request that names one of AICore's models gets it. Any other name (nano-background, which is
+        // what Claude Code's background requests are given, so they follow /model) gets the model the
+        // session last used: AICore keeps one loaded. Failing that, offline set model's, or the first ready.
+        val which = Which.named(chat.model)?.also { latest = it }
+            ?: (listOfNotNull(latest, Which.named(setting("model"))) + Which.all).firstOrNull { model(it) != null }
             ?: Which.default
         val model = model(which) ?: return reply.error("api_error", "${which.label} isn't ready on this phone " +
             "(AICore says: ${STATUS[availability(which)]}). offline status lists the models that are; in the AICore app " +
@@ -670,6 +720,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val TAG = "cinder-offline"
         const val AICORE = "com.google.android.aicore"
         const val TRACE_LINES = 40
+        const val PREPARE_MS = 60_000L
         /** AICore's "inference failed: compute error", which has no name in ML Kit's own list. */
         const val COMPUTE_ERROR = 5
         const val ASK_MS = 20_000L
@@ -697,7 +748,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "toolset" to listOf("core", "all"),
             "limit" to listOf("auto"),
             // The model Claude starts on when none is named; /model changes it for a session.
-            "model" to Which.all.map { it.id.removePrefix("nano-") },
+            "model" to Which.all.map { it.word },
         )
         val STATUS = mapOf(
             FeatureStatus.UNAVAILABLE to "unavailable", FeatureStatus.DOWNLOADABLE to "not downloaded",

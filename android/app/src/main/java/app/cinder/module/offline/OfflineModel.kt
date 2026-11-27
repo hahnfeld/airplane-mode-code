@@ -57,6 +57,10 @@ object OfflineModel : Module {
 
     /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet, or no login), [ALWAYS] or [NEVER]. */
     private const val USE = "offline.use"
+    /** Set for a model that asking AICore for turned out to mean a real download: asked for only on the user's tap. */
+    private const val BIG = "offline.big."
+    /** The most [prepare] lets AICore fetch unasked: room for a model's settings, not for a model. */
+    private const val PREPARE_BYTES = 32L shl 20
     private const val AUTO = "auto"
     private const val ALWAYS = "always"
     private const val NEVER = "never"
@@ -219,15 +223,31 @@ object OfflineModel : Module {
         check(part.renameTo(file)) { "couldn't write ${file.name}" }
     }
 
-    /** Starts the bridge, and looks at what AICore has. */
+    /** Starts the bridge, looks at what AICore has, and has it make ready what's on the phone already. */
     override fun start(ctx: Context) {
         val app = ctx.applicationContext
         thread(name = "offline-start") {
             runCatching {
                 bridge(app)
                 refresh(app)
+                prepare(app)
             }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
         }
+    }
+
+    /**
+     * A model AICore lists as "not downloaded" may be on the phone all the same, waiting only for
+     * this app to ask ([Nano.prepare]): asked here, so it's simply there. One that turns out to be a
+     * real download is let go of and not tried again; ⋮ → Offline Model → Get… is the user's to tap.
+     */
+    private fun prepare(app: Context) {
+        val nano = engine(app)
+        var changed = false
+        for ((which, state) in states) {
+            if (state != FeatureStatus.DOWNLOADABLE || prefs(app).getBoolean(BIG + which.id, false)) continue
+            if (nano.prepare(which, PREPARE_BYTES)) changed = true else prefs(app).edit().putBoolean(BIG + which.id, true).apply()
+        }
+        if (changed) refresh(app)
     }
 
     @Synchronized override fun stop(ctx: Context) {

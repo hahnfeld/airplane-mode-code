@@ -603,12 +603,12 @@ offline download full          # has AICore fetch one it lists as "not downloade
 offline test                   # measures them; also saved to /sdcard/Download/cinder-offline-test.txt
 ```
 
-| `claude-offline …` | AICore's model |
-|---|---|
-| `full-preview` (default) | Gemini Nano 4 Full [Preview], on Gemma 4 E4B |
-| `fast-preview` | Gemini Nano 4 Fast [Preview], on Gemma 4 E2B |
-| `full` | the stable full model |
-| `fast` | the stable fast model |
+| `claude-offline …` | AICore's model | Claude Code calls it |
+|---|---|---|
+| `full-preview` (default) | Gemini Nano 4 Full [Preview], on Gemma 4 E4B | `nano-full-preview` |
+| `fast-preview` | Gemini Nano 4 Fast [Preview], on Gemma 4 E2B | `nano-fast-preview` |
+| `full` | the stable full model | `nano-full-stable` |
+| `fast` | the stable fast model | `nano-fast-stable` |
 
 AICore's API lets an app ask for a release stage (stable or preview) and a size (full or fast), not
 list what's installed, so those are the four names. Everything else is asked of AICore each time:
@@ -616,9 +616,10 @@ list what's installed, so those are the four names. Everything else is asked of 
 context limit and features. `/model` inside Claude Code lists the ones that are ready, described the
 same way. A pick saved there is the model the next start uses; with nothing saved, the first that's
 ready. A model AICore lists as "not
-downloaded" has to be asked for, even one the phone's AICore app shows as installed (the stable full
-model, on a Pixel): AICore fetches for an app only when the app asks. ⋮ → Offline Model → **Get …
-(not downloaded)** asks, as does `offline download full`, and says how it went.
+downloaded" has to be asked for once, even one the phone's AICore app shows as installed (the stable
+full model, on a Pixel): AICore makes a model ready for an app only when the app asks. The module
+asks by itself when it starts, and lets go if that turns out to be a real download (more than 32 MB),
+which is yours to start: ⋮ → Offline Model → **Get … (not downloaded)**, or `offline download full`.
 
 `offline test` finds out what the models on this phone really take, since Google's documentation and
 the preview differ: each model's reported limit and features, how long it takes over prompts from
