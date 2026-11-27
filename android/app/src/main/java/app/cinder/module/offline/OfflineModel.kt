@@ -39,7 +39,7 @@ object OfflineModel : Module {
     private const val NO_MODEL = "AICore has no Gemini Nano for Cinder Lite. It needs a phone with AICore (Pixel 9 and later, " +
         "and some others), with its bootloader locked. For Claude Code's long prompts it also needs the Developer Preview's " +
         "models: Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview, then download " +
-        "Gemini Nano 4 Full [Preview] in the AICore app and tap Retry."
+        "one of its models in the AICore app and tap Retry."
 
     private var nano: Nano? = null
     private var bridge: Bridge? = null
@@ -245,7 +245,11 @@ object OfflineModel : Module {
         var changed = false
         for ((which, state) in states) {
             if (state != FeatureStatus.DOWNLOADABLE || prefs(app).getBoolean(BIG + which.id, false)) continue
-            if (nano.prepare(which, PREPARE_BYTES)) changed = true else prefs(app).edit().putBoolean(BIG + which.id, true).apply()
+            when (nano.prepare(which, PREPARE_BYTES)) {
+                Nano.Prepared.READY -> changed = true
+                Nano.Prepared.TOO_BIG -> prefs(app).edit().putBoolean(BIG + which.id, true).apply()
+                Nano.Prepared.FAILED -> {}   // no network, perhaps: asked again the next time the module starts
+            }
         }
         if (changed) refresh(app)
     }

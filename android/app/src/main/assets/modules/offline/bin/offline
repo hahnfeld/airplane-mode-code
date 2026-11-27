@@ -5,12 +5,13 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
   offline [status]        the models AICore has, which are ready, and each one's context limit
   offline test            tries every ready model: speed, how long a prompt it really takes, tool calls.
                           Takes a few minutes; also saved to /sdcard/Download/cinder-offline-test.txt
-  offline download MODEL  has AICore fetch a model it lists as not downloaded (full, fast, full-preview…)
+  offline download MODEL  has AICore fetch a model it lists as not downloaded, by its name in offline status
   offline set KEY VALUE   tools auto|native|text  how tools reach the model: AICore's function calling, or
                                                   written into the prompt (auto: function calling if it has it)
                           toolset core|all        which of Claude Code's tools the model is shown
                           limit auto|TOKENS       the context to work within, if AICore's own figure is wrong
-                          model full-preview|fast-preview|full|fast   the model Claude starts on
+                          model auto|MODEL        the model Claude starts on when /model has saved none
+                                                  (auto: Google's default if it has room, else the roomiest)
 claude-offline starts Claude Code on it; the Claude tab does by itself when there's no internet or no
 Claude login (⋮ → Offline Model says when).
 """
@@ -43,14 +44,16 @@ def call(method, path, timeout):
 def status():
     s = json.load(call("GET", "/cinder/status", 60))
     for m in s["models"]:
-        line = f"{m['id']:<18} {m['status']}"
+        line = f"{m.get('word', m['id']):<18} {m['status']}"
         if m["status"] == "ready":
             limit = m["token_limit"]
-            line += f"  {m['name'] or 'unnamed'}, {str(limit) + ' tokens' if limit else 'limit not reported'}"
+            line += f"  {m.get('label', '')}: {m['name'] or 'unnamed'}, {str(limit) + ' tokens' if limit else 'limit not reported'}"
             line += "; " + (", ".join(m["features"]) or "no features reported")
         if m.get("problem"):
             line += "  (" + m["problem"] + ")"
         print(line)
+        if m.get("note"):
+            print(" " * 19 + m["note"])
     for line in s.get("environment", []):
         print(line)
     if s.get("trace"):

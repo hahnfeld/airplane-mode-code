@@ -18,6 +18,7 @@ import com.google.mlkit.genai.prompt.FunctionResponsePart
 import com.google.mlkit.genai.prompt.GenerateContentRequest
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
+import com.google.mlkit.genai.prompt.ModelConfig
 import com.google.mlkit.genai.prompt.ModelPreference
 import com.google.mlkit.genai.prompt.ModelReleaseStage
 import com.google.mlkit.genai.prompt.SystemInstruction
@@ -53,13 +54,23 @@ import java.util.concurrent.locks.ReentrantLock
  */
 class Nano(private val ctx: Context, private val visible: () -> Boolean, private val online: () -> Boolean) : Engine {
 
-    /** One of AICore's models, by the two things the API lets an app choose. */
-    data class Which(val fast: Boolean, val preview: Boolean) {
+    /**
+     * One of AICore's models, by the two things the API lets an app choose: a size ([preference]: full,
+     * fast) and a release stage ([stage]: stable, preview). Neither list is written here. Both are
+     * numbered constants in Google's library, and are read out of it ([all]), with their names: a
+     * library that gains a third size or stage gains its models here, named after it. What the API
+     * can't do is say which of them a phone has, short of asking about each ([survey]).
+     */
+    data class Which(val preference: Int, val stage: Int) {
+        private val size get() = preferences[preference] ?: "size$preference"
+        /** "stable", "preview": the library's own word for it, in lower case. */
+        val stageName get() = stages[stage] ?: "stage$stage"
+        /** Whether this is the stage an app gets without asking for one. */
+        val usual get() = stage == default.stage
         /** Its name in requests (ANTHROPIC_MODEL), which Claude Code shows as the model in use: nano-full-preview, nano-full-stable… */
-        val id get() = "nano-" + (if (fast) "fast" else "full") + "-" + stage
-        /** What the user types for it (claude-offline full, offline set model fast-preview): the stable ones need no suffix. */
-        val word get() = (if (fast) "fast" else "full") + (if (preview) "-preview" else "")
-        val stage get() = if (preview) "preview" else "stable"
+        val id get() = "nano-$size-$stageName"
+        /** What the user types for it (claude-offline full, offline set model fast-preview): the usual stage needs no suffix. */
+        val word get() = if (usual) size else "$size-$stageName"
         val label get() = label(null)
 
         /**
@@ -68,13 +79,24 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
          */
         fun label(baseName: String?): String {
             val generation = baseName?.let { Regex("""v(\d+)""").find(it)?.groupValues?.get(1) }?.let { "$it " }.orEmpty()
-            return "Gemini Nano $generation" + (if (fast) "Fast" else "Full") + (if (preview) " [Preview]" else "")
+            fun String.capital() = replaceFirstChar { it.uppercase() }
+            return "Gemini Nano $generation${size.capital()}" + if (usual) "" else " [${stageName.capital()}]"
         }
 
         companion object {
-            val all = listOf(Which(false, true), Which(true, true), Which(false, false), Which(true, false))
-            /** The Developer Preview's full model: the most capable, and the one with room for Claude Code. */
-            val default = all.first()
+            /** The int constants a library class declares, by value: {1: "fast", 2: "full"}. */
+            private fun constants(type: Class<*>): Map<Int, String> = type.fields
+                .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == Int::class.javaPrimitiveType }
+                .associate { it.getInt(null) to it.name.lowercase() }
+
+            private val preferences = constants(ModelPreference::class.java)
+            private val stages = constants(ModelReleaseStage::class.java)
+            /** The model an app gets when it chooses nothing: Google's default. */
+            val default = ModelConfig.DEFAULT.let { Which(it.preference, it.releaseStage) }
+            /** Every size at every stage, Google's default first, then its stage's other sizes, then the other stages. */
+            val all: List<Which> = (listOf(default.stage) + (stages.keys - default.stage).sorted()).flatMap { stage ->
+                (listOf(default.preference) + (preferences.keys - default.preference).sortedDescending()).map { Which(it, stage) }
+            }
             /** The model a request names, by [id] or [word] (less any mark of Claude Code's own, like [1m]); null for any other name. */
             fun named(model: String) = model.substringBefore('[').removePrefix("nano-").let { name ->
                 all.firstOrNull { it.word == name || it.id == "nano-$name" }
@@ -94,8 +116,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     private fun client(which: Which): GenerativeModel = Generation.getClient(generationConfig {
         modelConfig = modelConfig {
-            releaseStage = if (which.preview) ModelReleaseStage.PREVIEW else ModelReleaseStage.STABLE
-            preference = if (which.fast) ModelPreference.FAST else ModelPreference.FULL
+            releaseStage = which.stage
+            preference = which.preference
         }
     })
 
@@ -223,35 +245,55 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 "It's in /model when Claude next starts (claude-offline ${which.word} in the Shell).")
     }
 
+    /** How [prepare] went. */
+    enum class Prepared { READY, TOO_BIG, FAILED }
+
     /**
-     * Asks AICore for [which] when that costs next to nothing, and says whether it's ready now. A
-     * model the phone already has still reads "not downloaded" to an app until the app asks for it
-     * once, and then it's ready at once (the stable model, on a Pixel). But the same call on another
-     * phone is a download of gigabytes, and how big is only said once it starts: more than [most]
-     * bytes, and this lets go of it, leaving the user to ask for it knowingly ([download]).
+     * Asks AICore for [which] when that costs next to nothing. A model the phone already has still
+     * reads "not downloaded" to an app until the app asks for it once, and then it's ready at once
+     * (the stable model, on a Pixel). But the same call on another phone is a download of gigabytes,
+     * and how big is only said once it starts: more than [most] bytes, and this lets go of it
+     * ([Prepared.TOO_BIG]), leaving the user to ask for it knowingly ([download]). What AICore said
+     * there was to fetch, and whether the phone was online, is kept ([note]): whether this step
+     * needs the network at all is something only a phone can show.
      */
-    fun prepare(which: Which, most: Long): Boolean {
+    fun prepare(which: Which, most: Long): Prepared {
         val c = client(which)
-        try {
+        var bytes: Long? = null
+        val wasOnline = online()
+        val result = try {
             runBlocking {
                 withTimeout(PREPARE_MS) {
                     c.download().collect { status ->
                         when (status) {
-                            is DownloadStatus.DownloadStarted -> if (status.bytesToDownload > most) throw TooBig()
+                            is DownloadStatus.DownloadStarted -> { bytes = status.bytesToDownload; if (status.bytesToDownload > most) throw TooBig() }
                             is DownloadStatus.DownloadFailed -> throw status.e
                             else -> {}
                         }
                     }
                 }
             }
+            if (availability(which) == FeatureStatus.AVAILABLE) Prepared.READY else Prepared.FAILED
+        } catch (e: TooBig) {
+            Prepared.TOO_BIG
         } catch (e: Exception) {
-            if (e !is TooBig) Log.w(TAG, "couldn't prepare ${which.id}: ${describe(e)}")
-            return false
+            Log.w(TAG, "couldn't prepare ${which.id}: ${describe(e)}")
+            problems[which] = "asking AICore to make it ready failed: ${describe(e)}"
+            Prepared.FAILED
         } finally {
             c.close()
         }
-        return availability(which) == FeatureStatus.AVAILABLE
+        val fetched = bytes?.let { "AICore said there were $it bytes to fetch" } ?: "AICore named nothing to fetch"
+        prefs(ctx).edit().putString("offline.note.${which.id}", when (result) {
+            Prepared.READY -> "made ready on asking, with the phone ${if (wasOnline) "online" else "OFFLINE"}: $fetched"
+            Prepared.TOO_BIG -> "a real download ($fetched): ⋮ → Offline Model → Get… starts it"
+            Prepared.FAILED -> "asking didn't make it ready, with the phone ${if (wasOnline) "online" else "offline"}: $fetched"
+        }).apply()
+        return result
     }
+
+    /** What happened when AICore was last asked to make [which] ready for this app, if it was. */
+    fun note(which: Which): String? = prefs(ctx).getString("offline.note.${which.id}", null)
 
     private class TooBig : Exception()
 
@@ -273,7 +315,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     /** The context a request to [model] may fill, in tokens: what AICore reports, unless `offline set limit` says otherwise. */
     private fun limit(model: Model) = setting("limit").toIntOrNull() ?: model.limit
-        ?: if (model.which.preview) UNKNOWN_PREVIEW_LIMIT else UNKNOWN_LIMIT
+        ?: if (model.which.usual) UNKNOWN_LIMIT else UNKNOWN_PREVIEW_LIMIT
 
     /** Whether tools go to [model] as AICore's own function calling, or written into the prompt ([TextTools]). */
     private fun native(model: Model) = when (setting("tools")) {
@@ -282,20 +324,35 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         else -> Feature.FUNCTION_CALLING in model.features
     }
 
+    /**
+     * The model a session starts on when none is named: the one `offline set model` names, if it's
+     * ready. Otherwise Google's default, if that has room for Claude Code (its documented stable
+     * models don't; a Pixel 10's does), and failing that the ready model with the most context.
+     */
+    fun preferred(states: Map<Which, Int> = survey()): Which? {
+        val ready = states.filterValues { it == FeatureStatus.AVAILABLE }.keys.mapNotNull { model(it) }
+        Which.named(setting("model"))?.let { wanted -> if (ready.any { it.which == wanted }) return wanted }
+        ready.firstOrNull { it.which == Which.default && limit(it) >= ROOM }?.let { return it.which }
+        return ready.maxByOrNull { limit(it) }?.which
+    }
+
     override fun status(): JSONObject {
         val installed = JSONArray()
         // Alongside the survey, for the same reason the survey asks about every model at once.
         val environment = java.util.concurrent.FutureTask { environment() }.also { kotlin.concurrent.thread { it.run() } }
-        for ((which, state) in survey()) {
+        val states = survey()
+        val preferred = preferred(states)
+        // The one a session would start on first: it's the order /model lists them in, and its "default".
+        for ((which, state) in states.entries.sortedByDescending { it.key == preferred }) {
             val model = if (state == FeatureStatus.AVAILABLE) model(which) else null
-            installed.put(JSONObject().put("id", which.id).put("word", which.word).put("stage", which.stage)
+            installed.put(JSONObject().put("id", which.id).put("word", which.word).put("stage", which.stageName)
                 .put("label", which.label(model?.name)).put("status", STATUS[state] ?: "unknown ($state)")
-                .put("problem", problem(which) ?: JSONObject.NULL)
+                .put("problem", problem(which) ?: JSONObject.NULL).put("note", note(which) ?: JSONObject.NULL)
                 .put("name", model?.name ?: JSONObject.NULL).put("token_limit", model?.limit ?: JSONObject.NULL)
                 .put("features", JSONArray(model?.features.orEmpty().map { FEATURES[it] ?: "feature $it" })))
         }
         return JSONObject().put("models", installed).put("default", Which.default.id).put("on_screen", visible())
-            .put("online", online()).put("configured", (Which.named(setting("model")) ?: Which.default).id)
+            .put("online", online()).put("configured", (preferred ?: Which.default).id)
             .put("environment", JSONArray(environment.get())).put("trace", trace ?: JSONObject.NULL)
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
     }
@@ -316,10 +373,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     private fun answerNow(chat: Chat, reply: Reply) {
         // A request that names one of AICore's models gets it. Any other name (nano-background, which is
         // what Claude Code's background requests are given, so they follow /model) gets the model the
-        // session last used: AICore keeps one loaded. Failing that, offline set model's, or the first ready.
+        // session last used: AICore keeps one loaded. Failing that, the one a session would start on ([preferred]).
         val which = Which.named(chat.model)?.also { latest = it }
-            ?: (listOfNotNull(latest, Which.named(setting("model"))) + Which.all).firstOrNull { model(it) != null }
-            ?: Which.default
+            ?: latest?.takeIf { model(it) != null } ?: preferred() ?: Which.default
         val model = model(which) ?: return reply.error("api_error", "${which.label} isn't ready on this phone " +
             "(AICore says: ${STATUS[availability(which)]}). offline status lists the models that are; in the AICore app " +
             "you can download it. Then start again, naming one that's ready: claude-offline full, say.")
@@ -721,6 +777,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val AICORE = "com.google.android.aicore"
         const val TRACE_LINES = 40
         const val PREPARE_MS = 60_000L
+        /** The least context Claude Code can work in: its own first request is about 5,000 tokens, and the reply needs room. */
+        const val ROOM = 8_000
         /** AICore's "inference failed: compute error", which has no name in ML Kit's own list. */
         const val COMPUTE_ERROR = 5
         const val ASK_MS = 20_000L
@@ -748,7 +806,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "toolset" to listOf("core", "all"),
             "limit" to listOf("auto"),
             // The model Claude starts on when none is named; /model changes it for a session.
-            "model" to Which.all.map { it.word },
+            "model" to listOf("auto") + Which.all.map { it.word },
         )
         val STATUS = mapOf(
             FeatureStatus.UNAVAILABLE to "unavailable", FeatureStatus.DOWNLOADABLE to "not downloaded",

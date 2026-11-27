@@ -595,31 +595,38 @@ A session keeps the side it started on. If the connection goes (or comes back) w
 running, ⋮ → Restart Claude looks again. In the Shell it's all there by hand:
 
 ```sh
-claude-offline                 # Claude Code on Gemini Nano 4 Full [Preview]
-claude-offline fast-preview    # …or another of AICore's models
+claude-offline                 # Claude Code on the phone's model
+claude-offline fast-preview    # …or another of AICore's models, by its name in offline status
 offline set model fast-preview # …or make that the one Claude starts on
 offline status                 # the models AICore has, which are ready, each one's context limit
 offline download full          # has AICore fetch one it lists as "not downloaded"
 offline test                   # measures them; also saved to /sdcard/Download/cinder-offline-test.txt
 ```
 
-| `claude-offline …` | AICore's model | Claude Code calls it |
-|---|---|---|
-| `full-preview` (default) | Gemini Nano 4 Full [Preview], on Gemma 4 E4B | `nano-full-preview` |
-| `fast-preview` | Gemini Nano 4 Fast [Preview], on Gemma 4 E2B | `nano-fast-preview` |
-| `full` | the stable full model | `nano-full-stable` |
-| `fast` | the stable fast model | `nano-fast-stable` |
+None of the models is named in Cinder Lite's code. AICore's API has no list of them: an app asks for
+a size and a release stage, and is told whether that one is there. But the sizes and stages are
+constants in Google's library, so the module reads them out of it (today full and fast, stable and
+preview), asks AICore about every pairing, and builds the rest from the answers:
 
-AICore's API lets an app ask for a release stage (stable or preview) and a size (full or fast), not
-list what's installed, so those are the four names. Everything else is asked of AICore each time:
-`offline status` says which of the four it offers this app on this phone, each one's own name,
-context limit and features. `/model` inside Claude Code lists the ones that are ready, described the
-same way. A pick saved there is the model the next start uses; with nothing saved, the first that's
-ready. A model AICore lists as "not
-downloaded" has to be asked for once, even one the phone's AICore app shows as installed (the stable
-full model, on a Pixel): AICore makes a model ready for an app only when the app asks. The module
-asks by itself when it starts, and lets go if that turns out to be a real download (more than 32 MB),
-which is yours to start: ⋮ → Offline Model → **Get … (not downloaded)**, or `offline download full`.
+| On a Pixel 10 Pro | `claude-offline …` | Claude Code calls it |
+|---|---|---|
+| Gemini Nano 4 Full, `nano-v4-full` (stable) | `full` | `nano-full-stable` |
+| Gemini Nano 4 Full [Preview], `nano-v4-full` (preview) | `full-preview` | `nano-full-preview` |
+| Gemini Nano 4 Fast [Preview], `nano-v4-fast` (preview) | `fast-preview` | `nano-fast-preview` |
+
+`offline status` lists what AICore offers this app on this phone: each model's own name, context
+limit and features. `/model` inside Claude Code lists the ones that are ready, described the same
+way (up to four: Claude Code has that many entries to give them). A pick saved there is the model the
+next start uses. With nothing saved it's Google's default model if that has room for Claude Code
+(8,000 tokens; the stable models Google documents don't), and otherwise the ready model with the
+most context; `offline set model` overrides that.
+
+A model AICore lists as "not downloaded" has to be asked for once, even one the phone's AICore app
+shows as installed (the stable full model, on a Pixel): AICore makes a model ready for an app only
+when the app asks. The module asks by itself when it starts, and lets go if that turns out to be a
+real download (more than 32 MB), which is yours to start: ⋮ → Offline Model → **Get … (not
+downloaded)**, or `offline download full`. `offline status` notes what AICore said there was to
+fetch, and whether the phone was online at the time.
 
 `offline test` finds out what the models on this phone really take, since Google's documentation and
 the preview differ: each model's reported limit and features, how long it takes over prompts from
