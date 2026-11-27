@@ -411,34 +411,43 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val model = model(which) ?: return reply.error("api_error", "${which.label} isn't ready on this phone " +
             "(AICore says: ${STATUS[availability(which)]}). offline status lists the models that are; in the AICore app " +
             "you can download it. Then start again, naming one that's ready: claude-offline full, say.")
+        // Claude Code compacting the conversation: a job cut down to this model's size ([Chat.summarise]).
+        val summarising = chat.summarise(SUMMARY_WORDS)
         val native = native(model)
         chat.condense(if (setting("toolset") == "all") null else CORE_TOOLS, DESCRIPTION)
         // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
         val received = estimate(chat)
         val turns = chat.turns.size
         val limit = limit(model)
-        val maxOutput = minOf(chat.maxTokens, MAX_OUTPUT, limit / 4)
+        val maxOutput = if (summarising) minOf(SUMMARY_TOKENS, limit / 4) else minOf(chat.maxTokens, MAX_OUTPUT, limit / 4)
         var budget = limit - maxOutput - MARGIN
         var tries = 0
         while (true) {
             // By estimate, then by the model's own count: a wrong guess is put right once, and remembered.
-            chat.fit(budget, ::estimate)
+            var fits = chat.fit(budget, summarising, ::estimate)
             var request = request(chat, model, native, maxOutput)
             var tokens = count(model, request)
             if (tokens != null) {
                 charsPerToken = (chat.chars().toDouble() / tokens).coerceIn(1.5, 6.0)
-                if (tokens > budget) {
-                    chat.fit(budget, ::estimate)
+                fits = tokens <= budget
+                if (!fits) {
+                    chat.fit(budget, summarising, ::estimate)
                     request = request(chat, model, native, maxOutput)
                     tokens = count(model, request)
+                    fits = (tokens ?: estimate(chat)) <= budget
                 }
             }
+            // Nothing is left out to make it fit beyond what [Chat.fit] tells the model of: Claude Code is
+            // told, in Anthropic's own words for it, and tells the user to /compact or /clear.
+            if (!fits) return reply.error("invalid_request_error",
+                "prompt is too long: ${tokens ?: estimate(chat)} tokens > $budget maximum")
+            reply.start(tokens ?: estimate(chat))
             now?.let { it.tokens = tokens ?: estimate(chat); it.tries = tries; it.doing = "waiting for Cinder Lite to be on screen" }
             if (!awaitScreen(reply)) return
             now?.let { it.doing = "the model is reading the prompt"; it.reading = System.currentTimeMillis(); it.firstWord = 0 }
             val error = try {
                 val sent = tokens ?: estimate(chat)
-                val firstWord = generate(model, request, native, reply, sent, chat.tools)
+                val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising })
                 return record(chat, which, received, turns, sent, limit, firstWord)
             } catch (e: CancellationException) {
                 return   // the client went away
@@ -477,13 +486,17 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     }
 
     /** Runs [request] and passes what the model writes to [reply] as it comes: text, then any tool calls. */
-    private fun generate(model: Model, request: GenerateContentRequest, native: Boolean, reply: Reply, inputTokens: Int, tools: List<Tool>): Long {
+    private fun generate(model: Model, request: GenerateContentRequest, native: Boolean, reply: Reply, inputTokens: Int, tools: List<Tool>,
+                         summarised: Chat? = null): Long {
+        // A summary goes to Claude Code whole, in the form it takes one in ([Chat.summary]); it shows none of it as it's written anyway.
+        val whole = if (summarised != null) StringBuilder() else null
         val started = System.currentTimeMillis()
         var firstWord = 0L
         val calls = Collections.synchronizedList(mutableListOf<Piece.Call>())
-        val scanner = if (native) null else TextTools.Scanner(reply::text)
+        val out: (String) -> Unit = { text -> whole?.append(text) ?: reply.text(text) }
+        val scanner = if (native) null else TextTools.Scanner(out)
         // The model's own call markup comes out of the text first, whichever way tools were offered.
-        val markup = CallMarkup { text -> scanner?.feed(text) ?: reply.text(text) }
+        val markup = CallMarkup { text -> scanner?.feed(text) ?: out(text) }
         var streamed = false
         val response = runBlocking {
             val job = coroutineContext[Job]
@@ -510,6 +523,11 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val written = markup.finish()
         if (calls.isEmpty()) calls += written
         scanner?.finish()?.let { calls += it }
+        if (summarised != null && whole != null) {
+            // Asked for a summary, a call is no answer: it's dropped, and what the model wrote stands.
+            calls.clear()
+            reply.text(summarised.summary(whole.toString().ifBlank { "(The on-device model wrote no summary.)" }))
+        }
         if (calls.isEmpty() && !reply.answered) reply.text("(The on-device model gave no answer.)")
         val named = calls.toList().named(tools)
         named.forEach(reply::call)
@@ -707,6 +725,13 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 val a = ask(model, listOf(user("Reply with the single word READY.")))
                 "${quote(a.text)}, first word after ${a.firstMs} ms, done in ${a.totalMs} ms"
             }
+            step("writing speed") {
+                // What a compaction's summary costs: the model reads a prompt far faster than it writes.
+                val a = ask(model, listOf(user("Write about 150 words on why rivers matter to cities. Plain text.")))
+                val seconds = (a.totalMs - a.firstMs) / 1000.0
+                val tokens = a.text.length / 4
+                "about $tokens tokens in ${"%.1f".format(seconds)} s" + if (seconds > 0.2) ", ${"%.0f".format(tokens / seconds)} tokens a second" else ""
+            }
             step("system prompt") {
                 val a = ask(model, listOf(user("What is the capital of France?")), system = "Whatever you are asked, reply with exactly the word BANANA.")
                 (if ("BANANA" in a.text.uppercase()) "followed" else "NOT followed") + ": ${quote(a.text)}"
@@ -848,6 +873,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val AICORE = "com.google.android.aicore"
         const val TRACE_LINES = 40
         const val PREPARE_MS = 60_000L
+        /** A compaction summary's length: enough to carry on from, and seconds to write, not minutes. */
+        const val SUMMARY_WORDS = 300
+        const val SUMMARY_TOKENS = 700
         /** The least context Claude Code can work in: its own first request is about 5,000 tokens, and the reply needs room. */
         const val ROOM = 8_000
         /** AICore's "inference failed: compute error", which has no name in ML Kit's own list. */

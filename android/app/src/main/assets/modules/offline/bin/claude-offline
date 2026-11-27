@@ -113,14 +113,15 @@ printf '%s\n' "$dealt" > "$entries"
 settings=/tmp/claude-offline-settings.json
 jq --argjson ready "$(printf %s "$status" | jq -c '[.models[] | select(.status == "ready") | .id]')" \
   '. + {availableModels: $ready}' /usr/local/libexec/cinder-settings.json > "$settings"
-# Claude Code isn't left to manage the context. When it thinks a conversation is near the model's
-# limit it has the model write a long summary of it (up to 2,048 tokens, and again if the first isn't
-# in the form it wants): minutes of work for this model, at each of which it seemed to have hung. So
-# its auto-compact is off, and it's told of a context it won't reach, so that it doesn't stop and ask
-# for one either. The bridge keeps each request to what the model takes, dropping the oldest turns,
-# which costs nothing; offline status shows what it left out. /compact still works, slowly.
-export DISABLE_AUTO_COMPACT=1 CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000
-export CLAUDE_CODE_MAX_OUTPUT_TOKENS=2048 MAX_THINKING_TOKENS=0
+# The context Claude Code works within is the model's own, so that what it shows of it is true, and it
+# compacts the conversation into a summary (which the user sees happen) before the model would be
+# sent more than it takes. The bridge makes that summary a short job for this model, and refuses a
+# request that doesn't fit, where it once dropped the oldest turns without a word.
+# Told of a small context (8,000 tokens, tried) Claude Code compacts after every turn; told of
+# 32,000 it doesn't. So it's never told of less.
+limit=$(printf %s "$status" | jq -r --arg m "$model" '(.settings.limit | tonumber? // null) // (.models[] | select(.id == $m) | .token_limit) // empty')
+[ -n "$limit" ] && [ "$limit" -gt 32000 ] || limit=32000
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$limit" CLAUDE_CODE_MAX_OUTPUT_TOKENS=2048 MAX_THINKING_TOKENS=0
 # Nothing but the bridge: no update check, telemetry or feature flags (there's no network to reach them),
 # and none of Anthropic's experimental extras, which the bridge would only drop.
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1

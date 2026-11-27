@@ -655,16 +655,24 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 - **Making it fit** (`Wire.kt`). `claude-offline` starts Claude Code with six tools (Bash, Read, Edit,
   Write, Glob, Grep), no MCP servers and plain permission prompts; the bridge cuts each tool's
   description to its opening lines. That makes a first request roughly 5,000 tokens, going by its size
-  in characters. Claude Code's own auto-compact is off: it has the model write a long summary of the
-  conversation, minutes of work for this model, during which it seemed to have hung. Instead, as a
-  conversation
-  outgrows the model's limit, the bridge clips long tool results, then drops the oldest turns.
-- **What was left out shows in `offline status`.** Claude Code isn't told when the bridge cuts a
-  conversation down, and its own `/context` counts what it sent, not what the model was given. So
-  `offline status` says, of the last request and of the last one that was cut down: the tokens sent
-  out of how many came, the turns dropped, the tool results cut short, and the wait for the first word.
-  While a request is being answered it says what the model is doing and for how long: reading a long
-  prompt is most of a minute before the first word.
+  in characters.
+- **A full context is compacted, where you can see it.** Claude Code is told the model's real context,
+  so it compacts the conversation into a summary before it outgrows the model (on a 32,768-token
+  model, between 17,000 and 20,000 tokens), and says so: *Compacting conversation…*. Its own way of
+  doing that is 1,700 tokens of instructions for a long two-part write-up, asked for twice if the
+  first isn't in the form it wants: minutes for this model, in which it seemed to have hung. The
+  bridge knows that request and makes it a short one: a few lines asking for 300 words under four
+  headings, no tools offered, the answer put in the form Claude Code takes.
+- **Nothing is dropped without a word.** A long tool result (a file read, a build's output) may be
+  cut to its start and end, with a note in it saying how much went, so the model knows to read the
+  rest in parts. Turns never are: a request that still doesn't fit is refused, and Claude Code says
+  *Context limit reached · /compact or /clear to continue*. The one exception is the summary itself,
+  which has to be written from as much of the conversation as the model can read, and says how many
+  turns it couldn't.
+- **`offline status` shows what the model was given.** Of the last request, and of the last one that
+  had anything cut: the tokens sent out of how many came, the tool results cut short, and the wait
+  for the first word. While a request is being answered it says what the model is doing and for how
+  long: reading a long prompt is most of a minute before the first word.
 - **Settings of its own.** `claude-offline` runs Claude Code with `CLAUDE_CONFIG_DIR=/root/.claude-offline`:
   its own settings, history and conversations. `/model` saves a pick as "opus", "sonnet" or "fable"
   (the entry it was listed under), which there means one of the phone's models; in Claude's own
@@ -686,7 +694,7 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 - **Every turn rereads the conversation.** AICore keeps nothing between requests (no prefix
   caching in the preview), so the wait before the first word grows with the conversation. Measured
   on the Pixel 10 Pro, full / fast model: 7 s / 3 s at 7,600 tokens, 16 s / 7 s at 15,000, 47 s / 21 s
-  at 31,000. `offline set limit 12000` keeps less of the conversation, for shorter waits.
+  at 31,000. Where Claude Code compacts, at about 18,000 tokens, it's roughly 20 s / 9 s.
 - **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
   tasks, lost on long ones. Text only: images and documents aren't passed on.
 - **AICore's quotas.** It limits how much each app may ask. For testing, the AICore app's Settings

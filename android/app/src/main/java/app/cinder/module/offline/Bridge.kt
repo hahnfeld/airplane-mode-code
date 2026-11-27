@@ -85,7 +85,8 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         if (chat.turns.isEmpty()) return reply.error("invalid_request_error", "the request has no messages")
         // Claude Code's start-up probe (one token of "quota"): nothing worth waking the model for.
         if (chat.maxTokens <= 1) return reply.finish("max_tokens", 1)
-        reply.start(engine.estimate(chat))
+        // The engine starts the reply once it knows the request fits: one that doesn't is refused with a
+        // status Claude Code can act on, which it couldn't be after the reply had begun.
         // The model can take a minute over a long prompt before its first word, and longer queued behind another request.
         val pinger = thread(name = "offline-ping", isDaemon = true) {
             runCatching { while (true) { Thread.sleep(PING_MS); reply.ping() } }

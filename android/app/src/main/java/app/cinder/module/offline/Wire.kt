@@ -157,12 +157,18 @@ private fun slim(node: Any?, max: Int): Any? = when (node) {
 }
 
 /**
- * Cuts the conversation down until [size] says it fits [budget]: first the long tool results (a file
- * that was read, a build's output), then the oldest turns after the first, then whatever long text is
- * left. Returns whether it fits. Claude Code compacts for itself as it nears the window it's told of
- * (CLAUDE_CODE_MAX_CONTEXT_TOKENS, which claude-offline sets), so this is for what gets past that.
+ * Makes the conversation fit [budget], as [size] counts it, and says whether it does.
+ *
+ * What may be left out is only what the model is told has been: a long tool result (a file that was
+ * read, a build's output) is cut to its start and end, with a note in it of how much went between,
+ * so the model knows to read the rest in parts. Turns are never dropped from an ordinary request:
+ * one that still doesn't fit is refused, and Claude Code tells the user the context is full. Keeping a
+ * conversation inside the model is Claude Code's job, by compacting it into a summary the user sees.
+ *
+ * That summary is the exception ([dropTurns]): it has to be written from whatever of the conversation
+ * the model can read, so there the oldest turns go, then long messages, and the summary says so.
  */
-fun Chat.fit(budget: Int, size: (Chat) -> Int): Boolean {
+fun Chat.fit(budget: Int, dropTurns: Boolean, size: (Chat) -> Int): Boolean {
     var lastSize = Int.MAX_VALUE
     var dropped = false
     while (size(this) > budget) {
@@ -175,6 +181,8 @@ fun Chat.fit(budget: Int, size: (Chat) -> Int): Boolean {
         if (longest != null && longest.text.length > CLIP) {
             longest.text = clip(longest.text, maxOf(CLIP, longest.text.length / 2))
             trimmed.cut += longest
+        } else if (!dropTurns) {
+            break
         } else if (turns.size > 2) {
             turns.removeAt(1)
             dropped = true
@@ -190,12 +198,37 @@ fun Chat.fit(budget: Int, size: (Chat) -> Int): Boolean {
             } else break
         }
     }
-    if (dropped) {
-        repair()
-        turns.first().pieces.add(0, Piece.Text("[Earlier messages were left out to fit the on-device model's context.]"))
-    }
+    if (dropped) repair()
     return size(this) <= budget
 }
+
+/**
+ * Claude Code's request to compact the conversation, made one this model can answer in reasonable
+ * time. Claude Code asks for an analysis and then a detailed summary under nine headings, in 1,700
+ * tokens of instructions, takes up to 2,048 tokens of answer, and asks again if it isn't in the form
+ * it wants: minutes, for a model on a phone, during which it looks as if it has hung. Here the
+ * instructions become a few lines asking for [words] words, and no tools are offered (the request
+ * forbids them, and a small model shown tools calls one). The answer is put in the form Claude Code
+ * wants by whoever sends it ([summary]). Says whether this was such a request, which is known by a
+ * sentence of Claude Code's own: one it rewords is answered as it stands, slowly as before.
+ */
+fun Chat.summarise(words: Int): Boolean {
+    val asked = turns.lastOrNull()?.takeIf { it.user }?.pieces?.filterIsInstance<Piece.Text>()
+        ?.firstOrNull { "create a detailed summary of the conversation" in it.text } ?: return false
+    asked.text = "Stop here and summarise the conversation above, so that the work can carry on from your summary alone. " +
+        "Write plain text only, and do not call any tool. At most $words words, under these four headings:\n" +
+        "Goal: what the user asked for.\n" +
+        "Done: what has been done so far, with the file paths and commands that mattered.\n" +
+        "Facts: decisions made, errors met, and anything learned that still matters.\n" +
+        "Next: what remains to do, starting with the user's most recent request."
+    tools = emptyList()
+    return true
+}
+
+/** A summary the model wrote for [Chat.summarise], in the form Claude Code takes one in, owning up to turns it couldn't read. */
+fun Chat.summary(written: String): String = "<summary>\n" +
+    (if (trimmed.turns > 0) "[The earliest ${trimmed.turns} turns of the conversation were more than the on-device model could " +
+        "read, and are not covered by this summary.]\n" else "") + written.trim() + "\n</summary>"
 
 private const val CLIP = 3000
 
@@ -606,7 +639,7 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
 
 /** What answers a [Chat]: the phone's model on the phone ([Nano]), a stand-in in tests. */
 interface Engine {
-    /** Answers [chat] into [reply], which has been started. Blocks until it's finished or failed. */
+    /** Answers [chat] into [reply], starting it once the request is known to fit. Blocks until it's finished or failed. */
     fun answer(chat: Chat, reply: Reply)
     /** About how many tokens [chat] is, without running the model. */
     fun estimate(chat: Chat): Int
