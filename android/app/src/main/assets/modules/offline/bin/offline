@@ -3,6 +3,9 @@
 
 It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite is on screen.
   offline [status]        the models AICore has, which are ready, and each one's context limit
+  offline check [MODEL]   proves the whole thing on this phone, pass or fail: the bridge, tool calls, that
+                          nothing is dropped without a word, quick compaction, and Claude Code itself
+                          end to end. Several minutes; saved to /sdcard/Download/cinder-offline-check.txt
   offline test            tries every ready model: speed, how long a prompt it really takes, tool calls.
                           Takes a few minutes; also saved to /sdcard/Download/cinder-offline-test.txt
   offline download MODEL  has AICore fetch a model it lists as not downloaded, by its name in offline status
@@ -15,7 +18,7 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
 claude-offline starts Claude Code on it; the Claude tab does by itself when there's no internet or no
 Claude login (⋮ → Offline Model says when).
 """
-import json, sys, urllib.error, urllib.parse, urllib.request
+import json, os, sys, urllib.error, urllib.parse, urllib.request
 
 BRIDGE = "/usr/local/libexec/offline-bridge"
 REPORT = "/sdcard/Download/cinder-offline-test.txt"
@@ -102,6 +105,8 @@ def request(r):
             left.append(f"the oldest {r['turns_dropped']} of {r['turns']} turns dropped")
         if r["results_cut"]:
             left.append(f"{r['results_cut']} long tool results (files read, command output) cut to their start and end")
+        if r.get("restored_cut"):
+            left.append(f"{r['restored_cut']} files Claude Code put back after compacting cut to their start and end")
         if r["messages_cut"]:
             left.append(f"{r['messages_cut']} long messages cut short")
         if r["system_cut"]:
@@ -133,6 +138,8 @@ def main():
         status()
     elif args == ["test"]:
         test()
+    elif args[:1] == ["check"]:
+        os.execvp("python3", ["python3", "/usr/local/libexec/offline-check.py"] + args[1:])
     elif len(args) == 2 and args[0] == "download":
         download(args[1])
     elif len(args) == 3 and args[0] == "set":

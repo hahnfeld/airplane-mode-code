@@ -108,7 +108,9 @@ class Trimmed {
     /** By identity: a result cut twice is one result, and one whose turn was then dropped is no longer in the chat. */
     val cut: MutableSet<Piece> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
     var system = false
-    val any get() = turns > 0 || cut.isNotEmpty() || system
+    /** Files Claude Code put back after compacting, cut to their share of the model's context ([Chat.capRestored]). */
+    var restored = 0
+    val any get() = turns > 0 || cut.isNotEmpty() || system || restored > 0
 }
 
 private fun Piece.chars() = when (this) {
@@ -201,6 +203,31 @@ fun Chat.fit(budget: Int, dropTurns: Boolean, size: (Chat) -> Int): Boolean {
     if (dropped) repair()
     return size(this) <= budget
 }
+
+/**
+ * After compacting a conversation, Claude Code puts back the files that were last read, whole: up to
+ * five of them, of up to 5,000 tokens each, which is little of Claude's context and most of this
+ * model's. The conversation is then as full as before the compaction, the next step compacts it again,
+ * and so on at every step (seen with the real CLI: three compactions to read six files). So here they
+ * get a share of the model's context, [room] characters between them, and one that's over its share
+ * is cut to its start and end with a note of how much went, as a long tool result is: the model can
+ * read the file again if it needs the rest, and the summary is there for what it said. They're known
+ * by the words Claude Code puts them back with: each is a note of the Read call it stands for, and
+ * then, in a block of its own, "Result of calling the Read tool" and the file.
+ */
+fun Chat.capRestored(room: Int) {
+    val restored = turns.filter { it.user }.flatMap { it.pieces }.filterIsInstance<Piece.Text>()
+        .filter { "Result of calling the Read tool" in it.text }
+    if (restored.sumOf { it.text.length } <= room) return
+    val share = maxOf(RESTORED, room / restored.size)
+    for (file in restored) if (file.text.length > share) {
+        file.text = clip(file.text, share)
+        trimmed.restored++
+    }
+}
+
+/** The least a file put back after compacting is cut to: enough for what it is and how it begins. */
+private const val RESTORED = 1200
 
 /**
  * Claude Code's request to compact the conversation, made one this model can answer in reasonable
@@ -519,6 +546,8 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
         private set
     /** Whether anything the model wrote has reached the client: before that, a failed attempt can be retried. */
     val answered get() = synchronized(this) { outputChars > 0 }
+    /** How much the model has written, in characters. */
+    val written get() = synchronized(this) { outputChars }
 
     /** Sends the response head, so the client knows it was heard while the model reads the prompt. */
     @Synchronized fun start(inputTokens: Int) {

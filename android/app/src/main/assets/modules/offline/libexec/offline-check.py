@@ -1,0 +1,368 @@
+#!/usr/bin/env python3
+"""offline check: proves the Offline Model module on this phone, with the phone's own model.
+
+Run it in the Shell tab and stay on Cinder Lite: the model only answers while the app is on screen.
+  offline check           every check, on the model a session would start on
+  offline check MODEL     on another model, by its name in offline status (fast-preview…)
+  offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
+
+Each line is ok, FAIL, or note (something measured, or that depends on how good the model's answer was).
+  A  the bridge and the model: a streamed reply, a tool call there and back, no call markup in the text
+  B  nothing dropped without a word: a whole conversation reaches the model; one too long is refused
+     in so many words; a long tool result is cut, with a note, and no turn goes with it
+  C  compaction as the bridge answers it: one short summary in the form Claude Code takes, and how long
+  D  Claude Code itself, through claude-offline: its settings, a tool call, and its own auto-compact
+"""
+import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
+
+BRIDGE = "/usr/local/libexec/offline-bridge"
+REPORT = "/sdcard/Download/cinder-offline-check.txt"
+WORK = "/tmp/cinder-check"
+WORDS = ("the river station keeps a small lamp near window every morning people carry bread across bridge while gray "
+         "birds circle above quiet market old clock tower rings twice before noon and farmers bring apples carrots onions "
+         "from valley road children count boats on water teacher writes long notes about weather wind rain snow").split()
+BASH = {"name": "Bash", "description": "Runs a shell command and returns its output.",
+        "input_schema": {"type": "object", "properties": {"command": {"type": "string", "description": "The command to run"}},
+                         "required": ["command"]}}
+# Not Claude Code's own instructions, which run to 1,700 tokens: the sentence the bridge knows them by, and the
+# gist. Claude Code's real ones are what check D sends.
+COMPACT = ("CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of the "
+           "conversation so far, paying close attention to the user's explicit requests and your previous actions. Write an "
+           "<analysis> block and then a <summary> block covering the primary request, key technical concepts, files and "
+           "code sections, errors and fixes, problem solving, all user messages, pending tasks, current work and the next step.")
+
+report = None
+counts = {"ok": 0, "FAIL": 0, "note": 0}
+
+
+def say(line=""):
+    print(line, flush=True)
+    if report:
+        report.write(line + "\n")
+        report.flush()
+
+
+def mark(kind, name, detail=""):
+    counts[kind] += 1
+    say(f"{kind:<5} {name}" + (f": {detail}" if detail else ""))
+
+
+def check(name, ok, detail=""):
+    mark("ok" if ok else "FAIL", name, detail)
+    return ok
+
+
+def bridge():
+    try:
+        with open(BRIDGE) as f:
+            env = dict(line.strip().split("=", 1) for line in f if "=" in line)
+        return env["OFFLINE_URL"], env["OFFLINE_TOKEN"]
+    except (OSError, KeyError):
+        sys.exit("offline check: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite")
+
+
+def status():
+    url, token = bridge()
+    request = urllib.request.Request(url + "/cinder/status", headers={"Authorization": "Bearer " + token})
+    return json.load(urllib.request.urlopen(request, timeout=120))
+
+
+class Answer:
+    """One /v1/messages request, as Claude Code would make it: streamed, and read event by event."""
+
+    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048):
+        url, token = bridge()
+        body = {"model": model, "max_tokens": max_tokens, "stream": True, "messages": messages}
+        if system:
+            body["system"] = system
+        if tools:
+            body["tools"] = tools
+        request = urllib.request.Request(url + "/v1/messages?beta=true", data=json.dumps(body).encode(), method="POST", headers={
+            "Authorization": "Bearer " + token, "content-type": "application/json", "anthropic-version": "2023-06-01"})
+        self.http, self.error, self.text, self.calls, self.stop, self.events, self.input_tokens = 200, None, "", [], None, [], None
+        self.first = None
+        started = time.time()
+        try:
+            response = urllib.request.urlopen(request, timeout=1800)
+        except urllib.error.HTTPError as e:
+            self.http = e.code
+            try:
+                self.error = json.loads(e.read().decode(errors="replace")).get("error", {})
+            except ValueError:
+                self.error = {"type": "unreadable", "message": ""}
+            self.seconds = time.time() - started
+            return
+        event, partial = None, {}
+        for raw in response:
+            line = raw.decode(errors="replace").rstrip("\n")
+            if line.startswith("event: "):
+                event = line[7:]
+            elif line.startswith("data: "):
+                data = json.loads(line[6:])
+                self.events.append(event)
+                if event == "message_start":
+                    self.input_tokens = data["message"]["usage"]["input_tokens"]
+                elif event == "content_block_start" and data["content_block"]["type"] == "tool_use":
+                    partial[data["index"]] = {"id": data["content_block"]["id"], "name": data["content_block"]["name"], "json": ""}
+                elif event == "content_block_delta":
+                    if self.first is None:
+                        self.first = time.time() - started
+                    if data["delta"]["type"] == "text_delta":
+                        self.text += data["delta"]["text"]
+                    elif data["delta"]["type"] == "input_json_delta":
+                        partial[data["index"]]["json"] += data["delta"]["partial_json"]
+                elif event == "message_delta":
+                    self.stop = data["delta"]["stop_reason"]
+                elif event == "error":
+                    self.error = data.get("error", {})
+        for call in partial.values():
+            try:
+                call["input"] = json.loads(call.pop("json") or "{}")
+            except ValueError:
+                call["input"] = None
+            self.calls.append(call)
+        self.seconds = time.time() - started
+
+    @property
+    def refused(self):
+        return self.http != 200 or self.error is not None
+
+    def why(self):
+        return f"HTTP {self.http}" + (f", {self.error.get('type')}: {self.error.get('message', '')[:160]}" if self.error else "")
+
+
+def filler(chars, seed):
+    """About [chars] characters of plain numbered sentences, the same every time for a seed."""
+    out, n, state = [], 0, seed * 7919 + 1
+    size = 0
+    while size < chars:
+        n += 1
+        words = []
+        for _ in range(12):
+            state = (state * 1103515245 + 12345) % (1 << 31)
+            words.append(WORDS[state % len(WORDS)])
+        line = f"{n}. {' '.join(words).capitalize()}."
+        out.append(line)
+        size += len(line) + 1
+    return "\n".join(out)
+
+
+def conversation(tokens, per_token, opening, closing):
+    """A conversation of about [tokens] tokens: [opening] first, many turns of text to keep, then [closing]."""
+    messages = [{"role": "user", "content": opening}, {"role": "assistant", "content": "Noted."}]
+    each = int(1000 * per_token)
+    for i in range(max(0, round(tokens / 1000) - 1)):
+        messages.append({"role": "user", "content": f"Keep this text too, part {i + 1}:\n" + filler(each, i)})
+        messages.append({"role": "assistant", "content": "Noted."})
+    messages.append({"role": "user", "content": closing})
+    return messages
+
+
+def has(text, word):
+    return word.lower() in (text or "").lower()
+
+
+def main():
+    global report
+    args = [a for a in sys.argv[1:]]
+    if args[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__.strip())
+        return 0
+    quick = "quick" in args
+    wanted = next((a for a in args if a != "quick"), None)
+    try:
+        report = open(REPORT, "w")
+    except OSError:
+        report = None
+
+    s = status()
+    ready = [m for m in s["models"] if m["status"] == "ready"]
+    model = next((m for m in ready if wanted in (m["word"], m["id"])), None) if wanted else next((m for m in ready if m["id"] == s["configured"]), None)
+    say("Cinder Lite offline check, " + time.strftime("%Y-%m-%d %H:%M"))
+    for line in s.get("environment", []):
+        say(line)
+    if not model:
+        say(f"FAIL  no model to check: {wanted or s['configured']} isn't ready. Ready: {', '.join(m['word'] for m in ready) or 'none'}")
+        return 1
+    limit = model["token_limit"] or 0
+    say(f"Model: {model['label']} ({model['id']}), {model['name']}, {limit:,} tokens, {', '.join(model['features'])}")
+    if not s["on_screen"]:
+        say("FAIL  Cinder Lite isn't on screen, so the model won't answer: run this from the Shell tab and stay on it")
+        return 1
+    say("This takes several minutes. Stay on Cinder Lite until it says Done.")
+    name = model["id"]
+
+    # ---------------- A: the bridge and the model
+    say("\nA. The bridge and the model")
+    check("a model with room for Claude Code", limit >= 8000, f"{limit:,} tokens (it needs 8,000)")
+    a = Answer(name, [{"role": "user", "content": "Reply with the single word READY."}], max_tokens=64)
+    order = [e for e in a.events if e != "ping"]
+    shaped = order[:1] == ["message_start"] and order[-2:] == ["message_delta", "message_stop"] and "content_block_start" in order
+    check("a streamed reply, in the events Claude Code expects", not a.refused and shaped and has(a.text, "ready"),
+          a.why() if a.refused else f"\"{a.text.strip()[:40]}\", first word after {a.first or 0:.1f} s")
+    first = Answer(name, [{"role": "user", "content": "Which files are in /tmp? Use the Bash tool to find out."}], tools=[BASH], max_tokens=256)
+    call = first.calls[0] if first.calls else None
+    check("a tool call comes back as one", not first.refused and first.stop == "tool_use" and call is not None and call["name"] == "Bash"
+          and isinstance(call["input"], dict) and "command" in call["input"],
+          first.why() if first.refused else (f"Bash {json.dumps(call['input'])}" if call else f"no call; it wrote \"{first.text[:80]}\""))
+    check("the model's own call markup isn't in the text", "<ctrl" not in first.text, first.text[:80])
+    if call:
+        second = Answer(name, [{"role": "user", "content": "Which files are in /tmp? Use the Bash tool to find out."},
+                               {"role": "assistant", "content": [{"type": "tool_use", "id": call["id"], "name": "Bash", "input": call["input"] or {}}]},
+                               {"role": "user", "content": [{"type": "tool_result", "tool_use_id": call["id"], "content": "notes.txt\nzebra.log"}]}],
+                        tools=[BASH], max_tokens=256)
+        check("the tool's result is used", not second.refused and has(second.text, "zebra"), second.why() if second.refused else f"\"{second.text.strip()[:80]}\"")
+
+    # How many characters make a token, by the model's own count of the last request: the conversations below are sized by it.
+    sample = filler(8000, 99)
+    url, token = bridge()
+    counted = json.load(urllib.request.urlopen(urllib.request.Request(url + "/v1/messages/count_tokens", method="POST", headers={
+        "Authorization": "Bearer " + token}, data=json.dumps({"model": name, "messages": [{"role": "user", "content": sample}]}).encode()), timeout=60))
+    per_token = len(sample) / max(1, counted["input_tokens"])
+
+    # ---------------- B: nothing dropped without a word
+    say("\nB. Nothing is dropped without a word")
+    whole = Answer(name, conversation(12000, per_token, "Remember this for later: the code word is MARIGOLD.",
+                                      "What was the code word I gave you at the very start? Answer with just the word."), max_tokens=64)
+    last = status().get("last_request") or {}
+    check("a long conversation reaches the model whole", not whole.refused and has(whole.text, "marigold") and not last.get("trimmed", True),
+          whole.why() if whole.refused else f"{last.get('sent_tokens', 0):,} tokens sent, nothing left out; it recalled the first turn (\"{whole.text.strip()[:30]}\"); "
+          f"first word after {whole.first or 0:.1f} s")
+    before = status()["requests"]
+    over = Answer(name, conversation(int(limit * 1.5), per_token, "Remember this for later: the code word is MARIGOLD.",
+                                     "What was the code word I gave you at the very start?"), max_tokens=64)
+    refused = over.http == 400 and (over.error or {}).get("type") == "invalid_request_error" and "prompt is too long" in (over.error or {}).get("message", "")
+    check("a conversation too long for the model is refused, not cut down", refused and status()["requests"] == before,
+          over.why() + f", in {over.seconds:.1f} s" if over.refused else f"it was answered: \"{over.text[:60]}\"")
+    big = "CODE WORD AT THE START: LANTERN\n" + filler(200000, 5) + "\nMARKER AT THE END: OSPREY"
+    cut = Answer(name, [{"role": "user", "content": "Show me big.log with the Bash tool."},
+                        {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_check1", "name": "Bash", "input": {"command": "cat big.log"}}]},
+                        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_check1", "content": big},
+                                                     {"type": "text", "text": "What is the code word at the start of that output, and the marker at its end? Was any of it left out?"}]}],
+                 tools=[BASH], max_tokens=256)
+    last = status().get("last_request") or {}
+    check("a tool result too long for the model is cut, and no turn is dropped", not cut.refused and last.get("results_cut", 0) >= 1 and last.get("turns_dropped", 1) == 0,
+          cut.why() if cut.refused else f"{last.get('sent_tokens', 0):,} tokens sent of about {last.get('received_tokens', 0):,}; {last.get('results_cut')} result cut, {last.get('turns_dropped')} turns dropped")
+    if not cut.refused:
+        kept = has(cut.text, "lantern") and has(cut.text, "osprey")
+        mark("ok" if kept else "note", "its start and end are what's kept", f"\"{cut.text.strip()[:140]}\"")
+
+    # ---------------- C: compaction, as the bridge answers it
+    say("\nC. Compaction")
+    seen = []
+    watching = threading.Event()
+
+    def watch():
+        while not watching.is_set():
+            try:
+                doing = status().get("in_progress")
+                if doing:
+                    seen.append(doing["doing"])
+            except Exception:
+                pass
+            watching.wait(3)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    summaries = status()["summaries"]
+    talk = conversation(15000, per_token, "My goal: build a kite named HERON, and write its plan to /workspace/kite.md.", COMPACT)
+    c = Answer(name, talk, tools=[BASH], max_tokens=2048)
+    watching.set()
+    after = status()
+    it = after.get("last_summary") or {}
+    text = c.text.strip()
+    check("the bridge knows Claude Code's request to compact, and answers it once", not c.refused and after["summaries"] == summaries + 1, c.why() if c.refused else "")
+    check("the summary is in the form Claude Code takes", text.startswith("<summary>") and text.endswith("</summary>") and not c.calls,
+          f"{len(text):,} characters" + (f", and {len(c.calls)} tool calls" if c.calls else ""))
+    read, total = (it.get("first_word_ms") or 0) / 1000, (it.get("total_ms") or 0) / 1000
+    check("it's quick: under two minutes", not c.refused and 0 < total < 120,
+          f"{total:.0f} s for {it.get('sent_tokens', 0):,} tokens: {read:.0f} s reading, {total - read:.0f} s writing {it.get('written_chars', 0):,} characters")
+    mark("ok" if has(text, "heron") else "note", "the summary keeps what the conversation was for", f"\"{re.sub(chr(10), ' ', text)[:200]}\"")
+    check("offline status says what the model is doing meanwhile", any("reading" in d or "writing" in d for d in seen), ", ".join(sorted(set(seen))) or "nothing seen")
+    if not quick:
+        full = Answer(name, conversation(int(limit * 1.5), per_token, "My goal: build a kite named HERON.", COMPACT), max_tokens=2048)
+        it = status().get("last_summary") or {}
+        check("a conversation too long to read is still summarised, and the summary says what it couldn't cover",
+              not full.refused and "[The earliest" in full.text and it.get("turns_dropped", 0) > 0,
+              full.why() if full.refused else f"{it.get('turns_dropped')} of {it.get('turns')} turns not read, said so in the summary; {(it.get('total_ms') or 0) / 1000:.0f} s")
+
+    # ---------------- D: Claude Code itself
+    say("\nD. Claude Code, through claude-offline")
+    word = model["word"]
+    dry = subprocess.run(["claude-offline", word], env=dict(os.environ, CLAUDE_OFFLINE_DRY="1"), capture_output=True, text=True, timeout=180)
+    try:
+        would = json.loads(dry.stdout[dry.stdout.index("{"):])
+    except ValueError:
+        would = None
+    if check("claude-offline has a session to start", would is not None, (dry.stderr or dry.stdout).strip()[:200] if would is None else would["model"]):
+        env = would["env"]
+        told = int(env.get("CLAUDE_CODE_MAX_CONTEXT_TOKENS", 0))
+        # offline set limit, if the user has set one, is the context to work within; and never less than 32,000 (see claude-offline).
+        real = int(s["settings"]["limit"]) if str(s["settings"].get("limit", "")).isdigit() else limit
+        check("Claude Code is told the model's real context", told == max(real, 32000), f"{told:,} tokens")
+        check("its auto-compact is on", "DISABLE_AUTO_COMPACT" not in env and "DISABLE_COMPACT" not in env)
+        check("the million-token form of its default model is off", env.get("CLAUDE_CODE_DISABLE_1M_CONTEXT") == "1")
+        check("it has settings of its own, apart from Claude's", env.get("CLAUDE_CONFIG_DIR") == "/root/.claude-offline", env.get("CLAUDE_CONFIG_DIR", "unset"))
+        listed = would["settings"].get("availableModels", [])
+        check("/model lists the models that are ready, and only those", sorted(listed) == sorted(m["id"] for m in ready), ", ".join(listed))
+
+    def claude(prompt, tools, timeout):
+        started = time.time()
+        try:
+            run = subprocess.run(["claude-offline", word, "-p", prompt, "--allowedTools", tools, "--output-format", "stream-json", "--verbose"],
+                                 capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK)
+        except subprocess.TimeoutExpired:
+            return None, [], time.time() - started
+        events = []
+        for line in run.stdout.splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                pass
+        result = next((e for e in events if e.get("type") == "result"), None)
+        return result, events, time.time() - started
+
+    os.makedirs(WORK, exist_ok=True)
+    result, _, took = claude("Run this exact command with the Bash tool: echo cinder-check-works . Then tell me what it printed.", "Bash", 600)
+    check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "cinder-check-works"),
+          "it didn't finish in ten minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s: \"{str(result.get('result')).strip()[:80]}\"")
+    if not quick:
+        # Six files of about 3,000 tokens: reading them one after another takes the conversation past where Claude Code compacts.
+        secrets = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
+        for i, (file, secret) in enumerate(secrets.items()):
+            with open(f"{WORK}/{file}.txt", "w") as f:
+                f.write(f"This is file {file}. The code word of this file is {secret}.\n" + filler(int(3000 * per_token), 20 + i) + "\n")
+        before = status()
+        summaries = before["summaries"]
+        result, events, took = claude(
+            "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{WORK}/{f}.txt" for f in secrets) +
+            ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800)
+        after = status()
+        compacted = [e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]
+        outcome = [e.get("compact_result") for e in events if e.get("type") == "system" and e.get("compact_result")]
+        made = after["summaries"] - summaries
+        it = after.get("last_summary") or {}
+        check("Claude Code compacts by itself as the context fills", len(compacted) >= 1 and made >= 1,
+              f"{len(compacted)} compactions ({', '.join(outcome) or 'no outcome reported'}), {made} summary requests to the model")
+        check("and doesn't compact again at every step after", 1 <= len(compacted) <= 2,
+              f"{len(compacted)} compactions to read six files; {after.get('last_request', {}).get('restored_cut', 0)} files it put back were cut to their share")
+        if made:
+            check("one short request each, and quick", made <= len(compacted) and 0 < (it.get("total_ms") or 0) < 120000,
+                  f"the last took {(it.get('total_ms') or 0) / 1000:.0f} s for {it.get('sent_tokens', 0):,} tokens")
+        answer = str((result or {}).get("result"))
+        check("and carries on to the end afterwards", result is not None and not result.get("is_error") and has(answer, "fir"),
+              "it didn't finish in 30 minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s")
+        found = [w for w in secrets.values() if has(answer, w)]
+        mark("ok" if len(found) == 6 else "note", "what was read before the compaction came through it", f"{len(found)} of 6 code words in its answer: \"{answer.strip()[:160]}\"")
+        check("no turn was dropped along the way", not (after.get("last_request") or {}).get("turns_dropped"),
+              f"{after['requests'] - before['requests']} requests; {after['requests_trimmed'] - before['requests_trimmed']} had a file or result cut, with a note of it")
+
+    say(f"\nDone: {counts['ok']} ok, {counts['FAIL']} failed, {counts['note']} to note.")
+    if report:
+        report.close()
+        print("Saved to " + REPORT)
+    return 1 if counts["FAIL"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

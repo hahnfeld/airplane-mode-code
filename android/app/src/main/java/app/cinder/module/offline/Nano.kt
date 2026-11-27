@@ -357,6 +357,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
+            .put("summaries", summaries.get()).put("last_summary", lastSummary ?: JSONObject.NULL)
             .put("in_progress", now?.json() ?: JSONObject.NULL).put("queued", queued.size)
     }
 
@@ -419,6 +420,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val received = estimate(chat)
         val turns = chat.turns.size
         val limit = limit(model)
+        // The files Claude Code puts back after compacting get an eighth of the context between them.
+        chat.capRestored((limit / 8 * charsPerToken).toInt())
         val maxOutput = if (summarising) minOf(SUMMARY_TOKENS, limit / 4) else minOf(chat.maxTokens, MAX_OUTPUT, limit / 4)
         var budget = limit - maxOutput - MARGIN
         var tries = 0
@@ -447,8 +450,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             now?.let { it.doing = "the model is reading the prompt"; it.reading = System.currentTimeMillis(); it.firstWord = 0 }
             val error = try {
                 val sent = tokens ?: estimate(chat)
+                val began = System.currentTimeMillis()
                 val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising })
-                return record(chat, which, received, turns, sent, limit, firstWord)
+                return record(chat, which, received, turns, sent, limit, firstWord, System.currentTimeMillis() - began, reply.written, summarising)
             } catch (e: CancellationException) {
                 return   // the client went away
             } catch (e: Exception) {
@@ -545,20 +549,27 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     @Volatile private var lastTrimmed: JSONObject? = null
     private val answered = java.util.concurrent.atomic.AtomicInteger()
     private val cutDown = java.util.concurrent.atomic.AtomicInteger()
+    /** Claude Code's compactions, answered as the short job [Chat.summarise] makes of them: how many, and the last. */
+    private val summaries = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var lastSummary: JSONObject? = null
 
     /**
      * Notes what a request came to. Claude Code is never told that the bridge cut a conversation down
      * (it would only fail the request), and its own /context counts what it sent, not what the model
      * was given: this is where the difference can be seen.
      */
-    private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long) {
+    private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long,
+                       totalMs: Long, written: Int, summary: Boolean) {
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
             .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit)
             .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
             .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })
-            .put("system_cut", chat.trimmed.system).put("trimmed", chat.trimmed.any).put("first_word_ms", firstWordMs)
+            .put("system_cut", chat.trimmed.system).put("restored_cut", chat.trimmed.restored)
+            .put("trimmed", chat.trimmed.any).put("first_word_ms", firstWordMs)
+            .put("total_ms", totalMs).put("written_chars", written).put("summary", summary)
         answered.incrementAndGet()
+        if (summary) { summaries.incrementAndGet(); lastSummary = entry }
         lastRequest = entry
         if (chat.trimmed.any) { cutDown.incrementAndGet(); lastTrimmed = entry }
     }

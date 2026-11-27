@@ -601,6 +601,7 @@ offline set model fast-preview # …or make that the one Claude starts on
 offline status                 # the models AICore has, which are ready, each one's context limit
 offline download full          # has AICore fetch one it lists as "not downloaded"
 offline test                   # measures them; also saved to /sdcard/Download/cinder-offline-test.txt
+offline check                  # proves the whole module on this phone, pass or fail (several minutes)
 ```
 
 None of the models is named in Cinder Lite's code. AICore's API has no list of them: an app asks for
@@ -627,6 +628,14 @@ when the app asks. The module asks by itself when it starts, and lets go if that
 real download (more than 32 MB), which is yours to start: ⋮ → Offline Model → **Get … (not
 downloaded)**, or `offline download full`. `offline status` notes what AICore said there was to
 fetch, and whether the phone was online at the time.
+
+`offline check` proves the module on the phone it's run on, with the phone's model and the real
+Claude Code, a line of ok or FAIL for each thing: a streamed reply and a tool call there and back;
+that a whole conversation reaches the model, that one too long for it is refused in so many words and
+not cut down, and that a long tool result is cut with a note and no turn goes with it; that a
+compaction is one short summary, and how many seconds it takes; and Claude Code itself through
+`claude-offline`: its settings, a command run, and reading six files until it compacts by itself and
+carries on. It's saved to `/sdcard/Download/cinder-offline-check.txt`.
 
 `offline test` finds out what the models on this phone really take, since Google's documentation and
 the preview differ: each model's reported limit and features, how long it takes over prompts from
@@ -662,7 +671,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   doing that is 1,700 tokens of instructions for a long two-part write-up, asked for twice if the
   first isn't in the form it wants: minutes for this model, in which it seemed to have hung. The
   bridge knows that request and makes it a short one: a few lines asking for 300 words under four
-  headings, no tools offered, the answer put in the form Claude Code takes.
+  headings, no tools offered, the answer put in the form Claude Code takes. After compacting, Claude
+  Code puts back the files that were last read, whole: up to five, which is little of Claude's
+  context and most of this model's, so that the next step compacted again, and the next. Here they
+  get an eighth of the model's context between them, each cut to its start and end with a note.
 - **Nothing is dropped without a word.** A long tool result (a file read, a build's output) may be
   cut to its start and end, with a note in it saying how much went, so the model knows to read the
   rest in parts. Turns never are: a request that still doesn't fit is refused, and Claude Code says

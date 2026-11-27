@@ -138,6 +138,12 @@ fi
 brief="$(cat /usr/local/libexec/offline-brief.md)
 $network"
 
+# offline check asks what a session would be started with, without starting one.
+if [ -n "$CLAUDE_OFFLINE_DRY" ]; then
+  jq -n --arg model "$model" --slurpfile settings "$settings" '{model: $model, settings: $settings[0], env: (env | with_entries(select(
+    .key | test("^(ANTHROPIC_(MODEL|DEFAULT_|CUSTOM_)|CLAUDE_CODE_(MAX_|DISABLE_|SUBAGENT)|CLAUDE_CONFIG_DIR|DISABLE_|MAX_THINKING|API_TIMEOUT)"))))}'
+  exit 0
+fi
 echo "Claude Code on $model, on this phone. It only answers while Cinder Lite is on screen."
 mkdir -p -m 700 /tmp/cc-socks
 # As the Claude tab starts it (MainActivity.CLAUDE), with only the tools that work offline and that a
