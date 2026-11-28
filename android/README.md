@@ -709,12 +709,12 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 - **What a session's requests share is read once.** Every request begins with Claude Code's system
   prompt and its tools, some 5,000 tokens. Where the model has AICore's prefix cache (the stable one,
   on a Pixel 10), AICore is asked to keep its reading of them; Google gives 2.1 s down to 0.5 s for
-  a 1,000-token prefix on a Pixel 9, and `offline check` measures it here. Not with thinking on, or a
-  picture in the request, which the cache doesn't do. The model is also loaded as Claude Code starts
-  up, so the first request doesn't wait for it. Whether AICore reuses its reading of a
-  *conversation* from one request to the next isn't documented: `offline set session on` names each
-  conversation to it, which its one line on the matter says is used "in caching", and the check
-  times that too.
+  a 1,000-token prefix on a Pixel 9, and `offline check` measures it here: on a Pixel 10 Pro, 1.5 s
+  to the first word down to 0.3 s for those 5,000. Not with thinking on, or a picture in the
+  request, which the cache doesn't do. The model is also loaded as Claude Code starts up, so the
+  first request doesn't wait for it. The conversation itself is read again each time: naming it to
+  AICore (`sessionId`, which its one line on the matter says is used "in caching") was tried, and
+  saved nothing.
 - **Pictures are passed on.** These are multimodal models: an image attached to a message, or one the
   Read tool gives back for an image file, goes to the model as an image, the latest ten of a
   conversation (AICore's limit for a request). Documents aren't.

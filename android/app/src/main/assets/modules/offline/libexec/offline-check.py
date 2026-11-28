@@ -13,8 +13,7 @@ Each line is ok, FAIL, or note (something measured, or that depends on how good 
   C  compaction as the bridge answers it: one short summary in the form Claude Code takes, and how long
   D  Claude Code itself, through claude-offline: its settings, a tool call, and its own auto-compact
   E  effort: that /effort high and above has the model think first, what it costs, and what it's worth
-  F  the prefix cache: whether AICore keeping its reading of the system prompt and tools saves time,
-     and whether naming the conversation to AICore (offline set session on) saves any more
+  F  the prefix cache: whether AICore keeping its reading of the system prompt and tools saves time
   G  pictures: that an image in the conversation reaches the model as one
 """
 import base64, json, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.request, zlib
@@ -81,7 +80,7 @@ def status():
 class Answer:
     """One /v1/messages request, as Claude Code would make it: streamed, and read event by event."""
 
-    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048, effort=None, session=None):
+    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048, effort=None):
         url, token = bridge()
         body = {"model": model, "max_tokens": max_tokens, "stream": True, "messages": messages}
         if system:
@@ -90,8 +89,6 @@ class Answer:
             body["tools"] = tools
         if effort:
             body["output_config"] = {"effort": effort}   # as Claude Code sends /effort
-        if session:
-            body["metadata"] = {"user_id": session}       # as Claude Code names the conversation a request is part of
         request = urllib.request.Request(url + "/v1/messages?beta=true", data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": "Bearer " + token, "content-type": "application/json", "anthropic-version": "2023-06-01"})
         self.http, self.error, self.text, self.calls, self.stop, self.events, self.input_tokens = 200, None, "", [], None, [], None
@@ -481,31 +478,6 @@ def main():
             mark("ok" if saved > 0.3 else "note", "what the cache saves, to the first word",
                  f"without it {without.first or 0:.1f} s; the request that makes it {first.first or 0:.1f} s; the next {again.first or 0:.1f} s"
                  f" ({saved:+.1f} s saved)" + ("" if used.get("prefix_cache") else "; the bridge didn't ask for it"))
-
-        # Naming the conversation to AICore. Its documentation says a session's name is used "in caching" and no
-        # more: whether a request that carries on from the last one is then read any faster is what's measured.
-        # (A conversation and then the same one a turn longer, with the name and without.)
-        was = s["settings"].get("session", "off")
-
-        def carry_on(named):
-            setting("session", "on" if named else "off")
-            tag = f"offline-check-{'named' if named else 'plain'}-{int(time.time())}"
-            talk, _ = conversation(name, 8000, per_token, f"Remember: the code word is {'QUARTZ' if named else 'BASALT'}.", "Reply with the single word READY.")
-            one = Answer(name, talk, max_tokens=64, session=tag)
-            longer = talk + [{"role": "assistant", "content": one.text or "READY"}, {"role": "user", "content": "And what was the code word? Just the word."}]
-            two = Answer(name, longer, max_tokens=64, session=tag)
-            return one, two
-
-        try:
-            plain_one, plain_two = carry_on(False)
-            named_one, named_two = carry_on(True)
-        finally:
-            setting("session", was)
-        if check("a conversation named to AICore is answered as well", not named_two.refused and has(named_two.text, "quartz") and has(plain_two.text, "basalt"),
-                 named_two.why() if named_two.refused else f"\"{named_two.text.strip()[:30]}\""):
-            saved = (plain_two.first or 0) - (named_two.first or 0)
-            mark("note", "what naming the conversation saves on its next request", f"unnamed {plain_one.first or 0:.1f} s then {plain_two.first or 0:.1f} s; "
-                 f"named {named_one.first or 0:.1f} s then {named_two.first or 0:.1f} s ({saved:+.1f} s on the second)")
 
     # ---------------- G: pictures
     say("\nG. Pictures")

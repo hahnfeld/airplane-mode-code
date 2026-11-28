@@ -39,8 +39,6 @@ class Chat(
     val forcedTool: String?,
     /** Claude Code's effort setting for the request (/effort: low, medium, high, xhigh, max), if it sent one. */
     val effort: String? = null,
-    /** What Claude Code names the conversation the request belongs to (its metadata), if it did: the same for every request of a session. */
-    val session: String? = null,
 ) {
     /** What [fit] has had to leave out of it, which nothing in the conversation shows the user (offline status does). */
     val trimmed = Trimmed()
@@ -98,7 +96,6 @@ class Chat(
                 stream = body.optBoolean("stream"),
                 forcedTool = choice?.takeIf { it.optString("type") == "tool" }?.optString("name"),
                 effort = body.optJSONObject("output_config")?.optString("effort")?.ifBlank { null },
-                session = body.optJSONObject("metadata")?.optString("user_id")?.ifBlank { null },
             )
         }
 

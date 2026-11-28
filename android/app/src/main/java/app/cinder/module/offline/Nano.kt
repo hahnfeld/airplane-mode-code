@@ -642,7 +642,6 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("total_ms", totalMs).put("written_chars", written).put("summary", summary)
             .put("effort", chat.effort ?: JSONObject.NULL).put("thinking", thinking).put("thought_chars", thoughts)
             .put("asked_again", empties).put("images", chat.turns.flatMap { it.pieces }.count { it is Piece.Image })
-            .put("session", setting("session") == "on" && chat.session != null)
             .put("prefix_cache", !thinking && Feature.PREFIX_CACHING in (models[which]?.features ?: emptySet()) && setting("caching") != "off")
         answered.incrementAndGet()
         if (summary) { summaries.incrementAndGet(); lastSummary = entry }
@@ -722,13 +721,6 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             // (Nor with a picture in the request, which the builder refuses outright.)
             if (!thinking && shown == 0 && (cacheSystem || cacheTools) && Feature.PREFIX_CACHING in model.features && setting("caching") != "off")
                 promptPrefix = PromptPrefix(cacheSystem, cacheTools)
-            // A name for the conversation, which AICore's documentation says in one line is used "in telemetry and
-            // caching", and nothing of what it caches. Off unless asked for: offline check measures whether a
-            // request that carries on from the last is read any faster with it.
-            if (setting("session") == "on") chat.session?.let { name ->
-                sessionId = "cinder-" + java.security.MessageDigest.getInstance("SHA-256").digest(name.toByteArray())
-                    .joinToString("") { "%02x".format(it) }.take(40)
-            }
             chat.temperature?.let { temperature = it.coerceIn(0f, 1f) }
             if (native && chat.tools.isNotEmpty()) setTools(chat.tools.map { FunctionDeclaration(it.name, it.description, schema(it.schema)) })
         }.build()
@@ -1032,8 +1024,6 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "thinking" to listOf("effort", "on", "off"),
             // Whether AICore keeps its reading of the system prompt and tools between requests, where the model can.
             "caching" to listOf("auto", "off"),
-            // Whether requests carry a name for their conversation, which AICore may cache by (an experiment: see [request]).
-            "session" to listOf("off", "on"),
             // Whether pictures in a conversation go to the model, or a line saying one was there.
             "images" to listOf("auto", "off"),
         )
