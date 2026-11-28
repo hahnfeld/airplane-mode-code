@@ -18,9 +18,11 @@ import com.google.mlkit.genai.prompt.FunctionResponsePart
 import com.google.mlkit.genai.prompt.GenerateContentRequest
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
+import com.google.mlkit.genai.prompt.ImagePart
 import com.google.mlkit.genai.prompt.ModelConfig
 import com.google.mlkit.genai.prompt.ModelPreference
 import com.google.mlkit.genai.prompt.ModelReleaseStage
+import com.google.mlkit.genai.prompt.PromptPrefix
 import com.google.mlkit.genai.prompt.SystemInstruction
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generationConfig
@@ -300,6 +302,17 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     /** The model stopped without writing anything or calling a tool; the message is AICore's reason. */
     private class Empty(why: String) : Exception(why)
     private val emptyReplies = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * Has AICore load [model] now, so that a session's first request isn't the one that waits for it
+     * (two seconds on a Pixel 10 Pro, which Claude Code spends starting up anyway).
+     */
+    override fun warm(model: String) {
+        val which = Which.named(model) ?: return
+        val ready = model(which) ?: return
+        runCatching { runBlocking { withTimeout(PREPARE_MS) { ready.client.warmup() } } }
+            .onFailure { Log.w(TAG, "couldn't warm ${which.id}: ${describe(it)}") }
+    }
 
     /** For AICore's quick questions: an answer, or an exception if it doesn't come. */
     private fun <T> ask(question: suspend () -> T): T = runBlocking { withTimeout(ASK_MS) { question() } }
@@ -624,7 +637,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("trimmed", chat.trimmed.any).put("first_word_ms", firstWordMs)
             .put("total_ms", totalMs).put("written_chars", written).put("summary", summary)
             .put("effort", chat.effort ?: JSONObject.NULL).put("thinking", thinking).put("thought_chars", thoughts)
-            .put("asked_again", empties)
+            .put("asked_again", empties).put("images", chat.turns.flatMap { it.pieces }.count { it is Piece.Image })
+            .put("session", setting("session") == "on" && chat.session != null)
+            .put("prefix_cache", !thinking && Feature.PREFIX_CACHING in (models[which]?.features ?: emptySet()) && setting("caching") != "off")
         answered.incrementAndGet()
         if (summary) { summaries.incrementAndGet(); lastSummary = entry }
         lastRequest = entry
@@ -664,6 +679,11 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             else chat.forcedTool?.let { system = "$system\n\nFor this reply you must call the $it tool." }
         }
         val systemPart = Feature.SYSTEM_PROMPT in model.features
+        // Pictures go to the model as pictures (it reads them: these are multimodal models), the last ten
+        // of a conversation, which is as many as AICore takes in a request. An earlier one is said to be gone.
+        val pictures = if (setting("images") == "off") emptyList() else
+            chat.turns.flatMap { it.pieces }.filterIsInstance<Piece.Image>().takeLast(IMAGES)
+        var shown = 0
         val contents = chat.turns.mapIndexed { i, turn ->
             Content.Builder().role(if (turn.user) Content.Role.USER else Content.Role.MODEL).apply {
                 // A model without a system prompt of its own is given it at the top of the first turn.
@@ -677,6 +697,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                         if (native && piece.name in offered)
                             FunctionResponsePart(piece.id, piece.name, mapOf((if (piece.error) "error" else "output") to piece.text))
                         else TextPart(TextTools.result(piece))
+                    is Piece.Image ->
+                        if (pictures.any { it === piece }) runCatching { ImagePart(piece.bytes).also { shown++ } }
+                            .getOrElse { TextPart("[An image was attached here that couldn't be read as one (${piece.type}).]") }
+                        else TextPart("[An image was attached here. The on-device model takes $IMAGES in a request, the latest ones; this one isn't among them.]")
                 })
             }.build()
         }
@@ -684,6 +708,23 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             if (systemPart && system.isNotBlank()) systemInstruction = SystemInstruction(system)
             maxOutputTokens = maxOutput
             if (thinking) enableThinking = true
+            // What every request of a session begins with, the system prompt and the tools, is some 5,000
+            // tokens of Claude Code's that the model otherwise reads again each time. AICore keeps its reading
+            // of them when asked to (and when the model can: the stable one, on a Pixel 10). It has to be
+            // asked for all of them that are there, and it doesn't do it with thinking on: the library says
+            // so, skips the cache then, and goes without it if a request with it fails.
+            val cacheSystem = systemPart && system.isNotBlank()
+            val cacheTools = native && chat.tools.isNotEmpty()
+            // (Nor with a picture in the request, which the builder refuses outright.)
+            if (!thinking && shown == 0 && (cacheSystem || cacheTools) && Feature.PREFIX_CACHING in model.features && setting("caching") != "off")
+                promptPrefix = PromptPrefix(cacheSystem, cacheTools)
+            // A name for the conversation, which AICore's documentation says in one line is used "in telemetry and
+            // caching", and nothing of what it caches. Off unless asked for: offline check measures whether a
+            // request that carries on from the last is read any faster with it.
+            if (setting("session") == "on") chat.session?.let { name ->
+                sessionId = "cinder-" + java.security.MessageDigest.getInstance("SHA-256").digest(name.toByteArray())
+                    .joinToString("") { "%02x".format(it) }.take(40)
+            }
             chat.temperature?.let { temperature = it.coerceIn(0f, 1f) }
             if (native && chat.tools.isNotEmpty()) setTools(chat.tools.map { FunctionDeclaration(it.name, it.description, schema(it.schema)) })
         }.build()
@@ -942,6 +983,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val AICORE = "com.google.android.aicore"
         const val TRACE_LINES = 40
         const val PREPARE_MS = 60_000L
+        /** The most pictures AICore takes in one request. */
+        const val IMAGES = 10
         /** What the model is told when it's asked again after answering nothing. */
         const val NUDGE = "(You answered with nothing at all. Carry on from where things stand: answer the user, or call the tool you need next.)"
         /** The levels of Claude Code's /effort at which the model thinks first: the upper three of its five. */
@@ -983,6 +1026,12 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "model" to listOf("auto") + Which.all.map { it.word },
             // Whether the model thinks before it answers: by Claude Code's /effort (high and above), or always, or never.
             "thinking" to listOf("effort", "on", "off"),
+            // Whether AICore keeps its reading of the system prompt and tools between requests, where the model can.
+            "caching" to listOf("auto", "off"),
+            // Whether requests carry a name for their conversation, which AICore may cache by (an experiment: see [request]).
+            "session" to listOf("off", "on"),
+            // Whether pictures in a conversation go to the model, or a line saying one was there.
+            "images" to listOf("auto", "off"),
         )
         val STATUS = mapOf(
             FeatureStatus.UNAVAILABLE to "unavailable", FeatureStatus.DOWNLOADABLE to "not downloaded",

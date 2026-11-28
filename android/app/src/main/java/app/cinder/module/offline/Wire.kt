@@ -20,6 +20,8 @@ sealed class Piece {
     class Call(val id: String, val name: String, val input: JSONObject) : Piece()
     /** What the tool gave back, in the user's next turn. */
     class Result(val id: String, val name: String, var text: String, val error: Boolean) : Piece()
+    /** A picture: one the user attached, or one a tool gave back (Read, of an image file). [bytes] is the file, PNG or JPEG. */
+    class Image(val bytes: ByteArray, val type: String) : Piece()
 }
 
 class Turn(val user: Boolean, val pieces: MutableList<Piece>)
@@ -37,6 +39,8 @@ class Chat(
     val forcedTool: String?,
     /** Claude Code's effort setting for the request (/effort: low, medium, high, xhigh, max), if it sent one. */
     val effort: String? = null,
+    /** What Claude Code names the conversation the request belongs to (its metadata), if it did: the same for every request of a session. */
+    val session: String? = null,
 ) {
     /** What [fit] has had to leave out of it, which nothing in the conversation shows the user (offline status does). */
     val trimmed = Trimmed()
@@ -72,8 +76,11 @@ class Chat(
                         "tool_result" -> {
                             val id = block.optString("tool_use_id")
                             pieces += Piece.Result(id, names[id] ?: "tool", plain(block.opt("content")), block.optBoolean("is_error"))
+                            // A picture a tool gave back follows its result: a result itself is text.
+                            (block.opt("content") as? JSONArray).objects().mapNotNullTo(pieces, ::image)
                         }
-                        "image", "document" -> pieces += Piece.Text(OMITTED)
+                        "image" -> pieces += image(block) ?: Piece.Text(OMITTED)
+                        "document" -> pieces += Piece.Text(OMITTED)
                     }
                 }
                 if (pieces.isEmpty()) continue
@@ -91,15 +98,30 @@ class Chat(
                 stream = body.optBoolean("stream"),
                 forcedTool = choice?.takeIf { it.optString("type") == "tool" }?.optString("name"),
                 effort = body.optJSONObject("output_config")?.optString("effort")?.ifBlank { null },
+                session = body.optJSONObject("metadata")?.optString("user_id")?.ifBlank { null },
             )
         }
 
-        private const val OMITTED = "[An image or document was attached here. The on-device model was given text only.]"
+        private const val OMITTED = "[A document, or an image in a form the on-device model isn't given, was attached here.]"
 
-        /** A tool result's content, which is a string or a list of blocks. */
+        /** An image block as a [Piece.Image], if it carries the picture itself (base64) and not a link to one. */
+        private fun image(block: JSONObject): Piece.Image? {
+            val source = block.takeIf { it.optString("type") == "image" }?.optJSONObject("source") ?: return null
+            if (source.optString("type") != "base64") return null
+            val bytes = runCatching { java.util.Base64.getDecoder().decode(source.optString("data")) }.getOrNull() ?: return null
+            return Piece.Image(bytes, source.optString("media_type"))
+        }
+
+        /** A tool result's text. Its content is a string or a list of blocks; a picture among them is given after it ([image]). */
         private fun plain(content: Any?): String = when (content) {
             is String -> content
-            is JSONArray -> content.objects().joinToString("\n") { if (it.optString("type") == "text") it.optString("text") else OMITTED }
+            is JSONArray -> content.objects().mapNotNull {
+                when {
+                    it.optString("type") == "text" -> it.optString("text")
+                    image(it) != null -> "(an image, which follows)"
+                    else -> OMITTED
+                }
+            }.joinToString("\n")
             else -> ""
         }
     }
@@ -120,6 +142,8 @@ private fun Piece.chars() = when (this) {
     is Piece.Text -> text.length
     is Piece.Call -> name.length + input.toString().length
     is Piece.Result -> text.length
+    // What a picture costs in tokens AICore doesn't say, short of counting the request: this is for the estimate.
+    is Piece.Image -> 1000
 }
 
 internal fun JSONArray?.objects(): List<JSONObject> =
@@ -723,6 +747,8 @@ interface Engine {
     fun status(): JSONObject
     /** `offline test`: tries the model out, a line of findings at a time. */
     fun test(out: (String) -> Unit)
+    /** Has the model named [model] loaded, ahead of a session's first request. */
+    fun warm(model: String) {}
     /** `offline download`: has the model named [model] fetched, a line of progress at a time. */
     fun download(model: String, out: (String) -> Unit)
     /** `offline set`: changes a setting; returns what to tell the user. */

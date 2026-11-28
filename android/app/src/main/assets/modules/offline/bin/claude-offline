@@ -153,6 +153,9 @@ if [ -n "$CLAUDE_OFFLINE_DRY" ]; then
     .key | test("^(ANTHROPIC_(MODEL|DEFAULT_|CUSTOM_)|CLAUDE_CODE_(MAX_|DISABLE_|SUBAGENT)|CLAUDE_CONFIG_DIR|DISABLE_|MAX_THINKING|API_TIMEOUT)"))))}'
   exit 0
 fi
+# The model is loaded while Claude Code starts up, not on the first request.
+(curl -s -m 90 -X POST -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/warm?$model" >/dev/null 2>&1 &)
+
 echo "Claude Code on $model, on this phone. It only answers while Cinder Lite is on screen."
 mkdir -p -m 700 /tmp/cc-socks
 # As the Claude tab starts it (MainActivity.CLAUDE), with only the tools that work offline and that a

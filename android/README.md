@@ -705,6 +705,18 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   Thinking is written at the model's writing speed, so it costs seconds a step; whether it buys
   better answers `offline check` measures on the phone. A model starts at medium here (Claude Code's
   own default is high), and `offline set thinking on|off` overrides `/effort` either way.
+- **What a session's requests share is read once.** Every request begins with Claude Code's system
+  prompt and its tools, some 5,000 tokens. Where the model has AICore's prefix cache (the stable one,
+  on a Pixel 10), AICore is asked to keep its reading of them; Google gives 2.1 s down to 0.5 s for
+  a 1,000-token prefix on a Pixel 9, and `offline check` measures it here. Not with thinking on, or a
+  picture in the request, which the cache doesn't do. The model is also loaded as Claude Code starts
+  up, so the first request doesn't wait for it. Whether AICore reuses its reading of a
+  *conversation* from one request to the next isn't documented: `offline set session on` names each
+  conversation to it, which its one line on the matter says is used "in caching", and the check
+  times that too.
+- **Pictures are passed on.** These are multimodal models: an image attached to a message, or one the
+  Read tool gives back for an image file, goes to the model as an image, the latest ten of a
+  conversation (AICore's limit for a request). Documents aren't.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
   `offline set tools native|text|auto` picks.
@@ -718,7 +730,7 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   on the Pixel 10 Pro, full / fast model: 7 s / 3 s at 7,600 tokens, 16 s / 7 s at 15,000, 47 s / 21 s
   at 31,000. Where Claude Code compacts, at about 18,000 tokens, it's roughly 20 s / 9 s.
 - **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
-  tasks, lost on long ones. Text only: images and documents aren't passed on.
+  tasks, lost on long ones. It sees text and pictures; documents (PDFs) aren't passed on.
 - **AICore's quotas.** It limits how much each app may ask. For testing, the AICore app's Settings
   has *Bypass quota limits* (it applies to every app, so turn it off afterwards).
 - **Not on iOS.**

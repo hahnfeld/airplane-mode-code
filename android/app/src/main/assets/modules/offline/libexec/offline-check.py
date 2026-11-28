@@ -13,8 +13,11 @@ Each line is ok, FAIL, or note (something measured, or that depends on how good 
   C  compaction as the bridge answers it: one short summary in the form Claude Code takes, and how long
   D  Claude Code itself, through claude-offline: its settings, a tool call, and its own auto-compact
   E  effort: that /effort high and above has the model think first, what it costs, and what it's worth
+  F  the prefix cache: whether AICore keeping its reading of the system prompt and tools saves time,
+     and whether naming the conversation to AICore (offline set session on) saves any more
+  G  pictures: that an image in the conversation reaches the model as one
 """
-import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
+import base64, json, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.request, zlib
 
 BRIDGE = "/usr/local/libexec/offline-bridge"
 REPORT = "/sdcard/Download/cinder-offline-check.txt"
@@ -62,6 +65,12 @@ def bridge():
         sys.exit("offline check: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite")
 
 
+def setting(key, value):
+    url, token = bridge()
+    request = urllib.request.Request(f"{url}/cinder/set?{key}={value}", method="POST", headers={"Authorization": "Bearer " + token})
+    return json.load(urllib.request.urlopen(request, timeout=60))["message"]
+
+
 def status():
     url, token = bridge()
     request = urllib.request.Request(url + "/cinder/status", headers={"Authorization": "Bearer " + token})
@@ -71,7 +80,7 @@ def status():
 class Answer:
     """One /v1/messages request, as Claude Code would make it: streamed, and read event by event."""
 
-    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048, effort=None):
+    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048, effort=None, session=None):
         url, token = bridge()
         body = {"model": model, "max_tokens": max_tokens, "stream": True, "messages": messages}
         if system:
@@ -80,6 +89,8 @@ class Answer:
             body["tools"] = tools
         if effort:
             body["output_config"] = {"effort": effort}   # as Claude Code sends /effort
+        if session:
+            body["metadata"] = {"user_id": session}       # as Claude Code names the conversation a request is part of
         request = urllib.request.Request(url + "/v1/messages?beta=true", data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": "Bearer " + token, "content-type": "application/json", "anthropic-version": "2023-06-01"})
         self.http, self.error, self.text, self.calls, self.stop, self.events, self.input_tokens = 200, None, "", [], None, [], None
@@ -179,6 +190,17 @@ def conversation(model, tokens, per_token, opening, closing):
         messages = build(int(each * tokens / max(1, real)))
         real = count(model, messages)
     return messages, real
+
+
+def square(red, green, blue, side=96):
+    """A PNG of one colour, as a base64 image block: something to look at that has one right answer."""
+    row = b"\x00" + bytes((red, green, blue)) * side
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * side)) + chunk(b"IEND", b"")
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}}
 
 
 def has(text, word):
@@ -412,6 +434,74 @@ def main():
         check("a tool call still comes back with thinking on", not tooled.refused and tooled.stop == "tool_use" and bool(tooled.calls),
               tooled.why() if tooled.refused else (f"Bash {json.dumps(tooled.calls[0]['input'])} after {len(tooled.thinking):,} characters of thinking" if tooled.calls
                                                    else f"no call; it wrote \"{tooled.text[:80]}\""))
+
+    # ---------------- F: the prefix cache
+    say("\nF. The prefix cache")
+    if "prefix caching" not in model["features"]:
+        mark("note", "this model has no prefix cache", "AICore reports none for it: every request is read from its first token")
+    else:
+        # A system prompt and a tool the size of Claude Code's, and a question that changes: what a session's requests share.
+        rules = "You are a careful assistant. Keep these notes in mind.\n" + filler(int(5000 * per_token), 41)
+        was = s["settings"].get("caching", "auto")
+
+        def ask(n):
+            a = Answer(name, [{"role": "user", "content": f"Question {n}: reply with the single word READY."}], system=rules, tools=[BASH], max_tokens=64)
+            return a, (status().get("last_request") or {})
+
+        try:
+            setting("caching", "off")
+            ask(0)                              # so that loading the model isn't in what's timed
+            without, sent = ask(1)
+            setting("caching", "auto")
+            first, _ = ask(2)                   # makes the cache
+            again, used = ask(3)                # and this one can use it
+        finally:
+            setting("caching", was)
+        if check("requests are answered with the cache on", not without.refused and not first.refused and not again.refused and has(again.text, "ready"),
+                 next((a.why() for a in (without, first, again) if a.refused), f"{sent.get('sent_tokens', 0):,} tokens each")):
+            saved = (without.first or 0) - (again.first or 0)
+            mark("ok" if saved > 0.3 else "note", "what the cache saves, to the first word",
+                 f"without it {without.first or 0:.1f} s; the request that makes it {first.first or 0:.1f} s; the next {again.first or 0:.1f} s"
+                 f" ({saved:+.1f} s saved)" + ("" if used.get("prefix_cache") else "; the bridge didn't ask for it"))
+
+        # Naming the conversation to AICore. Its documentation says a session's name is used "in caching" and no
+        # more: whether a request that carries on from the last one is then read any faster is what's measured.
+        # (A conversation and then the same one a turn longer, with the name and without.)
+        was = s["settings"].get("session", "off")
+
+        def carry_on(named):
+            setting("session", "on" if named else "off")
+            tag = f"offline-check-{'named' if named else 'plain'}-{int(time.time())}"
+            talk, _ = conversation(name, 8000, per_token, f"Remember: the code word is {'QUARTZ' if named else 'BASALT'}.", "Reply with the single word READY.")
+            one = Answer(name, talk, max_tokens=64, session=tag)
+            longer = talk + [{"role": "assistant", "content": one.text or "READY"}, {"role": "user", "content": "And what was the code word? Just the word."}]
+            two = Answer(name, longer, max_tokens=64, session=tag)
+            return one, two
+
+        try:
+            plain_one, plain_two = carry_on(False)
+            named_one, named_two = carry_on(True)
+        finally:
+            setting("session", was)
+        if check("a conversation named to AICore is answered as well", not named_two.refused and has(named_two.text, "quartz") and has(plain_two.text, "basalt"),
+                 named_two.why() if named_two.refused else f"\"{named_two.text.strip()[:30]}\""):
+            saved = (plain_two.first or 0) - (named_two.first or 0)
+            mark("note", "what naming the conversation saves on its next request", f"unnamed {plain_one.first or 0:.1f} s then {plain_two.first or 0:.1f} s; "
+                 f"named {named_one.first or 0:.1f} s then {named_two.first or 0:.1f} s ({saved:+.1f} s on the second)")
+
+    # ---------------- G: pictures
+    say("\nG. Pictures")
+    seen = Answer(name, [{"role": "user", "content": [square(220, 30, 30), {"type": "text", "text": "What colour is this square? Answer with one word."}]}], max_tokens=64)
+    it = status().get("last_request") or {}
+    check("an image in the conversation reaches the model as one", not seen.refused and it.get("images") == 1 and has(seen.text, "red"),
+          seen.why() if seen.refused else f"asked the colour of a red square: \"{seen.text.strip()[:40]}\"; {it.get('sent_tokens', 0):,} tokens, first word after {seen.first or 0:.1f} s")
+    read = Answer(name, [{"role": "user", "content": "Read /tmp/square.png and tell me its colour."},
+                         {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_check2", "name": "Read", "input": {"file_path": "/tmp/square.png"}}]},
+                         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_check2", "content": [square(30, 60, 220)]}]}],
+                  tools=[{"name": "Read", "description": "Reads a file.", "input_schema": {"type": "object", "properties": {"file_path": {"type": "string"}}, "required": ["file_path"]}}],
+                  max_tokens=64)
+    check("and so does one a tool gives back (Read, of an image file)", not read.refused and has(read.text, "blue"),
+          read.why() if read.refused else f"asked the colour of a blue square: \"{read.text.strip()[:60]}\"")
 
     say(f"\nDone: {counts['ok']} ok, {counts['FAIL']} failed, {counts['note']} to note.")
     if report:

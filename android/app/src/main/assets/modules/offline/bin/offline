@@ -15,6 +15,10 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
                           limit auto|TOKENS       the context to work within, if AICore's own figure is wrong
                           thinking effort|on|off  whether the model thinks before it answers: by Claude Code's
                                                   /effort (high and above), always, or never
+                          caching auto|off        whether AICore keeps its reading of the system prompt and
+                                                  tools between requests, where the model can (not with thinking)
+                          images auto|off         whether pictures in a conversation are given to the model
+                          session off|on          an experiment: name each conversation to AICore, which may cache by it
                           model auto|MODEL        the model Claude starts on when /model has saved none
                                                   (auto: Google's default if it has room, else the roomiest)
 claude-offline starts Claude Code on it; the Claude tab does by itself when there's no internet or no
