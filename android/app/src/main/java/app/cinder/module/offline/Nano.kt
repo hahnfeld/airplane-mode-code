@@ -430,18 +430,25 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         // The files Claude Code puts back after compacting get an eighth of the context between them.
         chat.capRestored((limit / 8 * charsPerToken).toInt())
         val maxOutput = if (summarising) minOf(SUMMARY_TOKENS, limit / 4) else minOf(chat.maxTokens, MAX_OUTPUT, limit / 4)
+        // Claude Code's /effort, which for Claude is how hard to think, here is whether to: AICore has thinking
+        // on or off and nothing between, so the upper levels turn it on. Never for a summary, which is to be quick.
+        val thinking = !summarising && Feature.THINKING_MODE in model.features && when (setting("thinking")) {
+            "on" -> true
+            "off" -> false
+            else -> chat.effort in THINKS
+        }
         var budget = limit - maxOutput - MARGIN
         var tries = 0
         while (true) {
             // By the model's own count, before anything is cut: characters to a token run from under three
             // (JSON, code) to over five (plain prose), and going by a guess cut tool results that would
             // have fitted. Only when AICore won't count is the estimate what decides.
-            var request = request(chat, model, native, maxOutput)
+            var request = request(chat, model, native, maxOutput, thinking)
             var tokens = count(model, request)
             var fits: Boolean
             if (tokens == null) {
                 fits = chat.fit(budget, summarising, ::estimate)
-                request = request(chat, model, native, maxOutput)
+                request = request(chat, model, native, maxOutput, thinking)
             } else {
                 var counted: Int = tokens
                 // A small request's count is mostly the fixed cost of a request: only a real one teaches the estimate.
@@ -454,7 +461,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                     val size = chat.chars()
                     chat.fit(budget - budget / 20, summarising) { (it.chars() / ratio).toInt() }
                     if (chat.chars() == size) break   // nothing more that may be left out
-                    request = request(chat, model, native, maxOutput)
+                    request = request(chat, model, native, maxOutput, thinking)
                     counted = count(model, request) ?: (chat.chars() / ratio).toInt()
                 }
                 tokens = counted
@@ -472,7 +479,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 val sent = tokens ?: estimate(chat)
                 val began = System.currentTimeMillis()
                 val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising })
-                return record(chat, which, received, turns, sent, limit, firstWord, System.currentTimeMillis() - began, reply.written, summarising)
+                return record(chat, which, received, turns, sent, limit, firstWord, System.currentTimeMillis() - began, reply.written, summarising,
+                    thinking, reply.thoughts)
             } catch (e: CancellationException) {
                 return   // the client went away
             } catch (e: Exception) {
@@ -528,7 +536,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 override fun onNewText(text: String) {
                     if (reply.gone) { job?.cancel(); return }
                     if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
-                    now?.let { if (it.firstWord == 0L) { it.firstWord = System.currentTimeMillis(); it.doing = "the model is writing" }; it.written.addAndGet(text.length) }
+                    now?.let { if (it.firstWord == 0L) it.firstWord = System.currentTimeMillis(); it.doing = "the model is writing"; it.written.addAndGet(text.length) }
                     streamed = true
                     synchronized(markup) { markup.feed(text) }
                 }
@@ -536,6 +544,13 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 override fun onNewFunctionCall(call: FunctionCall) {
                     if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
                     calls += piece(call)
+                }
+
+                override fun onNewThought(thought: String) {
+                    if (reply.gone) { job?.cancel(); return }
+                    if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
+                    now?.let { if (it.firstWord == 0L) it.firstWord = System.currentTimeMillis(); it.doing = "the model is thinking" }
+                    reply.thought(thought)
                 }
             })
         }
@@ -579,7 +594,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * was given: this is where the difference can be seen.
      */
     private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long,
-                       totalMs: Long, written: Int, summary: Boolean) {
+                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int) {
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
             .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit)
@@ -588,6 +603,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("system_cut", chat.trimmed.system).put("restored_cut", chat.trimmed.restored)
             .put("trimmed", chat.trimmed.any).put("first_word_ms", firstWordMs)
             .put("total_ms", totalMs).put("written_chars", written).put("summary", summary)
+            .put("effort", chat.effort ?: JSONObject.NULL).put("thinking", thinking).put("thought_chars", thoughts)
         answered.incrementAndGet()
         if (summary) { summaries.incrementAndGet(); lastSummary = entry }
         lastRequest = entry
@@ -619,7 +635,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * function parts and the tools are declared; otherwise all of it is text ([TextTools]). A call
      * to a tool that's no longer offered (it was condensed away) is text either way.
      */
-    private fun request(chat: Chat, model: Model, native: Boolean, maxOutput: Int): GenerateContentRequest {
+    private fun request(chat: Chat, model: Model, native: Boolean, maxOutput: Int, thinking: Boolean = false): GenerateContentRequest {
         val offered = chat.tools.map { it.name }.toSet()
         var system = chat.system
         if (chat.tools.isNotEmpty()) {
@@ -646,6 +662,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         return GenerateContentRequest.Builder(contents).apply {
             if (systemPart && system.isNotBlank()) systemInstruction = SystemInstruction(system)
             maxOutputTokens = maxOutput
+            if (thinking) enableThinking = true
             chat.temperature?.let { temperature = it.coerceIn(0f, 1f) }
             if (native && chat.tools.isNotEmpty()) setTools(chat.tools.map { FunctionDeclaration(it.name, it.description, schema(it.schema)) })
         }.build()
@@ -904,6 +921,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val AICORE = "com.google.android.aicore"
         const val TRACE_LINES = 40
         const val PREPARE_MS = 60_000L
+        /** The levels of Claude Code's /effort at which the model thinks first: the upper three of its five. */
+        val THINKS = setOf("high", "xhigh", "max")
         /** A request big enough for its count to say how many characters make a token. */
         const val CALIBRATE = 2000
         /** A compaction summary's length: enough to carry on from, and seconds to write, not minutes. */
@@ -939,6 +958,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "limit" to listOf("auto"),
             // The model Claude starts on when none is named; /model changes it for a session.
             "model" to listOf("auto") + Which.all.map { it.word },
+            // Whether the model thinks before it answers: by Claude Code's /effort (high and above), or always, or never.
+            "thinking" to listOf("effort", "on", "off"),
         )
         val STATUS = mapOf(
             FeatureStatus.UNAVAILABLE to "unavailable", FeatureStatus.DOWNLOADABLE to "not downloaded",

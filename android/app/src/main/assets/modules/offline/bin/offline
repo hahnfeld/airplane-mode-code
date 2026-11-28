@@ -13,6 +13,8 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
                                                   written into the prompt (auto: function calling if it has it)
                           toolset core|all        which of Claude Code's tools the model is shown
                           limit auto|TOKENS       the context to work within, if AICore's own figure is wrong
+                          thinking effort|on|off  whether the model thinks before it answers: by Claude Code's
+                                                  /effort (high and above), always, or never
                           model auto|MODEL        the model Claude starts on when /model has saved none
                                                   (auto: Google's default if it has room, else the roomiest)
 claude-offline starts Claude Code on it; the Claude tab does by itself when there's no internet or no
@@ -112,6 +114,8 @@ def request(r):
         if r["system_cut"]:
             left.append("the system prompt cut short")
         text += f"{r['sent_tokens']:,} tokens sent of about {r['received_tokens']:,} (limit {r['limit']:,}): " + "; ".join(left)
+    if r.get("thinking"):
+        text += f"; it thought first ({r.get('thought_chars', 0):,} characters, effort {r.get('effort') or 'unset'})"
     return text + f"; first word after {r['first_word_ms'] / 1000:.1f} s"
 
 

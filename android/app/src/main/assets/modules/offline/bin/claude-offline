@@ -65,6 +65,15 @@ if [ -z "$model" ]; then
   model=$(printf %s "$status" | jq -r --arg saved "$saved" '[.models[] | select(.status == "ready") | .id] as $ready
     | if ($ready | index($saved)) then $saved else .configured end')
 fi
+# /effort, which Claude Code keeps for each model, is whether this model thinks before it answers: high
+# and above, it does. Claude Code's own default is high, so the first time a model is used here it's
+# set to medium: as quick as before, with thinking a step up the slider. After that it's the user's.
+if [ -n "$model" ] && [ ! -e "$CLAUDE_CONFIG_DIR/offline-effort-$model" ]; then
+  [ -s "$CLAUDE_CONFIG_DIR/settings.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/settings.json"
+  jq --arg m "$model" 'if .modelSettings[$m].effortLevel then . else .modelSettings[$m].effortLevel = "medium" end' \
+    "$CLAUDE_CONFIG_DIR/settings.json" > "$CLAUDE_CONFIG_DIR/settings.json.new" &&
+    mv "$CLAUDE_CONFIG_DIR/settings.json.new" "$CLAUDE_CONFIG_DIR/settings.json" && : > "$CLAUDE_CONFIG_DIR/offline-effort-$model"
+fi
 state=$(printf %s "$status" | jq -r --arg m "$model" '.models[] | select(.id == $m) | .status')
 if [ "$state" != ready ]; then
   echo "$me: $model is ${state:-unknown} on this phone. Ready:" \

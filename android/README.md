@@ -633,9 +633,9 @@ fetch, and whether the phone was online at the time.
 Claude Code, a line of ok or FAIL for each thing: a streamed reply and a tool call there and back;
 that a whole conversation reaches the model, that one too long for it is refused in so many words and
 not cut down, and that a long tool result is cut with a note and no turn goes with it; that a
-compaction is one short summary, and how many seconds it takes; and Claude Code itself through
+compaction is one short summary, and how many seconds it takes; Claude Code itself through
 `claude-offline`: its settings, a command run, and reading six files until it compacts by itself and
-carries on. It's saved to `/sdcard/Download/cinder-offline-check.txt`.
+carries on; and what thinking costs and whether it helped, on a question small models get wrong. It's saved to `/sdcard/Download/cinder-offline-check.txt`.
 
 `offline test` finds out what the models on this phone really take, since Google's documentation and
 the preview differ: each model's reported limit and features, how long it takes over prompts from
@@ -692,9 +692,16 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   and trusted folders are copied in once. Your Claude permissions, CLAUDE.md and hooks aren't used.
 - **What the model is told.** Not the Claude tab's brief, which is written for Claude with a network
   to install from. `claude-offline` gives it a short one of its own (`offline-brief.md`): where it
-  is, what's installed, and to assume there's no internet and ask before anything that downloads or
+  is, what's installed, that it acts only by calling a tool (small models are given to describing
+  the edit they'd make), and to assume there's no internet and ask before anything that downloads or
   installs, with whether the phone had a connection when the session started. Modules' own
   instructions (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands.
+- **`/effort` is whether the model thinks first.** For Claude it's how hard to think; AICore's models
+  have thinking on or off and nothing between. So of Claude Code's five levels, high and above turn it
+  on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away.
+  Thinking is written at the model's writing speed, so it costs seconds a step; whether it buys
+  better answers `offline check` measures on the phone. A model starts at medium here (Claude Code's
+  own default is high), and `offline set thinking on|off` overrides `/effort` either way.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
   `offline set tools native|text|auto` picks.

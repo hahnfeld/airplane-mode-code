@@ -35,6 +35,8 @@ class Chat(
     val stream: Boolean,
     /** tool_choice named one tool: the model has to call it. */
     val forcedTool: String?,
+    /** Claude Code's effort setting for the request (/effort: low, medium, high, xhigh, max), if it sent one. */
+    val effort: String? = null,
 ) {
     /** What [fit] has had to leave out of it, which nothing in the conversation shows the user (offline status does). */
     val trimmed = Trimmed()
@@ -88,6 +90,7 @@ class Chat(
                 temperature = if (body.has("temperature")) body.optDouble("temperature").toFloat() else null,
                 stream = body.optBoolean("stream"),
                 forcedTool = choice?.takeIf { it.optString("type") == "tool" }?.optString("name"),
+                effort = body.optJSONObject("output_config")?.optString("effort")?.ifBlank { null },
             )
         }
 
@@ -539,6 +542,9 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
     private val content = JSONArray()   // finished blocks, for the non-streaming answer
     private var index = 0
     private var open = false            // a text block is open at [index]
+    private val thought = StringBuilder()
+    private var thinking = false        // a thinking block is open at [index]
+    private var thoughtChars = 0
     private var started = false
     private var finished = false
     private var outputChars = 0
@@ -566,8 +572,43 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
         if (stream && started && !finished) event("ping", JSONObject())
     }
 
+    /** How much the model has thought, in characters: not part of what it [written]. */
+    val thoughts get() = synchronized(this) { thoughtChars }
+
+    /**
+     * What the model thinks before it answers, when thinking is on: Claude Code shows it as it shows
+     * Claude's own thinking, folded away. It's sent back with the conversation, and not passed on to
+     * the model again ([Chat.parse] leaves thinking out).
+     */
+    @Synchronized fun thought(delta: String) {
+        if (delta.isEmpty() || finished) return
+        thoughtChars += delta.length
+        thought.append(delta)
+        if (!stream) return
+        if (!thinking) {
+            closeText()
+            thinking = true
+            event("content_block_start", JSONObject().put("index", index).put("content_block", JSONObject().put("type", "thinking").put("thinking", "")))
+        }
+        event("content_block_delta", JSONObject().put("index", index).put("delta", JSONObject().put("type", "thinking_delta").put("thinking", delta)))
+    }
+
+    private fun closeThought() {
+        if (thought.isEmpty()) return
+        // Anthropic signs its thinking, and a block without a signature isn't a whole one: this stands in for it.
+        content.put(JSONObject().put("type", "thinking").put("thinking", thought.toString()).put("signature", SIGNATURE))
+        thought.setLength(0)
+        if (stream && thinking) {
+            event("content_block_delta", JSONObject().put("index", index).put("delta", JSONObject().put("type", "signature_delta").put("signature", SIGNATURE)))
+            event("content_block_stop", JSONObject().put("index", index))
+        }
+        thinking = false
+        index++
+    }
+
     @Synchronized fun text(delta: String) {
         if (delta.isEmpty() || finished) return
+        closeThought()
         outputChars += delta.length
         text.append(delta)
         if (!stream) return
@@ -580,6 +621,7 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
 
     @Synchronized fun call(call: Piece.Call) {
         if (finished) return
+        closeThought()
         closeText()
         val input = call.input.toString()
         outputChars += call.name.length + input.length
@@ -606,6 +648,7 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
     @Synchronized fun finish(stopReason: String, inputTokens: Int) {
         if (finished) return
         start(inputTokens)
+        closeThought()
         closeText()
         finished = true
         val outputTokens = (outputChars + 3) / 4
@@ -649,6 +692,8 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
     }
 
     companion object {
+        private const val SIGNATURE = "cinder-lite-offline"
+
         private fun status(type: String) = when (type) {
             "invalid_request_error" -> 400
             "authentication_error" -> 401

@@ -12,6 +12,7 @@ Each line is ok, FAIL, or note (something measured, or that depends on how good 
      in so many words; a long tool result is cut, with a note, and no turn goes with it
   C  compaction as the bridge answers it: one short summary in the form Claude Code takes, and how long
   D  Claude Code itself, through claude-offline: its settings, a tool call, and its own auto-compact
+  E  effort: that /effort high and above has the model think first, what it costs, and what it's worth
 """
 import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
 
@@ -70,16 +71,19 @@ def status():
 class Answer:
     """One /v1/messages request, as Claude Code would make it: streamed, and read event by event."""
 
-    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048):
+    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048, effort=None):
         url, token = bridge()
         body = {"model": model, "max_tokens": max_tokens, "stream": True, "messages": messages}
         if system:
             body["system"] = system
         if tools:
             body["tools"] = tools
+        if effort:
+            body["output_config"] = {"effort": effort}   # as Claude Code sends /effort
         request = urllib.request.Request(url + "/v1/messages?beta=true", data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": "Bearer " + token, "content-type": "application/json", "anthropic-version": "2023-06-01"})
         self.http, self.error, self.text, self.calls, self.stop, self.events, self.input_tokens = 200, None, "", [], None, [], None
+        self.thinking = ""
         self.first = None
         started = time.time()
         try:
@@ -109,6 +113,8 @@ class Answer:
                         self.first = time.time() - started
                     if data["delta"]["type"] == "text_delta":
                         self.text += data["delta"]["text"]
+                    elif data["delta"]["type"] == "thinking_delta":
+                        self.thinking += data["delta"]["thinking"]
                     elif data["delta"]["type"] == "input_json_delta":
                         partial[data["index"]]["json"] += data["delta"]["partial_json"]
                 elif event == "message_delta":
@@ -380,6 +386,30 @@ def main():
         mark("ok" if len(found) == 6 else "note", "what was read before the compaction came through it", f"{len(found)} of 6 code words in its answer: \"{answer.strip()[:160]}\"")
         check("no turn was dropped along the way", not (after.get("last_request") or {}).get("turns_dropped"),
               f"{after['requests'] - before['requests']} requests; {after['requests_trimmed'] - before['requests_trimmed']} had a file or result cut, with a note of it")
+
+    # ---------------- E: effort
+    say("\nE. Effort")
+    if "thinking" not in model["features"]:
+        mark("note", "this model doesn't think", "AICore reports no thinking for it, so /effort changes nothing")
+    else:
+        # One that small models get wrong by answering at once (17 - 9), and right by reading it again.
+        riddle = [{"role": "user", "content": "A farmer has 17 sheep. All but 9 run away. How many sheep does the farmer have left? Answer with just the number."}]
+        plain = Answer(name, riddle, max_tokens=2048, effort="medium")
+        off = status().get("last_request") or {}
+        check("at /effort medium the model answers straight away", not plain.refused and not off.get("thinking", True) and not plain.thinking,
+              plain.why() if plain.refused else f"\"{plain.text.strip()[:40]}\" in {plain.seconds:.1f} s")
+        deep = Answer(name, riddle, max_tokens=2048, effort="high")
+        on = status().get("last_request") or {}
+        check("at /effort high it thinks first, and Claude Code is given its thinking", not deep.refused and on.get("thinking") and len(deep.thinking) > 0,
+              deep.why() if deep.refused else f"{len(deep.thinking):,} characters of thinking, then \"{deep.text.strip()[:40]}\", in {deep.seconds:.1f} s")
+        if not plain.refused and not deep.refused:
+            right = [has(a.text, "9") and not has(a.text, "8") for a in (plain, deep)]
+            mark("note", "what thinking cost, and whether it helped here", f"{deep.seconds - plain.seconds:+.1f} s; the answer is 9: without thinking "
+                 f"{'right' if right[0] else 'wrong'}, with it {'right' if right[1] else 'wrong'}")
+        tooled = Answer(name, [{"role": "user", "content": "Which files are in /tmp? Use the Bash tool to find out."}], tools=[BASH], max_tokens=1024, effort="high")
+        check("a tool call still comes back with thinking on", not tooled.refused and tooled.stop == "tool_use" and bool(tooled.calls),
+              tooled.why() if tooled.refused else (f"Bash {json.dumps(tooled.calls[0]['input'])} after {len(tooled.thinking):,} characters of thinking" if tooled.calls
+                                                   else f"no call; it wrote \"{tooled.text[:80]}\""))
 
     say(f"\nDone: {counts['ok']} ok, {counts['FAIL']} failed, {counts['note']} to note.")
     if report:
