@@ -7,7 +7,7 @@ Run it in the Shell tab and stay on Cinder Lite: the model only answers while th
   offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
 
 Each line is ok, FAIL, or note (something measured, or that depends on how good the model's answer was).
-  A  the bridge and the model: a streamed reply, a tool call there and back, no call markup in the text
+  A  the bridge and the model: ML Kit left nothing to report to Google with, a streamed reply, a tool call there and back, no call markup in the text
   B  nothing dropped without a word: a whole conversation reaches the model; one too long is refused
      in so many words; a long tool result is cut, with a note, and no turn goes with it
   C  compaction as the bridge answers it: one short summary in the form Claude Code takes, and how long
@@ -237,6 +237,10 @@ def main():
 
     # ---------------- A: the bridge and the model
     say("\nA. The bridge and the model")
+    # ML Kit reports its use to Google with whatever uploaders the installed app's manifest lists: Cinder Lite's takes them out.
+    reporters = s.get("reporters")
+    check("ML Kit's usage reports to Google are off", reporters == [],
+          "the app has nothing to send them with" if reporters == [] else ("the app can't say" if reporters is None else "sent with " + ", ".join(reporters)))
     check("a model with room for Claude Code", limit >= 8000, f"{limit:,} tokens (it needs 8,000)")
     a = Answer(name, [{"role": "user", "content": "Reply with the single word READY."}], max_tokens=64)
     order = [e for e in a.events if e != "ping"]

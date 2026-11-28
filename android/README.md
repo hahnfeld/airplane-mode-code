@@ -751,9 +751,14 @@ Prompt API is the only way an app reaches AICore, and it's a library, not a down
 - **Size.** The release APK goes from 5.2 MB to 6.5 MB.
 - **License.** ML Kit is Google's, under the [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms),
   not open source; see the notices in the APK.
-- **Google's own reporting.** ML Kit comes with Google's usage reporting (its `datatransport`
-  library, which sends to Google), and starts a little of itself with the app. The model runs on the
-  phone, but this is the one part of Cinder Lite that isn't quiet, and it hasn't been turned off.
+- **Google's own reporting, turned off.** ML Kit reports its use to Google (through Google's
+  `datatransport` library) and has no setting to stop it. The library sends with the uploaders an
+  app's manifest lists, of which ML Kit brings one; Cinder Lite's manifest takes that list out, so
+  each report is dropped as it's made: nothing is stored, nothing is sent, and the uploader's code
+  is never loaded. `offline status` says what the installed app has ("ML Kit's usage reports to
+  Google: off"), and `offline check` fails if a library update brings one back. ML Kit still starts
+  a little of itself with the app (a provider that only sets it up). What AICore records is a
+  different matter: it's part of Android, and nothing of Cinder Lite's.
 
 <br>
 

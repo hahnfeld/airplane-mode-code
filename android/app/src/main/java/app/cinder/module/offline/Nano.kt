@@ -172,9 +172,20 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             val c = Generation.getClient()
             try { STATUS[ask { c.checkStatus() }] ?: "unknown" } finally { c.close() }
         } catch (e: Throwable) { "asking failed: ${describe(e)}" },
+        "ML Kit's usage reports to Google: " + reporters().let { if (it.isEmpty()) "off (the app has nothing to send them with)" else "ON, sent with ${it.joinToString()}" },
         "this app: ${ctx.packageName}, targets API ${ctx.applicationInfo.targetSdkVersion}, on ${Build.MODEL}, Android " +
             "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
     )
+
+    /**
+     * What ML Kit's usage reports to Google could be sent with: the uploaders Google's reporting library
+     * (datatransport) finds in the installed app's manifest. Cinder Lite's manifest takes out the service
+     * that lists them, so there should be none, and a report is dropped as it's made.
+     */
+    fun reporters(): List<String> = runCatching {
+        ctx.packageManager.getServiceInfo(android.content.ComponentName(ctx, REPORTERS), android.content.pm.PackageManager.GET_META_DATA)
+            .metaData?.keySet()?.filter { it.startsWith("backend:") }.orEmpty()
+    }.getOrDefault(emptyList())   // no such service: none
 
     /** An error from AICore or on the way to it, with AICore's own codes where it gave them. */
     private fun describe(e: Throwable): String {
@@ -370,7 +381,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         }
         return JSONObject().put("models", installed).put("default", Which.default.id).put("on_screen", visible())
             .put("online", online()).put("configured", (preferred ?: Which.default).id)
-            .put("environment", JSONArray(environment.get())).put("trace", trace ?: JSONObject.NULL)
+            .put("environment", JSONArray(environment.get())).put("reporters", JSONArray(reporters())).put("trace", trace ?: JSONObject.NULL)
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
@@ -977,6 +988,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     private companion object {
         const val TAG = "cinder-offline"
         const val AICORE = "com.google.android.aicore"
+        const val REPORTERS = "com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
         const val TRACE_LINES = 40
         const val PREPARE_MS = 60_000L
         /** The most pictures AICore takes in one request. */
