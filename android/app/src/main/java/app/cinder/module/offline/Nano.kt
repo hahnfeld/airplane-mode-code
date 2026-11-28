@@ -365,6 +365,13 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     override fun estimate(chat: Chat) = (chat.chars() / charsPerToken).toInt() + 16
 
+    /** [chat]'s size as the model it would go to counts it, without running the model; the estimate if AICore won't say. */
+    override fun count(chat: Chat): Int {
+        val model = (Which.named(chat.model) ?: latest ?: preferred())?.let { model(it) } ?: return estimate(chat)
+        chat.condense(if (setting("toolset") == "all") null else CORE_TOOLS, DESCRIPTION)
+        return count(model, request(chat, model, native(model), 256)) ?: estimate(chat)
+    }
+
     override fun answer(chat: Chat, reply: Reply) {
         val waiting = Progress(chat.model).also { queued += it }
         queue.lock()
@@ -426,19 +433,32 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         var budget = limit - maxOutput - MARGIN
         var tries = 0
         while (true) {
-            // By estimate, then by the model's own count: a wrong guess is put right once, and remembered.
-            var fits = chat.fit(budget, summarising, ::estimate)
+            // By the model's own count, before anything is cut: characters to a token run from under three
+            // (JSON, code) to over five (plain prose), and going by a guess cut tool results that would
+            // have fitted. Only when AICore won't count is the estimate what decides.
             var request = request(chat, model, native, maxOutput)
             var tokens = count(model, request)
-            if (tokens != null) {
-                charsPerToken = (chat.chars().toDouble() / tokens).coerceIn(1.5, 6.0)
-                fits = tokens <= budget
-                if (!fits) {
-                    chat.fit(budget, summarising, ::estimate)
+            var fits: Boolean
+            if (tokens == null) {
+                fits = chat.fit(budget, summarising, ::estimate)
+                request = request(chat, model, native, maxOutput)
+            } else {
+                var counted: Int = tokens
+                // A small request's count is mostly the fixed cost of a request: only a real one teaches the estimate.
+                if (counted >= CALIBRATE) charsPerToken = (chat.chars().toDouble() / counted).coerceIn(1.5, 6.0)
+                var passes = 0
+                while (counted > budget && passes++ < 3) {
+                    // Over: cut by this request's own measure of characters to a token, to a little under
+                    // the budget (the fixed cost isn't in that measure), and count again.
+                    val ratio = chat.chars().toDouble() / counted
+                    val size = chat.chars()
+                    chat.fit(budget - budget / 20, summarising) { (it.chars() / ratio).toInt() }
+                    if (chat.chars() == size) break   // nothing more that may be left out
                     request = request(chat, model, native, maxOutput)
-                    tokens = count(model, request)
-                    fits = (tokens ?: estimate(chat)) <= budget
+                    counted = count(model, request) ?: (chat.chars() / ratio).toInt()
                 }
+                tokens = counted
+                fits = counted <= budget
             }
             // Nothing is left out to make it fit beyond what [Chat.fit] tells the model of: Claude Code is
             // told, in Anthropic's own words for it, and tells the user to /compact or /clear.
@@ -884,6 +904,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val AICORE = "com.google.android.aicore"
         const val TRACE_LINES = 40
         const val PREPARE_MS = 60_000L
+        /** A request big enough for its count to say how many characters make a token. */
+        const val CALIBRATE = 2000
         /** A compaction summary's length: enough to carry on from, and seconds to write, not minutes. */
         const val SUMMARY_WORDS = 300
         const val SUMMARY_TOKENS = 700

@@ -672,6 +672,8 @@ interface Engine {
     fun answer(chat: Chat, reply: Reply)
     /** About how many tokens [chat] is, without running the model. */
     fun estimate(chat: Chat): Int
+    /** How many tokens [chat] is as the model counts it, where it can be asked; otherwise [estimate]. */
+    fun count(chat: Chat): Int = estimate(chat)
     /** What the model is and can do, for `offline status`. */
     fun status(): JSONObject
     /** `offline test`: tries the model out, a line of findings at a time. */

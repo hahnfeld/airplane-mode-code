@@ -20,7 +20,7 @@ import kotlin.concurrent.thread
  * handed to the sandbox in a file only this app can read.
  *
  *   POST /v1/messages               a conversation, answered as a stream of events (or one message)
- *   POST /v1/messages/count_tokens  its size, estimated
+ *   POST /v1/messages/count_tokens  its size, as the model counts it
  *   GET  /cinder/status             the model and what it can do (`offline status`)
  *   POST /cinder/test               tries the model out (`offline test`), as lines of text
  *   POST /cinder/download?MODEL     has AICore fetch a model (`offline download`), as lines of progress
@@ -59,7 +59,7 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         when ("${request.method} ${request.path}") {
             "POST /v1/messages" -> messages(request, out)
             "POST /v1/messages/count_tokens" ->
-                out.json(JSONObject().put("input_tokens", engine.estimate(Chat.parse(JSONObject(String(request.body))))))
+                out.json(JSONObject().put("input_tokens", engine.count(Chat.parse(JSONObject(String(request.body))))))
             "GET /cinder/status" -> out.json(engine.status())
             "POST /cinder/test", "POST /cinder/download" -> {
                 out.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n".toByteArray())

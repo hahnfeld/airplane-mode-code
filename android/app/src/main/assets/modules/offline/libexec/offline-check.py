@@ -147,15 +147,32 @@ def filler(chars, seed):
     return "\n".join(out)
 
 
-def conversation(tokens, per_token, opening, closing):
-    """A conversation of about [tokens] tokens: [opening] first, many turns of text to keep, then [closing]."""
-    messages = [{"role": "user", "content": opening}, {"role": "assistant", "content": "Noted."}]
+def count(model, messages):
+    """How many tokens the model counts [messages] as (the bridge asks AICore, without running the model)."""
+    url, token = bridge()
+    request = urllib.request.Request(url + "/v1/messages/count_tokens", method="POST", headers={"Authorization": "Bearer " + token},
+                                     data=json.dumps({"model": model, "messages": messages}).encode())
+    return json.load(urllib.request.urlopen(request, timeout=120))["input_tokens"]
+
+
+def conversation(model, tokens, per_token, opening, closing):
+    """A conversation of [tokens] tokens as the model counts them: [opening] first, many turns of text to keep, then
+    [closing]. Returns it with its counted size: the first of these checks ran on conversations half the size meant."""
+    def build(each):
+        messages = [{"role": "user", "content": opening}, {"role": "assistant", "content": "Noted."}]
+        for i in range(max(1, round(tokens / 1000) - 1)):
+            messages.append({"role": "user", "content": f"Keep this text too, part {i + 1}:\n" + filler(each, i)})
+            messages.append({"role": "assistant", "content": "Noted."})
+        messages.append({"role": "user", "content": closing})
+        return messages
+
     each = int(1000 * per_token)
-    for i in range(max(0, round(tokens / 1000) - 1)):
-        messages.append({"role": "user", "content": f"Keep this text too, part {i + 1}:\n" + filler(each, i)})
-        messages.append({"role": "assistant", "content": "Noted."})
-    messages.append({"role": "user", "content": closing})
-    return messages
+    messages = build(each)
+    real = count(model, messages)
+    if abs(real - tokens) > tokens * 0.1:
+        messages = build(int(each * tokens / max(1, real)))
+        real = count(model, messages)
+    return messages, real
 
 
 def has(text, word):
@@ -213,27 +230,30 @@ def main():
                         tools=[BASH], max_tokens=256)
         check("the tool's result is used", not second.refused and has(second.text, "zebra"), second.why() if second.refused else f"\"{second.text.strip()[:80]}\"")
 
-    # How many characters make a token, by the model's own count of the last request: the conversations below are sized by it.
-    sample = filler(8000, 99)
-    url, token = bridge()
-    counted = json.load(urllib.request.urlopen(urllib.request.Request(url + "/v1/messages/count_tokens", method="POST", headers={
-        "Authorization": "Bearer " + token}, data=json.dumps({"model": name, "messages": [{"role": "user", "content": sample}]}).encode()), timeout=60))
-    per_token = len(sample) / max(1, counted["input_tokens"])
+    # How many characters of this text make a token, by the model's own count of two lengths of it (so that
+    # what every request costs besides its text cancels out): the conversations below are sized by it.
+    short, long = count(name, [{"role": "user", "content": filler(8000, 99)}]), count(name, [{"role": "user", "content": filler(24000, 99)}])
+    per_token = 16000 / max(1, long - short)
+    say(f"(this text is {per_token:.1f} characters to a token, as the model counts)")
 
     # ---------------- B: nothing dropped without a word
     say("\nB. Nothing is dropped without a word")
-    whole = Answer(name, conversation(12000, per_token, "Remember this for later: the code word is MARIGOLD.",
-                                      "What was the code word I gave you at the very start? Answer with just the word."), max_tokens=64)
+    talk, size = conversation(name, 12000, per_token, "Remember this for later: the code word is MARIGOLD.",
+                              "What was the code word I gave you at the very start? Answer with just the word.")
+    whole = Answer(name, talk, max_tokens=64)
     last = status().get("last_request") or {}
-    check("a long conversation reaches the model whole", not whole.refused and has(whole.text, "marigold") and not last.get("trimmed", True),
+    check("a long conversation reaches the model whole", not whole.refused and has(whole.text, "marigold") and not last.get("trimmed", True)
+          and last.get("sent_tokens", 0) >= 10000,
           whole.why() if whole.refused else f"{last.get('sent_tokens', 0):,} tokens sent, nothing left out; it recalled the first turn (\"{whole.text.strip()[:30]}\"); "
           f"first word after {whole.first or 0:.1f} s")
     before = status()["requests"]
-    over = Answer(name, conversation(int(limit * 1.5), per_token, "Remember this for later: the code word is MARIGOLD.",
-                                     "What was the code word I gave you at the very start?"), max_tokens=64)
-    refused = over.http == 400 and (over.error or {}).get("type") == "invalid_request_error" and "prompt is too long" in (over.error or {}).get("message", "")
-    check("a conversation too long for the model is refused, not cut down", refused and status()["requests"] == before,
-          over.why() + f", in {over.seconds:.1f} s" if over.refused else f"it was answered: \"{over.text[:60]}\"")
+    talk, size = conversation(name, int(limit * 1.3), per_token, "Remember this for later: the code word is MARIGOLD.",
+                              "What was the code word I gave you at the very start?")
+    if check("(a conversation the model counts as over its limit, to try that with)", size > limit, f"{size:,} tokens, against {limit:,}"):
+        over = Answer(name, talk, max_tokens=64)
+        refused = over.http == 400 and (over.error or {}).get("type") == "invalid_request_error" and "prompt is too long" in (over.error or {}).get("message", "")
+        check("a conversation too long for the model is refused, not cut down", refused and status()["requests"] == before,
+              over.why() + f", in {over.seconds:.1f} s" if over.refused else f"it was answered: \"{over.text[:60]}\"")
     big = "CODE WORD AT THE START: LANTERN\n" + filler(200000, 5) + "\nMARKER AT THE END: OSPREY"
     cut = Answer(name, [{"role": "user", "content": "Show me big.log with the Bash tool."},
                         {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_check1", "name": "Bash", "input": {"command": "cat big.log"}}]},
@@ -265,7 +285,8 @@ def main():
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
     summaries = status()["summaries"]
-    talk = conversation(15000, per_token, "My goal: build a kite named HERON, and write its plan to /workspace/kite.md.", COMPACT)
+    # The size Claude Code compacts at, on a model of this size.
+    talk, size = conversation(name, 18000, per_token, "My goal: build a kite named HERON, and write its plan to /workspace/kite.md.", COMPACT)
     c = Answer(name, talk, tools=[BASH], max_tokens=2048)
     watching.set()
     after = status()
@@ -275,16 +296,18 @@ def main():
     check("the summary is in the form Claude Code takes", text.startswith("<summary>") and text.endswith("</summary>") and not c.calls,
           f"{len(text):,} characters" + (f", and {len(c.calls)} tool calls" if c.calls else ""))
     read, total = (it.get("first_word_ms") or 0) / 1000, (it.get("total_ms") or 0) / 1000
-    check("it's quick: under two minutes", not c.refused and 0 < total < 120,
+    check("it's quick: under two minutes", not c.refused and 0 < total < 120 and it.get("sent_tokens", 0) >= 15000,
           f"{total:.0f} s for {it.get('sent_tokens', 0):,} tokens: {read:.0f} s reading, {total - read:.0f} s writing {it.get('written_chars', 0):,} characters")
     mark("ok" if has(text, "heron") else "note", "the summary keeps what the conversation was for", f"\"{re.sub(chr(10), ' ', text)[:200]}\"")
     check("offline status says what the model is doing meanwhile", any("reading" in d or "writing" in d for d in seen), ", ".join(sorted(set(seen))) or "nothing seen")
     if not quick:
-        full = Answer(name, conversation(int(limit * 1.5), per_token, "My goal: build a kite named HERON.", COMPACT), max_tokens=2048)
-        it = status().get("last_summary") or {}
-        check("a conversation too long to read is still summarised, and the summary says what it couldn't cover",
-              not full.refused and "[The earliest" in full.text and it.get("turns_dropped", 0) > 0,
-              full.why() if full.refused else f"{it.get('turns_dropped')} of {it.get('turns')} turns not read, said so in the summary; {(it.get('total_ms') or 0) / 1000:.0f} s")
+        talk, size = conversation(name, int(limit * 1.3), per_token, "My goal: build a kite named HERON.", COMPACT)
+        if check("(a conversation over the limit, to summarise)", size > limit, f"{size:,} tokens, against {limit:,}"):
+            full = Answer(name, talk, max_tokens=2048)
+            it = status().get("last_summary") or {}
+            check("a conversation too long to read is still summarised, and the summary says what it couldn't cover",
+                  not full.refused and "[The earliest" in full.text and it.get("turns_dropped", 0) > 0,
+                  full.why() if full.refused else f"{it.get('turns_dropped')} of {it.get('turns')} turns not read, said so in the summary; {(it.get('total_ms') or 0) / 1000:.0f} s")
 
     # ---------------- D: Claude Code itself
     say("\nD. Claude Code, through claude-offline")
@@ -327,7 +350,7 @@ def main():
     check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "cinder-check-works"),
           "it didn't finish in ten minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s: \"{str(result.get('result')).strip()[:80]}\"")
     if not quick:
-        # Six files of about 3,000 tokens: reading them one after another takes the conversation past where Claude Code compacts.
+        # Six files of 3,000 tokens: reading them one after another takes the conversation past where Claude Code compacts.
         secrets = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
         for i, (file, secret) in enumerate(secrets.items()):
             with open(f"{WORK}/{file}.txt", "w") as f:
@@ -343,7 +366,8 @@ def main():
         made = after["summaries"] - summaries
         it = after.get("last_summary") or {}
         check("Claude Code compacts by itself as the context fills", len(compacted) >= 1 and made >= 1,
-              f"{len(compacted)} compactions ({', '.join(outcome) or 'no outcome reported'}), {made} summary requests to the model")
+              f"{len(compacted)} compactions ({', '.join(outcome) or 'no outcome reported'}), {made} summary requests to the model" +
+              ("" if compacted else f"; the conversation ended at {(after.get('last_request') or {}).get('sent_tokens', 0):,} tokens"))
         check("and doesn't compact again at every step after", 1 <= len(compacted) <= 2,
               f"{len(compacted)} compactions to read six files; {after.get('last_request', {}).get('restored_cut', 0)} files it put back were cut to their share")
         if made:
