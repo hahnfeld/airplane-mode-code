@@ -347,16 +347,17 @@ def main():
                         tools=[BASH], max_tokens=256)
         check("the tool's result is used", not second.refused and has(second.text, "zebra"), second.why() if second.refused else f"\"{second.text.strip()[:80]}\"")
     # Where the model was found answering with nothing: it had given its answer through a command, and was then
-    # handed that command's output and no more. (The bridge asks again when that happens, which costs a reading.)
+    # handed that command's output and no more. The bridge asks again when that happens, which costs a reading
+    # of the prompt: what's checked is that an answer comes of it, and the note says whether it took the asking.
     told = Answer(name, [{"role": "user", "content": "What are the three code words? They are in /tmp/words.txt."},
                          {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_checkecho", "name": "Bash", "input": {"command": "echo \"ALDER, BIRCH, CEDAR\""}}]},
                          {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_checkecho", "content": "ALDER, BIRCH, CEDAR"}]}],
                   tools=[BASH], max_tokens=256)
     again = (status().get("last_request") or {}).get("asked_again", 0)
-    check("after a tool's result that holds the whole answer, the model still says something, unprompted",
-          not told.refused and (told.text.strip() or told.calls) and not again,
+    check("after a tool's result that holds the whole answer, something still comes back",
+          not told.refused and bool(told.text.strip() or told.calls),
           told.why() if told.refused else (f"\"{told.text.strip()[:60]}\"" if told.text.strip() else ("a call" if told.calls else "nothing")) +
-          ("; only when asked a second time" if again else ""))
+          ("; the model answered nothing at first and was asked again" if again else "; at the first asking"))
 
     # How many characters of this text make a token, by the model's own count of two lengths of it (so that
     # what every request costs besides its text cancels out): the conversations below are sized by it.

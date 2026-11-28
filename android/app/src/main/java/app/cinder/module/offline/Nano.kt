@@ -466,8 +466,6 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val limit = limit(model)
         // The files Claude Code puts back after compacting get an eighth of the context between them.
         chat.capRestored((limit / 8 * charsPerToken).toInt())
-        // A turn that's only a tool's result gets a line after it saying to carry on: see [Chat.closeResults].
-        chat.closeResults(CLOSING)
         val maxOutput = if (summarising) minOf(SUMMARY_TOKENS, limit / 4) else minOf(chat.maxTokens, MAX_OUTPUT, limit / 4)
         // Claude Code's /effort, which for Claude is how hard to think, here is whether to: AICore has thinking
         // on or off and nothing between, so the upper levels turn it on. Never for a summary, which is to be quick.
@@ -628,9 +626,11 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             calls.clear()
             reply.text(summarised.summary(whole.toString().ifBlank { "(The on-device model wrote no summary.)" }))
         }
-        // The model sometimes stops without a word or a call. Where that was found it had been given only a
-        // tool's result, which [Chat.closeResults] now sees to; anywhere else, it's asked once more (told what
-        // happened, it mostly answers) before nothing is the answer.
+        // The model sometimes stops without a word or a call. Where that was found (offline check empty) it
+        // had given its answer through a command, an echo, and been handed what the command printed: the
+        // same request got nothing every time. So it's asked once more, told what happened, before nothing
+        // is the answer. Heading it off, with a line after every tool's result saying to carry on, was tried
+        // and taken out: the model then answered after the first result of a task that needed six.
         if (calls.isEmpty() && !reply.answered) {
             val why = FINISH[candidate?.finishReason] ?: "no reason given"
             if (again) throw Empty(why, rawChars, raw.toString())
@@ -1046,7 +1046,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         /** The most pictures AICore takes in one request. */
         const val IMAGES = 10
         /** What the model is told when it's asked again after answering nothing. */
-        /** What a turn that's only a tool's result ends with ([Chat.closeResults]), and what [replay] tries at the end of any other. */
+        /** What [replay] tries at the end of a turn the model answered with nothing: [NUDGE] without the telling-off. */
         const val CLOSING = "(Carry on from where things stand: answer the user, or call the tool you need next.)"
         const val NUDGE = "(You answered with nothing at all. Carry on from where things stand: answer the user, or call the tool you need next.)"
         /** The levels of Claude Code's /effort at which the model thinks first: the upper three of its five. */

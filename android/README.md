@@ -724,14 +724,13 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   `pip install`, `npm install`, `git clone` and their like before they run, with the reason, leaving
   the model to tell you what it wanted. With a connection it does nothing, and Claude Code asks you
   about the command as it would any other.
-- **A tool's result is followed by a line saying to carry on.** Given only the result of a call it
-  made, the model sometimes took the matter as closed and answered with nothing: found where it had
-  "said" its answer with an `echo`, and was handed back what the echo printed. It did that three
-  times of three with the same request, and never with one line after the result ("Carry on from
-  where things stand: answer the user, or call the tool you need next"), so a turn that's only a
-  tool's result now ends with it. Should the model answer with nothing anywhere else, it's asked
-  once more, and the request is kept: `offline check empty` gives it again, as it was and changed,
-  to find what makes it answer.
+- **A reply of nothing is asked for again.** The model sometimes stops without a word or a call.
+  Where that was found it had "said" its answer with an `echo` and been handed back what the echo
+  printed, and it answered that request with nothing every time. The bridge asks once more, telling
+  it what happened, and it answers: one more reading of the prompt, a few seconds. Heading it off
+  with a line after every tool's result ("carry on: answer the user, or call the tool you need
+  next") was tried, and made things worse: the model answered after the first of six files. The
+  request is kept, and `offline check empty` gives it to the model again, as it was and changed.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
   `offline set tools native|text|auto` picks.
