@@ -85,7 +85,8 @@ def status():
         print("last request:   " + request(last))
         if trimmed and trimmed != last:
             print("last cut down:  " + request(trimmed))
-        print(f"since Cinder Lite started: {s['requests']} requests, {s['requests_trimmed']} cut down to fit")
+        print(f"since Cinder Lite started: {s['requests']} requests, {s['requests_trimmed']} cut down to fit" +
+              (f", {s['empty_replies']} times the model answered nothing and was asked again" if s.get("empty_replies") else ""))
     if not s["on_screen"]:
         print("Cinder Lite isn't on screen: the model won't answer until it is.")
 
@@ -114,6 +115,8 @@ def request(r):
         if r["system_cut"]:
             left.append("the system prompt cut short")
         text += f"{r['sent_tokens']:,} tokens sent of about {r['received_tokens']:,} (limit {r['limit']:,}): " + "; ".join(left)
+    if r.get("asked_again"):
+        text += "; the model answered nothing the first time, and was asked again"
     if r.get("thinking"):
         text += f"; it thought first ({r.get('thought_chars', 0):,} characters, effort {r.get('effort') or 'unset'})"
     return text + f"; first word after {r['first_word_ms'] / 1000:.1f} s"

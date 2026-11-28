@@ -380,8 +380,10 @@ def main():
             check("one short request each, and quick", made <= len(compacted) and 0 < (it.get("total_ms") or 0) < 120000,
                   f"the last took {(it.get('total_ms') or 0) / 1000:.0f} s for {it.get('sent_tokens', 0):,} tokens")
         answer = str((result or {}).get("result"))
+        empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
         check("and carries on to the end afterwards", result is not None and not result.get("is_error") and has(answer, "fir"),
-              "it didn't finish in 30 minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s")
+              "it didn't finish in 30 minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s" +
+              (f"; {empty} times the model answered nothing and was asked again" if empty else ""))
         found = [w for w in secrets.values() if has(answer, w)]
         mark("ok" if len(found) == 6 else "note", "what was read before the compaction came through it", f"{len(found)} of 6 code words in its answer: \"{answer.strip()[:160]}\"")
         check("no turn was dropped along the way", not (after.get("last_request") or {}).get("turns_dropped"),

@@ -297,6 +297,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     private class TooBig : Exception()
 
+    /** The model stopped without writing anything or calling a tool; the message is AICore's reason. */
+    private class Empty(why: String) : Exception(why)
+    private val emptyReplies = java.util.concurrent.atomic.AtomicInteger()
+
     /** For AICore's quick questions: an answer, or an exception if it doesn't come. */
     private fun <T> ask(question: suspend () -> T): T = runBlocking { withTimeout(ASK_MS) { question() } }
 
@@ -358,6 +362,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
             .put("summaries", summaries.get()).put("last_summary", lastSummary ?: JSONObject.NULL)
+            .put("empty_replies", emptyReplies.get())
             .put("in_progress", now?.json() ?: JSONObject.NULL).put("queued", queued.size)
     }
 
@@ -439,6 +444,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         }
         var budget = limit - maxOutput - MARGIN
         var tries = 0
+        var empties = 0
         while (true) {
             // By the model's own count, before anything is cut: characters to a token run from under three
             // (JSON, code) to over five (plain prose), and going by a guess cut tool results that would
@@ -478,9 +484,17 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             val error = try {
                 val sent = tokens ?: estimate(chat)
                 val began = System.currentTimeMillis()
-                val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising })
+                val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising }, again = empties == 0)
                 return record(chat, which, received, turns, sent, limit, firstWord, System.currentTimeMillis() - began, reply.written, summarising,
-                    thinking, reply.thoughts)
+                    thinking, reply.thoughts, empties)
+            } catch (e: Empty) {
+                empties++
+                emptyReplies.incrementAndGet()
+                Log.w(TAG, "the model answered nothing (${e.message}): asking again")
+                now?.doing = "asking again: the model answered nothing"
+                // The same prompt would mostly get the same nothing: it's told what happened and what's wanted.
+                chat.turns.lastOrNull()?.takeIf { it.user }?.pieces?.add(Piece.Text(NUDGE))
+                continue
             } catch (e: CancellationException) {
                 return   // the client went away
             } catch (e: Exception) {
@@ -519,7 +533,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     /** Runs [request] and passes what the model writes to [reply] as it comes: text, then any tool calls. */
     private fun generate(model: Model, request: GenerateContentRequest, native: Boolean, reply: Reply, inputTokens: Int, tools: List<Tool>,
-                         summarised: Chat? = null): Long {
+                         summarised: Chat? = null, again: Boolean = false): Long {
         // A summary goes to Claude Code whole, in the form it takes one in ([Chat.summary]); it shows none of it as it's written anyway.
         val whole = if (summarised != null) StringBuilder() else null
         val started = System.currentTimeMillis()
@@ -567,7 +581,13 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             calls.clear()
             reply.text(summarised.summary(whole.toString().ifBlank { "(The on-device model wrote no summary.)" }))
         }
-        if (calls.isEmpty() && !reply.answered) reply.text("(The on-device model gave no answer.)")
+        // The model sometimes stops without a word or a call (seen on the phone, at the end of a task, just
+        // after a compaction). Asked again it mostly answers, so it's asked once more before that's the answer.
+        if (calls.isEmpty() && !reply.answered) {
+            val why = FINISH[candidate?.finishReason] ?: "no reason given"
+            if (again) throw Empty(why)
+            reply.text("(The on-device model gave no answer, asked twice: it stopped without writing anything. AICore's reason: $why.)")
+        }
         val named = calls.toList().named(tools)
         named.forEach(reply::call)
         reply.finish(
@@ -594,7 +614,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * was given: this is where the difference can be seen.
      */
     private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long,
-                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int) {
+                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int) {
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
             .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit)
@@ -604,6 +624,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("trimmed", chat.trimmed.any).put("first_word_ms", firstWordMs)
             .put("total_ms", totalMs).put("written_chars", written).put("summary", summary)
             .put("effort", chat.effort ?: JSONObject.NULL).put("thinking", thinking).put("thought_chars", thoughts)
+            .put("asked_again", empties)
         answered.incrementAndGet()
         if (summary) { summaries.incrementAndGet(); lastSummary = entry }
         lastRequest = entry
@@ -921,6 +942,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val AICORE = "com.google.android.aicore"
         const val TRACE_LINES = 40
         const val PREPARE_MS = 60_000L
+        /** What the model is told when it's asked again after answering nothing. */
+        const val NUDGE = "(You answered with nothing at all. Carry on from where things stand: answer the user, or call the tool you need next.)"
         /** The levels of Claude Code's /effort at which the model thinks first: the upper three of its five. */
         val THINKS = setOf("high", "xhigh", "max")
         /** A request big enough for its count to say how many characters make a token. */
@@ -965,6 +988,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             FeatureStatus.UNAVAILABLE to "unavailable", FeatureStatus.DOWNLOADABLE to "not downloaded",
             FeatureStatus.DOWNLOADING to "downloading", FeatureStatus.AVAILABLE to "ready",
         )
+        /** Why the model stopped, as AICore names it. */
+        val FINISH = mapOf(Candidate.FinishReason.STOP to "it finished", Candidate.FinishReason.MAX_TOKENS to "it ran out of output tokens",
+            Candidate.FinishReason.OTHER to "another reason, which AICore doesn't name")
         val FEATURES = mapOf(
             Feature.SYSTEM_PROMPT to "system prompt", Feature.THINKING_MODE to "thinking", Feature.PREFIX_CACHING to "prefix caching",
             Feature.STRUCTURED_OUTPUT to "structured output", Feature.FUNCTION_CALLING to "function calling",
