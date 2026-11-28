@@ -5,6 +5,9 @@ Run it in the Shell tab and stay on Cinder Lite: the model only answers while th
   offline check           every check, on the model a session would start on
   offline check MODEL     on another model, by its name in offline status (fast-preview…)
   offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
+  offline check empty     only the hunt for a reply of nothing: Claude Code reads six files, up to three
+                          times over, and the request the model answers with nothing is given to it again,
+                          as it was and changed, to see what makes it answer
 
 Each line is ok, FAIL, or note (something measured, or that depends on how good the model's answer was).
   A  the bridge and the model: ML Kit left nothing to report to Google with, a streamed reply, a tool call there and back, no call markup in the text
@@ -69,6 +72,16 @@ def setting(key, value):
     url, token = bridge()
     request = urllib.request.Request(f"{url}/cinder/set?{key}={value}", method="POST", headers={"Authorization": "Bearer " + token})
     return json.load(urllib.request.urlopen(request, timeout=60))["message"]
+
+
+def replay(how):
+    """Has the bridge give the model again the last request it answered with nothing: as it was, or changed in one way."""
+    url, token = bridge()
+    request = urllib.request.Request(f"{url}/cinder/replay?{how}", method="POST", headers={"Authorization": "Bearer " + token})
+    try:
+        return json.load(urllib.request.urlopen(request, timeout=300))
+    except (OSError, ValueError) as e:
+        return {"error": str(e)}
 
 
 def status():
@@ -212,7 +225,8 @@ def main():
         print(__doc__.strip())
         return 0
     quick = "quick" in args
-    wanted = next((a for a in args if a != "quick"), None)
+    hunt = "empty" in args
+    wanted = next((a for a in args if a not in ("quick", "empty")), None)
     try:
         report = open(REPORT, "w")
     except OSError:
@@ -234,6 +248,79 @@ def main():
         return 1
     say("This takes several minutes. Stay on Cinder Lite until it says Done.")
     name = model["id"]
+    word = model["word"]
+
+    def claude(prompt, tools, timeout):
+        started = time.time()
+        try:
+            run = subprocess.run(["claude-offline", word, "-p", prompt, "--allowedTools", tools, "--output-format", "stream-json", "--verbose"],
+                                 capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK)
+        except subprocess.TimeoutExpired:
+            return None, [], time.time() - started
+        events = []
+        for line in run.stdout.splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                pass
+        result = next((e for e in events if e.get("type") == "result"), None)
+        return result, events, time.time() - started
+
+    secrets = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
+
+    def six():
+        """Claude Code reading six files of 3,000 tokens one after another, which takes the conversation past where it compacts."""
+        os.makedirs(WORK, exist_ok=True)
+        for i, (file, secret) in enumerate(secrets.items()):
+            with open(f"{WORK}/{file}.txt", "w") as f:
+                f.write(f"This is file {file}. The code word of this file is {secret}.\n" + filler(int(3000 * per_token), 20 + i) + "\n")
+        before = status()
+        result, events, took = claude(
+            "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{WORK}/{f}.txt" for f in secrets) +
+            ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800)
+        return before, status(), result, events, took
+
+    def experiment(before, after):
+        """
+        If the model answered a request of that task with nothing: what the request was, and whether the model
+        answers it given again, as it was and changed in one way, three times each. False if it didn't happen.
+        """
+        kept = after.get("last_empty")
+        if after.get("empty_replies", 0) == before.get("empty_replies", 0) or not kept:
+            return False
+        mark("note", "the request the model answered with nothing", f"at {kept['at']}: {kept['tokens']:,} tokens, {kept['turns']} turns; "
+             f"AICore's reason: {kept['why']}; the model wrote {kept['raw_chars']} characters" + (f": {kept['raw_head']!r}" if kept["raw_chars"] else ""))
+        for turn in kept["shape"]:
+            say(f"      {turn['who']}:")
+            for piece in turn["pieces"]:
+                say(f"        {piece['kind']}, {piece['chars']:,} characters: {piece['head']}")
+        say("      what its last turn says, apart from the files and notes around it:")
+        for line in (kept["said"] or "(nothing)").splitlines():
+            say("        " + line)
+        for how, label in (("asis", "given again as it was"), ("last", "with what the turn says moved to the turn's end"),
+                           ("result", "with the tool's result moved to the turn's end"), ("closed", "with a line at its end saying to carry on")):
+            tries = []
+            for _ in range(3):
+                tries.append(replay(how))
+                if "empty" not in tries[-1]:
+                    break
+            if "empty" not in tries[-1]:
+                mark("note", label, "not tried: " + str(tries[-1].get("skipped") or tries[-1].get("error")))
+                continue
+            nothing = [t for t in tries if t["empty"]]
+            answers = [t["answer"].strip()[:70] for t in tries if not t["empty"]]
+            mark("note", label, f"nothing {len(nothing)} of {len(tries)} times, about {sum(t['ms'] for t in tries) / len(tries) / 1000:.0f} s each" +
+                 (f"; it wrote {nothing[0]['raw_chars']} characters ({nothing[0]['why']})" if nothing else "") +
+                 (f"; an answer: \"{answers[0]}\"" if answers else ""))
+        return True
+
+    def done():
+        say(f"\nDone: {counts['ok']} ok, {counts['FAIL']} failed, {counts['note']} to note.")
+        if report:
+            report.close()
+            print("Saved to " + REPORT)
+        return 1 if counts["FAIL"] else 0
+
 
     # ---------------- A: the bridge and the model
     say("\nA. The bridge and the model")
@@ -265,6 +352,19 @@ def main():
     short, long = count(name, [{"role": "user", "content": filler(8000, 99)}]), count(name, [{"role": "user", "content": filler(24000, 99)}])
     per_token = 16000 / max(1, long - short)
     say(f"(this text is {per_token:.1f} characters to a token, as the model counts)")
+
+    if hunt:
+        say("\nA reply of nothing: Claude Code reads six files, until the model answers a request with nothing")
+        for attempt in range(3):
+            before, after, result, _, took = six()
+            empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
+            mark("note", f"try {attempt + 1}", ("it didn't finish in 30 minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s") +
+                 f"; the model answered nothing {empty} time{'' if empty == 1 else 's'}")
+            if experiment(before, after):
+                break
+        else:
+            mark("note", "the model answered every request in three tries", "so there was nothing to give it again")
+        return done()
 
     # ---------------- B: nothing dropped without a word
     say("\nB. Nothing is dropped without a word")
@@ -341,7 +441,6 @@ def main():
 
     # ---------------- D: Claude Code itself
     say("\nD. Claude Code, through claude-offline")
-    word = model["word"]
     dry = subprocess.run(["claude-offline", word], env=dict(os.environ, CLAUDE_OFFLINE_DRY="1"), capture_output=True, text=True, timeout=180)
     try:
         would = json.loads(dry.stdout[dry.stdout.index("{"):])
@@ -376,38 +475,13 @@ def main():
     else:
         check("the phone is offline: a command that needs the internet is refused, with the reason", fetches == "deny", f"curl: {fetches}")
 
-    def claude(prompt, tools, timeout):
-        started = time.time()
-        try:
-            run = subprocess.run(["claude-offline", word, "-p", prompt, "--allowedTools", tools, "--output-format", "stream-json", "--verbose"],
-                                 capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK)
-        except subprocess.TimeoutExpired:
-            return None, [], time.time() - started
-        events = []
-        for line in run.stdout.splitlines():
-            try:
-                events.append(json.loads(line))
-            except ValueError:
-                pass
-        result = next((e for e in events if e.get("type") == "result"), None)
-        return result, events, time.time() - started
-
     os.makedirs(WORK, exist_ok=True)
     result, _, took = claude("Run this exact command with the Bash tool: echo cinder-check-works . Then tell me what it printed.", "Bash", 600)
     check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "cinder-check-works"),
           "it didn't finish in ten minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s: \"{str(result.get('result')).strip()[:80]}\"")
     if not quick:
-        # Six files of 3,000 tokens: reading them one after another takes the conversation past where Claude Code compacts.
-        secrets = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
-        for i, (file, secret) in enumerate(secrets.items()):
-            with open(f"{WORK}/{file}.txt", "w") as f:
-                f.write(f"This is file {file}. The code word of this file is {secret}.\n" + filler(int(3000 * per_token), 20 + i) + "\n")
-        before = status()
+        before, after, result, events, took = six()
         summaries = before["summaries"]
-        result, events, took = claude(
-            "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{WORK}/{f}.txt" for f in secrets) +
-            ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800)
-        after = status()
         compacted = [e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]
         outcome = [e.get("compact_result") for e in events if e.get("type") == "system" and e.get("compact_result")]
         made = after["summaries"] - summaries
@@ -429,6 +503,7 @@ def main():
         mark("ok" if len(found) == 6 else "note", "what was read before the compaction came through it", f"{len(found)} of 6 code words in its answer: \"{answer.strip()[:160]}\"")
         check("no turn was dropped along the way", not (after.get("last_request") or {}).get("turns_dropped"),
               f"{after['requests'] - before['requests']} requests; {after['requests_trimmed'] - before['requests_trimmed']} had a file or result cut, with a note of it")
+        experiment(before, after)
 
     # ---------------- E: effort
     say("\nE. Effort")
@@ -497,11 +572,7 @@ def main():
     check("and so does one a tool gives back (Read, of an image file)", not read.refused and has(read.text, "blue"),
           read.why() if read.refused else f"asked the colour of a blue square: \"{read.text.strip()[:60]}\"")
 
-    say(f"\nDone: {counts['ok']} ok, {counts['FAIL']} failed, {counts['note']} to note.")
-    if report:
-        report.close()
-        print("Saved to " + REPORT)
-    return 1 if counts["FAIL"] else 0
+    return done()
 
 
 if __name__ == "__main__":

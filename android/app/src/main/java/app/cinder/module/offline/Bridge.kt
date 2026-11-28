@@ -27,6 +27,7 @@ import kotlin.concurrent.thread
  *   POST /cinder/warm?MODEL         has AICore load a model, as claude-offline starts
  *   GET  /cinder/online             whether the phone has a working connection (the offline guard asks, at each command)
  *   POST /cinder/set?key=value      a setting (`offline set`)
+ *   POST /cinder/replay?HOW         the last request answered with nothing, given to the model again (`offline check empty`)
  *
  * One request per connection, and the model takes one at a time: the engine queues the rest.
  */
@@ -78,6 +79,7 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
                 val (key, value) = request.query.split('=', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 out.json(JSONObject().put("message", engine.set(key, value)))
             }
+            "POST /cinder/replay" -> out.json(engine.replay(request.query))
             else -> out.send(404, "not_found_error", "the offline bridge has no ${request.method} ${request.path}")
         }
     }

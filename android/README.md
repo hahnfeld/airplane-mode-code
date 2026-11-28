@@ -605,6 +605,7 @@ offline status                 # the models AICore has, which are ready, each on
 offline download full          # has AICore fetch one it lists as "not downloaded"
 offline test                   # measures them; also saved to /sdcard/Download/cinder-offline-test.txt
 offline check                  # proves the whole module on this phone, pass or fail (several minutes)
+offline check empty            # looks for a request the model answers with nothing, and tries it again
 ```
 
 None of the models is named in Cinder Lite's code. AICore's API has no list of them: an app asks for

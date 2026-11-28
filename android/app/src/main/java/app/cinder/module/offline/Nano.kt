@@ -313,7 +313,11 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     private class TooBig : Exception()
 
     /** The model stopped without writing anything or calling a tool; the message is AICore's reason. */
-    private class Empty(why: String) : Exception(why)
+    private class Empty(val why: String, val raw: Int, val head: String) : Exception(why)
+
+    /** The last request the model answered with nothing, as it was given, to look at and to try again ([replay]). */
+    private class Kept(val chat: Chat, val model: Model, val native: Boolean, val maxOutput: Int, val thinking: Boolean, val tokens: Int, val about: JSONObject)
+    @Volatile private var lastEmpty: Kept? = null
     private val emptyReplies = java.util.concurrent.atomic.AtomicInteger()
 
     /**
@@ -388,7 +392,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
             .put("summaries", summaries.get()).put("last_summary", lastSummary ?: JSONObject.NULL)
-            .put("empty_replies", emptyReplies.get())
+            .put("empty_replies", emptyReplies.get()).put("last_empty", lastEmpty?.about ?: JSONObject.NULL)
             .put("in_progress", now?.json() ?: JSONObject.NULL).put("queued", queued.size)
     }
 
@@ -519,6 +523,14 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 empties++
                 emptyReplies.incrementAndGet()
                 Log.w(TAG, "the model answered nothing (${e.message}): asking again")
+                if (empties == 1) lastEmpty = Kept(chat.copy(), model, native, maxOutput, thinking, tokens ?: estimate(chat), JSONObject()
+                    .put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())).put("model", which.id)
+                    .put("why", e.why).put("raw_chars", e.raw).put("raw_head", e.head).put("tokens", tokens ?: estimate(chat))
+                    .put("turns", chat.turns.size).put("thinking", thinking).put("native_tools", native).put("shape", chat.shape())
+                    // What the turn says, apart from the files and notes around it: after a compaction, the summary.
+                    .put("said", chat.turns.lastOrNull()?.pieces?.filterIsInstance<Piece.Text>()
+                        ?.filterNot { it.text.startsWith("<system-reminder>") || it.text.startsWith("# Environment") }
+                        ?.joinToString("\n---\n") { it.text.take(3000) }.orEmpty()))
                 now?.doing = "asking again: the model answered nothing"
                 // The same prompt would mostly get the same nothing: it's told what happened and what's wanted.
                 chat.turns.lastOrNull()?.takeIf { it.user }?.pieces?.add(Piece.Text(NUDGE))
@@ -573,6 +585,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         // The model's own call markup comes out of the text first, whichever way tools were offered.
         val markup = CallMarkup { text -> scanner?.feed(text) ?: out(text) }
         var streamed = false
+        // What the model wrote before any of it was taken for call markup: a reply of nothing may have been one of markup.
+        val raw = StringBuilder()
+        var rawChars = 0
         val response = runBlocking {
             val job = coroutineContext[Job]
             model.client.generateContent(request, object : StreamingCallback {
@@ -581,7 +596,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                     if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
                     now?.let { if (it.firstWord == 0L) it.firstWord = System.currentTimeMillis(); it.doing = "the model is writing"; it.written.addAndGet(text.length) }
                     streamed = true
-                    synchronized(markup) { markup.feed(text) }
+                    synchronized(markup) { rawChars += text.length; if (raw.length < 300) raw.append(text.take(300 - raw.length)); markup.feed(text) }
                 }
 
                 override fun onNewFunctionCall(call: FunctionCall) {
@@ -599,7 +614,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         }
         val candidate = response.candidates.firstOrNull()
         // Whatever the callback wasn't given (some responses arrive whole) is in the response itself.
-        if (!streamed) candidate?.text?.takeIf { it.isNotEmpty() }?.let(markup::feed)
+        if (!streamed) candidate?.text?.takeIf { it.isNotEmpty() }?.let { rawChars = it.length; raw.append(it.take(300)); markup.feed(it) }
         if (calls.isEmpty()) candidate?.functionCalls?.forEach { calls += piece(it) }
         // What AICore handed over as calls is the same thing as the markup: one or the other, not both.
         val written = markup.finish()
@@ -615,7 +630,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         // after a compaction). Asked again it mostly answers, so it's asked once more before that's the answer.
         if (calls.isEmpty() && !reply.answered) {
             val why = FINISH[candidate?.finishReason] ?: "no reason given"
-            if (again) throw Empty(why)
+            if (again) throw Empty(why, rawChars, raw.toString())
             reply.text("(The on-device model gave no answer, asked twice: it stopped without writing anything. AICore's reason: $why.)")
         }
         val named = calls.toList().named(tools)
@@ -627,6 +642,38 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 else -> "end_turn"
             }, inputTokens)
         return if (firstWord == 0L) System.currentTimeMillis() - started else firstWord
+    }
+
+    override fun replay(how: String): JSONObject {
+        val kept = lastEmpty ?: return JSONObject().put("error", "the model hasn't answered with nothing since the app started")
+        val chat = when (how) {
+            "asis" -> kept.chat.copy()
+            "last" -> kept.chat.saidLast() ?: return JSONObject().put("skipped", "the turn says nothing of its own, or already ends with it")
+            "result" -> kept.chat.resultLast() ?: return JSONObject().put("skipped", "the turn has no tool result, or already ends with it")
+            "closed" -> kept.chat.closedWith(CLOSING)
+            else -> return JSONObject().put("error", "no such way to try again: $how (asis, last, result, closed)")
+        }
+        queue.lock()
+        try {
+            if (!visible()) return JSONObject().put("error", "Cinder Lite isn't on screen, so the model won't answer")
+            val sink = java.io.ByteArrayOutputStream()
+            val began = System.currentTimeMillis()
+            return try {
+                generate(kept.model, request(chat, kept.model, kept.native, kept.maxOutput, kept.thinking), kept.native, Reply(sink, false, chat.model),
+                    kept.tokens, chat.tools, null, again = true)
+                val blocks = JSONObject(sink.toString().substringAfter("\r\n\r\n")).optJSONArray("content") ?: JSONArray()
+                JSONObject().put("empty", false).put("ms", System.currentTimeMillis() - began).put("answer", (0 until blocks.length())
+                    .map { blocks.getJSONObject(it) }.filter { it.optString("type") != "thinking" }.joinToString(" ") {
+                        if (it.optString("type") == "tool_use") "[calls ${it.optString("name")}]" else it.optString("text").take(120)
+                    })
+            } catch (e: Empty) {
+                JSONObject().put("empty", true).put("why", e.why).put("raw_chars", e.raw).put("raw_head", e.head).put("ms", System.currentTimeMillis() - began)
+            } catch (e: Exception) {
+                JSONObject().put("error", describe(e))
+            }
+        } finally {
+            queue.unlock()
+        }
     }
 
     /** The last request answered, and the last that had to be cut down to fit, for offline status. */
@@ -996,6 +1043,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         /** The most pictures AICore takes in one request. */
         const val IMAGES = 10
         /** What the model is told when it's asked again after answering nothing. */
+        /** What [replay] tries at the end of a turn the model answered with nothing: [NUDGE] without the telling-off. */
+        const val CLOSING = "(Carry on from where things stand: answer the user, or call the tool you need next.)"
         const val NUDGE = "(You answered with nothing at all. Carry on from where things stand: answer the user, or call the tool you need next.)"
         /** The levels of Claude Code's /effort at which the model thinks first: the upper three of its five. */
         val THINKS = setOf("high", "xhigh", "max")

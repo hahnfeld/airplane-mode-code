@@ -6,6 +6,8 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
   offline check [MODEL]   proves the whole thing on this phone, pass or fail: the bridge, tool calls, that
                           nothing is dropped without a word, quick compaction, and Claude Code itself
                           end to end. Several minutes; saved to /sdcard/Download/cinder-offline-check.txt
+  offline check empty     only looks for a request the model answers with nothing, and gives it again,
+                          as it was and changed, to find what makes it answer
   offline test            tries every ready model: speed, how long a prompt it really takes, tool calls.
                           Takes a few minutes; also saved to /sdcard/Download/cinder-offline-test.txt
   offline download MODEL  has AICore fetch a model it lists as not downloaded, by its name in offline status

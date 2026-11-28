@@ -253,6 +253,59 @@ fun Chat.capRestored(room: Int) {
 /** The least a file put back after compacting is cut to: enough for what it is and how it begins. */
 private const val RESTORED = 1200
 
+/** A copy whose turns can be added to and put in another order without touching this one's (the pieces are shared). */
+fun Chat.copy() = Chat(model, system, turns.map { Turn(it.user, it.pieces.toMutableList()) }.toMutableList(), tools, maxTokens,
+    temperature, stream, forcedTool, effort)
+
+/** What Claude Code puts in a turn besides what the turn says: files it had read, its reminders, where it's running. */
+private fun Piece.aside() = this is Piece.Text && (text.startsWith("<system-reminder>") || text.startsWith("# Environment"))
+
+/**
+ * A copy with what the last turn says moved to the turn's end, after Claude Code's asides. After a compaction
+ * Claude Code sends the summary and its "carry on" with thousands of tokens of files and notes around them.
+ * Null if the turn already ends with what it says, or says nothing.
+ */
+fun Chat.saidLast(): Chat? {
+    val copy = copy()
+    val last = copy.turns.lastOrNull()?.takeIf { it.user } ?: return null
+    val said = last.pieces.filter { it is Piece.Text && !it.aside() }
+    if (said.isEmpty() || last.pieces.takeLast(said.size) == said) return null
+    val asides = last.pieces.filterNot { it in said }
+    last.pieces.clear(); last.pieces += asides; last.pieces += said
+    return copy
+}
+
+/**
+ * A copy with the last turn's tool results moved to the turn's end. After a compaction Claude Code follows the
+ * result of the call the model just made with the files it had read before, so the result isn't what the model
+ * reads last. Null if the turn has no result, or already ends with them.
+ */
+fun Chat.resultLast(): Chat? {
+    val copy = copy()
+    val last = copy.turns.lastOrNull()?.takeIf { it.user } ?: return null
+    val results = last.pieces.filterIsInstance<Piece.Result>()
+    if (results.isEmpty() || last.pieces.takeLast(results.size) == results) return null
+    val others = last.pieces.filterNot { it is Piece.Result }
+    last.pieces.clear(); last.pieces += others; last.pieces += results
+    return copy
+}
+
+/** A copy with [line] at the very end of the last turn. */
+fun Chat.closedWith(line: String): Chat = copy().also { it.turns.lastOrNull()?.takeIf { t -> t.user }?.pieces?.add(Piece.Text(line)) }
+
+/** What its last [turns] turns are made of, to tell what a request looked like: each piece's kind, size and first words. */
+fun Chat.shape(turns: Int = 3): JSONArray = JSONArray(this.turns.takeLast(turns).map { turn ->
+    JSONObject().put("who", if (turn.user) "user" else "model").put("pieces", JSONArray(turn.pieces.map { p ->
+        val (kind, text) = when (p) {
+            is Piece.Text -> "text" to p.text
+            is Piece.Call -> "call ${p.name}" to p.input.toString()
+            is Piece.Result -> "result of ${p.name}" to p.text
+            is Piece.Image -> "image" to ""
+        }
+        JSONObject().put("kind", kind).put("chars", text.length).put("head", text.take(90).replace("\n", " "))
+    }))
+})
+
 /**
  * Claude Code's request to compact the conversation, made one this model can answer in reasonable
  * time. Claude Code asks for an analysis and then a detailed summary under nine headings, in 1,700
@@ -791,4 +844,9 @@ interface Engine {
     fun download(model: String, out: (String) -> Unit)
     /** `offline set`: changes a setting; returns what to tell the user. */
     fun set(key: String, value: String): String
+    /**
+     * Gives the model again the last request it answered with nothing, as it was ("asis") or changed in one
+     * way ("last", "result", "closed"), and says whether it answered this time: how `offline check` finds what makes the difference.
+     */
+    fun replay(how: String): JSONObject = JSONObject().put("error", "this engine keeps no request to try again")
 }
