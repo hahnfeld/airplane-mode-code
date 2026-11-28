@@ -564,12 +564,12 @@ Anthropic's API. Claude Code itself is the same unmodified binary, pointed at th
 `ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or changed.
 
 > **Status: early.** Run on one phone, a Pixel 10 Pro on Android 17 with the AICore Developer
-> Preview, where `offline check` passes all but one of its checks on the stable full model
-> (`nano-v4-full`, 32,768 tokens): tool calls there and back, a conversation over the limit refused
-> and not cut down, a compaction in 13 to 17 seconds (18,000 tokens read in 8, a summary written in
-> 9), Claude Code compacting by itself, and thinking at `/effort` high. The one: at the end of a
-> six-file task, just after a compaction, the model answered with nothing; it's now asked again
-> when it does, which hasn't been run on the phone yet. Long tasks haven't been tried.
+> Preview, where `offline check` passes every check on the stable full model (`nano-v4-full`,
+> 32,768 tokens): tool calls there and back, a conversation over the limit refused and not cut down,
+> a compaction in 14 to 17 seconds (17,000 tokens read in 8, a summary written in 9), Claude Code
+> compacting by itself and carrying on, and thinking at `/effort` high. In each of two runs the model
+> once answered with nothing, at the same place (the request after a compaction); asked again, as
+> it now is, it answered. Long tasks haven't been tried.
 >
 > **It doesn't work in a normal release build yet.** R8 breaks Google's library: every lookup fails
 > with a `NullPointerException`. Until that's found, build with `cinder.minify=false` in

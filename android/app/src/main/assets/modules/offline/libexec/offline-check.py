@@ -383,7 +383,7 @@ def main():
         empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
         check("and carries on to the end afterwards", result is not None and not result.get("is_error") and has(answer, "fir"),
               "it didn't finish in 30 minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s" +
-              (f"; {empty} times the model answered nothing and was asked again" if empty else ""))
+              (f"; the model answered nothing {'once' if empty == 1 else f'{empty} times'} and was asked again" if empty else ""))
         found = [w for w in secrets.values() if has(answer, w)]
         mark("ok" if len(found) == 6 else "note", "what was read before the compaction came through it", f"{len(found)} of 6 code words in its answer: \"{answer.strip()[:160]}\"")
         check("no turn was dropped along the way", not (after.get("last_request") or {}).get("turns_dropped"),
