@@ -571,11 +571,9 @@ Anthropic's API. Claude Code itself is the same unmodified binary, pointed at th
 > once answered with nothing, at the same place (the request after a compaction); asked again, as
 > it now is, it answered. Long tasks haven't been tried.
 >
-> **In a normal release build** R8 broke Google's library: every lookup failed with a
-> `NullPointerException`. The cause was a constructor ML Kit starts itself with, which R8 removed;
-> `proguard-rules.pro` keeps it now. That build hasn't been run on a phone yet: until it has,
-> `cinder.minify=false` in `local.properties` builds without R8 (a 16 MB APK), which is what the
-> results above are from.
+> The normal release build (R8-shrunk, 6.5 MB) passes the same check. R8 used to break Google's
+> library there, every lookup failing with a `NullPointerException`: it removed a constructor ML Kit
+> starts itself with, which `proguard-rules.pro` now keeps.
 
 **What it needs.** A phone with AICore (Pixel 9 and later, and some others) and a locked bootloader.
 Google documents the stable models as taking under 4,000 tokens, which is less than Claude Code's

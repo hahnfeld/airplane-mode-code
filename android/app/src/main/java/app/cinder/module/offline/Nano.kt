@@ -173,7 +173,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             try { STATUS[ask { c.checkStatus() }] ?: "unknown" } finally { c.close() }
         } catch (e: Throwable) { "asking failed: ${describe(e)}" },
         "ML Kit's usage reports to Google: " + reporters().let { if (it.isEmpty()) "off (the app has nothing to send them with)" else "ON, sent with ${it.joinToString()}" },
-        "this app: ${ctx.packageName}, targets API ${ctx.applicationInfo.targetSdkVersion}, on ${Build.MODEL}, Android " +
+        // (R8 renames this class, which is how a shrunk build is told from one that isn't.)
+        "this app: ${ctx.packageName}, ${if (Nano::class.java.name.endsWith(".Nano")) "not shrunk" else "shrunk (R8)"}, " +
+            "targets API ${ctx.applicationInfo.targetSdkVersion}, on ${Build.MODEL}, Android " +
             "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
     )
 
