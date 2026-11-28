@@ -383,6 +383,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     override fun estimate(chat: Chat) = (chat.chars() / charsPerToken).toInt() + 16
 
+    override fun online() = online.invoke()
+
     /** [chat]'s size as the model it would go to counts it, without running the model; the estimate if AICore won't say. */
     override fun count(chat: Chat): Int {
         val model = (Which.named(chat.model) ?: latest ?: preferred())?.let { model(it) } ?: return estimate(chat)
@@ -552,7 +554,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val started = System.currentTimeMillis()
         var firstWord = 0L
         val calls = Collections.synchronizedList(mutableListOf<Piece.Call>())
-        val out: (String) -> Unit = { text -> whole?.append(text) ?: reply.text(text) }
+        val order = ThoughtsFirst(reply)
+        val out: (String) -> Unit = { text -> whole?.append(text) ?: order.text(text) }
         val scanner = if (native) null else TextTools.Scanner(out)
         // The model's own call markup comes out of the text first, whichever way tools were offered.
         val markup = CallMarkup { text -> scanner?.feed(text) ?: out(text) }
@@ -577,7 +580,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                     if (reply.gone) { job?.cancel(); return }
                     if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
                     now?.let { if (it.firstWord == 0L) it.firstWord = System.currentTimeMillis(); it.doing = "the model is thinking" }
-                    reply.thought(thought)
+                    order.thought(thought)
                 }
             })
         }
@@ -589,6 +592,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val written = markup.finish()
         if (calls.isEmpty()) calls += written
         scanner?.finish()?.let { calls += it }
+        order.finish()
         if (summarised != null && whole != null) {
             // Asked for a summary, a call is no answer: it's dropped, and what the model wrote stands.
             calls.clear()

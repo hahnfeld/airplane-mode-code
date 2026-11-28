@@ -569,6 +569,7 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
     private val thought = StringBuilder()
     private var thinking = false        // a thinking block is open at [index]
     private var thoughtChars = 0
+    private var said = false            // the answer's text has begun
     private var started = false
     private var finished = false
     private var outputChars = 0
@@ -605,7 +606,8 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
      * the model again ([Chat.parse] leaves thinking out).
      */
     @Synchronized fun thought(delta: String) {
-        if (delta.isEmpty() || finished) return
+        // Once the answer has begun, thinking can't be shown without cutting the answer in two around it.
+        if (delta.isEmpty() || finished || said) return
         thoughtChars += delta.length
         thought.append(delta)
         if (!stream) return
@@ -632,6 +634,7 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
 
     @Synchronized fun text(delta: String) {
         if (delta.isEmpty() || finished) return
+        said = true
         closeThought()
         outputChars += delta.length
         text.append(delta)
@@ -735,6 +738,42 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
     }
 }
 
+/**
+ * Puts a model's thinking before its answer. With thinking on, AICore hands the two over through
+ * separate callbacks, and the first words of the answer can arrive before the last of the thinking:
+ * passed on as they came, Claude Code showed the start of the answer, then "thought for…", then the
+ * rest of it. So the answer is held for as long as thinking was still arriving a moment ago ([grace]
+ * milliseconds), and let go once it has stopped, or at the end. A thought that turns up after that is
+ * left out of what's shown ([Reply.thought]): it was the model's working, not its answer.
+ */
+class ThoughtsFirst(private val reply: Reply, private val grace: Long = 400, private val clock: () -> Long = System::currentTimeMillis) {
+    private val held = StringBuilder()
+    private var lastThought = 0L
+    private var answering = false
+
+    @Synchronized fun thought(text: String) {
+        if (answering) return
+        lastThought = clock()
+        reply.thought(text)
+    }
+
+    @Synchronized fun text(text: String) {
+        if (!answering && lastThought != 0L && clock() - lastThought < grace) {
+            held.append(text)
+            return
+        }
+        finish()
+        reply.text(text)
+    }
+
+    /** Lets go of whatever of the answer is still held: the thinking is over. */
+    @Synchronized fun finish() {
+        answering = true
+        if (held.isNotEmpty()) reply.text(held.toString())
+        held.setLength(0)
+    }
+}
+
 /** What answers a [Chat]: the phone's model on the phone ([Nano]), a stand-in in tests. */
 interface Engine {
     /** Answers [chat] into [reply], starting it once the request is known to fit. Blocks until it's finished or failed. */
@@ -747,6 +786,8 @@ interface Engine {
     fun status(): JSONObject
     /** `offline test`: tries the model out, a line of findings at a time. */
     fun test(out: (String) -> Unit)
+    /** Whether the phone has a working internet connection right now. */
+    fun online(): Boolean = true
     /** Has the model named [model] loaded, ahead of a session's first request. */
     fun warm(model: String) {}
     /** `offline download`: has the model named [model] fetched, a line of progress at a time. */

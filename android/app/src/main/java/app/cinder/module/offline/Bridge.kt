@@ -25,6 +25,7 @@ import kotlin.concurrent.thread
  *   POST /cinder/test               tries the model out (`offline test`), as lines of text
  *   POST /cinder/download?MODEL     has AICore fetch a model (`offline download`), as lines of progress
  *   POST /cinder/warm?MODEL         has AICore load a model, as claude-offline starts
+ *   GET  /cinder/online             whether the phone has a working connection (the offline guard asks, at each command)
  *   POST /cinder/set?key=value      a setting (`offline set`)
  *
  * One request per connection, and the model takes one at a time: the engine queues the rest.
@@ -62,6 +63,7 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
             "POST /v1/messages/count_tokens" ->
                 out.json(JSONObject().put("input_tokens", engine.count(Chat.parse(JSONObject(String(request.body))))))
             "GET /cinder/status" -> out.json(engine.status())
+            "GET /cinder/online" -> out.json(JSONObject().put("online", engine.online()))
             "POST /cinder/test", "POST /cinder/download" -> {
                 out.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n".toByteArray())
                 // A closed terminal ends it at its next line.

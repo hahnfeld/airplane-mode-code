@@ -118,10 +118,13 @@ done
 [ $n -ge 2 ] || export ANTHROPIC_DEFAULT_SONNET_MODEL=nano-none
 [ $n -ge 3 ] || export ANTHROPIC_DEFAULT_FABLE_MODEL=nano-none
 printf '%s\n' "$dealt" > "$entries"
-# The Claude tab's own settings (its notification hooks), plus that list.
+# The Claude tab's own settings (its notification hooks), plus that list, and the guard that refuses a
+# command needing the internet while the phone has none (offline-guard).
 settings=/tmp/claude-offline-settings.json
 jq --argjson ready "$(printf %s "$status" | jq -c '[.models[] | select(.status == "ready") | .id]')" \
-  '. + {availableModels: $ready}' /usr/local/libexec/cinder-settings.json > "$settings"
+  '. + {availableModels: $ready} | .hooks.PreToolUse = ((.hooks.PreToolUse // []) +
+     [{matcher: "Bash", hooks: [{type: "command", command: "sh /usr/local/libexec/offline-guard"}]}])' \
+  /usr/local/libexec/cinder-settings.json > "$settings"
 # The context Claude Code works within is the model's own, so that what it shows of it is true, and it
 # compacts the conversation into a summary (which the user sees happen) before the model would be
 # sent more than it takes. The bridge makes that summary a short job for this model, and refuses a

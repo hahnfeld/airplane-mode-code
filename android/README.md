@@ -701,7 +701,8 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   instructions (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands.
 - **`/effort` is whether the model thinks first.** For Claude it's how hard to think; AICore's models
   have thinking on or off and nothing between. So of Claude Code's five levels, high and above turn it
-  on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away.
+  on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away
+  (before the answer: AICore can hand over the start of the answer ahead of the end of the thinking).
   Thinking is written at the model's writing speed, so it costs seconds a step; whether it buys
   better answers `offline check` measures on the phone. A model starts at medium here (Claude Code's
   own default is high), and `offline set thinking on|off` overrides `/effort` either way.
@@ -717,6 +718,13 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 - **Pictures are passed on.** These are multimodal models: an image attached to a message, or one the
   Read tool gives back for an image file, goes to the model as an image, the latest ten of a
   conversation (AICore's limit for a request). Documents aren't.
+- **Offline, a command that needs the internet isn't run.** The model is told to assume it's offline
+  and to ask first, and a small model doesn't always do as it's told: asked to look something up, it
+  reached for `curl`. So a hook of the session's (`offline-guard`, before each Bash command) asks
+  the app whether the phone has a connection, and without one refuses `curl`, `wget`, `apk add`,
+  `pip install`, `npm install`, `git clone` and their like before they run, with the reason, leaving
+  the model to tell you what it wanted. With a connection it does nothing, and Claude Code asks you
+  about the command as it would any other.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
   `offline set tools native|text|auto` picks.

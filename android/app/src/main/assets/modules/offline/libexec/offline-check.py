@@ -22,6 +22,7 @@ import base64, json, os, re, struct, subprocess, sys, threading, time, urllib.er
 BRIDGE = "/usr/local/libexec/offline-bridge"
 REPORT = "/sdcard/Download/cinder-offline-check.txt"
 WORK = "/tmp/cinder-check"
+GUARD = "/usr/local/libexec/offline-guard"
 WORDS = ("the river station keeps a small lamp near window every morning people carry bread across bridge while gray "
          "birds circle above quiet market old clock tower rings twice before noon and farmers bring apples carrots onions "
          "from valley road children count boats on water teacher writes long notes about weather wind rain snow").split()
@@ -356,6 +357,23 @@ def main():
         check("it has settings of its own, apart from Claude's", env.get("CLAUDE_CONFIG_DIR") == "/root/.claude-offline", env.get("CLAUDE_CONFIG_DIR", "unset"))
         listed = would["settings"].get("availableModels", [])
         check("/model lists the models that are ready, and only those", sorted(listed) == sorted(m["id"] for m in ready), ", ".join(listed))
+
+    # The guard Claude Code runs before each command of a session, asked directly: what it does depends on
+    # whether the phone has a connection as this runs.
+    def guard(command):
+        run = subprocess.run(["sh", GUARD], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}), capture_output=True, text=True, timeout=30)
+        return "deny" if '"deny"' in run.stdout else ("pass" if not run.stdout.strip() else run.stdout.strip()[:80])
+
+    is_online = status()["online"]
+    fetches, lists = guard("curl -s https://example.com"), guard("ls -la /tmp")
+    if would is not None:
+        guarded = any(GUARD in h.get("command", "") for entry in would["settings"].get("hooks", {}).get("PreToolUse", []) for h in entry.get("hooks", []))
+        check("a session's commands go past the offline guard", guarded)
+    check("a command that needs no network is let through", lists == "pass", lists)
+    if is_online:
+        check("the phone is online: a command that needs the internet is left for you to allow", fetches == "pass", f"curl: {fetches}")
+    else:
+        check("the phone is offline: a command that needs the internet is refused, with the reason", fetches == "deny", f"curl: {fetches}")
 
     def claude(prompt, tools, timeout):
         started = time.time()
