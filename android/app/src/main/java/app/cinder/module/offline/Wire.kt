@@ -290,6 +290,19 @@ fun Chat.resultLast(): Chat? {
     return copy
 }
 
+/**
+ * Puts [line] at the end of a last turn that is a tool's result and says nothing more (Claude Code's asides
+ * apart). The phone's model, given only the result of a call it made, sometimes takes the matter as closed and
+ * answers with nothing: found where it had "said" its answer with an echo command, three times of three, and
+ * never with a line after the result saying to carry on. Says whether it did.
+ */
+fun Chat.closeResults(line: String): Boolean {
+    val last = turns.lastOrNull()?.takeIf { it.user } ?: return false
+    if (last.pieces.none { it is Piece.Result } || last.pieces.any { it is Piece.Text && !it.aside() }) return false
+    last.pieces += Piece.Text(line)
+    return true
+}
+
 /** A copy with [line] at the very end of the last turn. */
 fun Chat.closedWith(line: String): Chat = copy().also { it.turns.lastOrNull()?.takeIf { t -> t.user }?.pieces?.add(Piece.Text(line)) }
 

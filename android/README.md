@@ -567,9 +567,7 @@ Anthropic's API. Claude Code itself is the same unmodified binary, pointed at th
 > Preview, where `offline check` passes every check on the stable full model (`nano-v4-full`,
 > 32,768 tokens): tool calls there and back, a conversation over the limit refused and not cut down,
 > a compaction in 14 to 17 seconds (17,000 tokens read in 8, a summary written in 9), Claude Code
-> compacting by itself and carrying on, and thinking at `/effort` high. In each of two runs the model
-> once answered with nothing, at the same place (the request after a compaction); asked again, as
-> it now is, it answered. Long tasks haven't been tried.
+> compacting by itself and carrying on, and thinking at `/effort` high. Long tasks haven't been tried.
 >
 > The normal release build (R8-shrunk, 6.5 MB) passes the same check. R8 used to break Google's
 > library there, every lookup failing with a `NullPointerException`: it removed a constructor ML Kit
@@ -726,6 +724,14 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   `pip install`, `npm install`, `git clone` and their like before they run, with the reason, leaving
   the model to tell you what it wanted. With a connection it does nothing, and Claude Code asks you
   about the command as it would any other.
+- **A tool's result is followed by a line saying to carry on.** Given only the result of a call it
+  made, the model sometimes took the matter as closed and answered with nothing: found where it had
+  "said" its answer with an `echo`, and was handed back what the echo printed. It did that three
+  times of three with the same request, and never with one line after the result ("Carry on from
+  where things stand: answer the user, or call the tool you need next"), so a turn that's only a
+  tool's result now ends with it. Should the model answer with nothing anywhere else, it's asked
+  once more, and the request is kept: `offline check empty` gives it again, as it was and changed,
+  to find what makes it answer.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
   `offline set tools native|text|auto` picks.
@@ -734,10 +740,12 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 
 - **Only while Cinder Lite is on screen.** AICore refuses apps in the background, a foreground
   service included. A request that arrives then waits for you to come back (up to half an hour).
-- **Every turn rereads the conversation.** AICore keeps nothing between requests (no prefix
-  caching in the preview), so the wait before the first word grows with the conversation. Measured
-  on the Pixel 10 Pro, full / fast model: 7 s / 3 s at 7,600 tokens, 16 s / 7 s at 15,000, 47 s / 21 s
-  at 31,000. Where Claude Code compacts, at about 18,000 tokens, it's roughly 20 s / 9 s.
+- **Every turn rereads the conversation.** AICore keeps its reading of the system prompt and tools
+  where the model can (above) and nothing of the conversation itself, so the wait before the first
+  word grows with the conversation. Measured on the Pixel 10 Pro with the preview models, full /
+  fast: 7 s / 3 s at 7,600 tokens, 16 s / 7 s at 15,000, 47 s / 21 s at 31,000, and roughly
+  20 s / 9 s where Claude Code compacts, at about 18,000. The stable full model reads about twice
+  as fast as the preview one.
 - **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
   tasks, lost on long ones. It sees text and pictures; documents (PDFs) aren't passed on.
 - **AICore's quotas.** It limits how much each app may ask. For testing, the AICore app's Settings
