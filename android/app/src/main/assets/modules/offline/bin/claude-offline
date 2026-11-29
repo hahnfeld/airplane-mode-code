@@ -141,7 +141,11 @@ export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_EXPERIMENT
 export API_TIMEOUT_MS=1800000
 
 # What the model is told of where it is. Not the Claude tab's brief: that one is written for Claude, with
-# a network to install from, and every line of it is prompt this model reads again on every turn.
+# a network to install from, and every line of it is prompt this model reads again on every turn. And
+# in place of Claude Code's own system prompt, not after it: that one is some 7,000 characters written
+# for Claude (which Claude models there are, a memory of files to keep, what fast mode is), five times
+# the size of this, for a small model to weigh against it. Claude Code still says where it's running
+# and what the date is, in the conversation's first message.
 if [ "$(printf %s "$status" | jq -r '.online')" = true ]; then
   network="When this session started the phone did have an internet connection. It may not last: still ask before using it."
 else
@@ -166,5 +170,5 @@ mkdir -p -m 700 /tmp/cc-socks
 # read. Permission prompts are the plain kind: auto mode would ask the model to judge every command.
 exec /root/.local/bin/claude --messaging-socket-path "/tmp/cc-socks/$$.sock" \
   --settings "$settings" \
-  --append-system-prompt "$brief" \
+  --system-prompt "$brief" \
   --tools "Bash,Read,Edit,Write,Glob,Grep" --strict-mcp-config --permission-mode default "$@"

@@ -713,7 +713,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                        totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int) {
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
-            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit)
+            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length)
             .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
             .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })
             .put("system_cut", chat.trimmed.system).put("restored_cut", chat.trimmed.restored)

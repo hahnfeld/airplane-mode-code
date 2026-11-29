@@ -55,6 +55,9 @@ class Chat(
                 is JSONArray -> s.objects().filter { it.optString("type") == "text" }.map { it.optString("text") }
                     // Claude Code's billing marker, which means nothing to another model.
                     .filterNot { it.startsWith("x-anthropic-billing-header") }.joinToString("\n\n")
+                    // And the line it opens every system prompt with, even one given to it whole ("You are Claude
+                    // Code, Anthropic's official CLI for Claude."): this model isn't, and is told what it is.
+                    .replace(Regex("""\AYou are (Claude Code, Anthropic's official CLI for Claude|a Claude agent, built on Anthropic's Claude Agent SDK)[^\n]*\n*"""), "")
                 else -> ""
             }
             val names = mutableMapOf<String, String>()   // tool_use id -> tool name, for its result

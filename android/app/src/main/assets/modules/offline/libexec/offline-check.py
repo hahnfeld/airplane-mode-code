@@ -491,6 +491,10 @@ def main():
     result, _, took = claude("Run this exact command with the Bash tool: echo cinder-check-works . Then tell me what it printed.", "Bash", 600)
     check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "cinder-check-works"),
           "it didn't finish in ten minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s: \"{str(result.get('result')).strip()[:80]}\"")
+    # Claude Code's own system prompt, written for Claude and five times the size, is left out: the model gets the module's.
+    told_chars = (status().get("last_request") or {}).get("system_chars")
+    if told_chars is not None:
+        check("the model is given the module's instructions and not Claude Code's as well", 0 < told_chars < 3000, f"a system prompt of {told_chars:,} characters")
     if not quick:
         before, after, result, events, took = six()
         summaries = before["summaries"]

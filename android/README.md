@@ -697,7 +697,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   settings it would change which of Claude's models your account runs on. Your first-run answers
   and trusted folders are copied in once. Your Claude permissions, CLAUDE.md and hooks aren't used.
 - **What the model is told.** Not the Claude tab's brief, which is written for Claude with a network
-  to install from. `claude-offline` gives it a short one of its own (`offline-brief.md`): where it
+  to install from, and not Claude Code's own system prompt either: that's some 7,000 characters
+  written for Claude (which Claude models there are, a memory of files to keep, what fast mode is),
+  which a small model read on every turn and had to weigh against the little that matters to it.
+  `claude-offline` gives it a short one of its own in its place (`offline-brief.md`): where it
   is, what's installed, that it acts only by calling a tool (small models are given to describing
   the edit they'd make), and to assume there's no internet and ask before anything that downloads or
   installs, with whether the phone had a connection when the session started. Modules' own
