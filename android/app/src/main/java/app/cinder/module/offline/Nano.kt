@@ -277,8 +277,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         var bytes: Long? = null
         val wasOnline = online()
         val result = try {
-            runBlocking {
-                withTimeout(PREPARE_MS) {
+            // On a thread of its own, and given up on from here: asked with the phone offline, AICore has been
+            // seen to leave the request unanswered far past any timeout a coroutine could enforce.
+            val asking = java.util.concurrent.FutureTask {
+                runBlocking {
                     c.download().collect { status ->
                         when (status) {
                             is DownloadStatus.DownloadStarted -> { bytes = status.bytesToDownload; if (status.bytesToDownload > most) throw TooBig() }
@@ -288,21 +290,35 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                     }
                 }
             }
+            kotlin.concurrent.thread(name = "offline-prepare", isDaemon = true) { asking.run() }
+            try {
+                asking.get(PREPARE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw e.cause ?: e
+            } finally {
+                asking.cancel(true)
+            }
+            // AICore says the asking is over a moment before it says the model is there: seen on a Pixel 10 Pro,
+            // where the stable model read "not downloaded" as the asking ended and "ready" seconds later.
+            val until = System.currentTimeMillis() + SETTLE_MS
+            while (availability(which) != FeatureStatus.AVAILABLE && System.currentTimeMillis() < until) Thread.sleep(500)
             if (availability(which) == FeatureStatus.AVAILABLE) Prepared.READY else Prepared.FAILED
         } catch (e: TooBig) {
             Prepared.TOO_BIG
-        } catch (e: Exception) {
-            Log.w(TAG, "couldn't prepare ${which.id}: ${describe(e)}")
-            problems[which] = "asking AICore to make it ready failed: ${describe(e)}"
+        } catch (e: Throwable) {
+            val why = if (e is java.util.concurrent.TimeoutException) "AICore didn't answer in ${PREPARE_MS / 1000} s" else describe(e)
+            Log.w(TAG, "couldn't prepare ${which.id}: $why")
+            problems[which] = "asking AICore to make it ready failed: $why"
             Prepared.FAILED
         } finally {
-            c.close()
+            runCatching { c.close() }
         }
         val fetched = bytes?.let { "AICore said there were $it bytes to fetch" } ?: "AICore named nothing to fetch"
+        val at = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
         prefs(ctx).edit().putString("offline.note.${which.id}", when (result) {
-            Prepared.READY -> "made ready on asking, with the phone ${if (wasOnline) "online" else "OFFLINE"}: $fetched"
-            Prepared.TOO_BIG -> "a real download ($fetched): ⋮ → Offline Model → Get… starts it"
-            Prepared.FAILED -> "asking didn't make it ready, with the phone ${if (wasOnline) "online" else "offline"}: $fetched"
+            Prepared.READY -> "made ready on asking at $at, with the phone ${if (wasOnline) "online" else "OFFLINE"}: $fetched"
+            Prepared.TOO_BIG -> "a real download ($fetched, asked at $at): ⋮ → Offline Model → Get… starts it"
+            Prepared.FAILED -> "asking at $at didn't make it ready, with the phone ${if (wasOnline) "online" else "offline"}: $fetched"
         }).apply()
         return result
     }
@@ -1043,6 +1059,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val REPORTERS = "com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
         const val TRACE_LINES = 40
         const val PREPARE_MS = 60_000L
+        /** How long after asking AICore for a model it's given to say the model is there. */
+        const val SETTLE_MS = 15_000L
         /** The most pictures AICore takes in one request. */
         const val IMAGES = 10
         /** What the model is told when it's asked again after answering nothing. */

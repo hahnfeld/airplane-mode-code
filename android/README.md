@@ -629,7 +629,11 @@ shows as installed (the stable full model, on a Pixel): AICore makes a model rea
 when the app asks. The module asks by itself when it starts, and lets go if that turns out to be a
 real download (more than 32 MB), which is yours to start: ⋮ → Offline Model → **Get … (not
 downloaded)**, or `offline download full`. `offline status` notes what AICore said there was to
-fetch, and whether the phone was online at the time.
+fetch, and whether the phone was online at the time. Tried on a Pixel 10 Pro with an app AICore had
+never seen, in airplane mode: the stable full model went from "not downloaded" to ready with
+nothing to fetch, so for a model the phone has, the asking is no download and needs no network
+(it's ready a few seconds after, not at once). The preview full model, which that phone no longer
+had, was 3.0 GB to fetch.
 
 `offline check` proves the module on the phone it's run on, with the phone's model and the real
 Claude Code, a line of ok or FAIL for each thing: a streamed reply and a tool call there and back;
