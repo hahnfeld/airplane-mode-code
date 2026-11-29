@@ -151,8 +151,17 @@ if [ "$(printf %s "$status" | jq -r '.online')" = true ]; then
 else
   network="When this session started the phone had NO internet connection: anything that needs the network will fail."
 fi
+# One thing Claude Code's prompt said that this model turned out to need: what a summary is for. Without it
+# (seen on the phone) the model, handed the summary of a task half done, reported how far it had got and stopped.
+carry="- When a conversation grows long it is replaced by a summary of it, so that the work can go on: you don't need to wrap up early. Given such a summary, carry on with the task from where it leaves off."
+# For offline check six, which sets the ways of telling it side by side: CLAUDE_OFFLINE_PROMPT=plain leaves that
+# line out, and =claude gives the model Claude Code's own system prompt with this one after it, as it was at first.
+[ "$CLAUDE_OFFLINE_PROMPT" = plain ] && carry=""
 brief="$(cat /usr/local/libexec/offline-brief.md)
+$carry
 $network"
+prompt=--system-prompt
+[ "$CLAUDE_OFFLINE_PROMPT" = claude ] && prompt=--append-system-prompt
 
 # offline check asks what a session would be started with, without starting one.
 if [ -n "$CLAUDE_OFFLINE_DRY" ]; then
@@ -170,5 +179,5 @@ mkdir -p -m 700 /tmp/cc-socks
 # read. Permission prompts are the plain kind: auto mode would ask the model to judge every command.
 exec /root/.local/bin/claude --messaging-socket-path "/tmp/cc-socks/$$.sock" \
   --settings "$settings" \
-  --system-prompt "$brief" \
+  "$prompt" "$brief" \
   --tools "Bash,Read,Edit,Write,Glob,Grep" --strict-mcp-config --permission-mode default "$@"

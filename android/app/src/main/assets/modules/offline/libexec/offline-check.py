@@ -5,6 +5,8 @@ Run it in the Shell tab and stay on Cinder Lite: the model only answers while th
   offline check           every check, on the model a session would start on
   offline check MODEL     on another model, by its name in offline status (fast-preview…)
   offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
+  offline check six       only Claude Code reading six files across a compaction, six times over: three with
+                          the model told what a summary is for and three without, to see what that's worth
   offline check empty     only the hunt for a reply of nothing: Claude Code reads six files, up to three
                           times over, and the request the model answers with nothing is given to it again,
                           as it was and changed, to see what makes it answer
@@ -226,7 +228,8 @@ def main():
         return 0
     quick = "quick" in args
     hunt = "empty" in args
-    wanted = next((a for a in args if a not in ("quick", "empty")), None)
+    sixes = "six" in args
+    wanted = next((a for a in args if a not in ("quick", "empty", "six")), None)
     try:
         report = open(REPORT, "w")
     except OSError:
@@ -250,11 +253,12 @@ def main():
     name = model["id"]
     word = model["word"]
 
-    def claude(prompt, tools, timeout):
+    def claude(prompt, tools, timeout, told=None):
         started = time.time()
         try:
             run = subprocess.run(["claude-offline", word, "-p", prompt, "--allowedTools", tools, "--output-format", "stream-json", "--verbose"],
-                                 capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK)
+                                 capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK,
+                                 env=dict(os.environ, CLAUDE_OFFLINE_PROMPT=told) if told else None)
         except subprocess.TimeoutExpired:
             return None, [], time.time() - started
         events = []
@@ -268,7 +272,7 @@ def main():
 
     secrets = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
 
-    def six():
+    def six(told=None):
         """Claude Code reading six files of 3,000 tokens one after another, which takes the conversation past where it compacts."""
         os.makedirs(WORK, exist_ok=True)
         for i, (file, secret) in enumerate(secrets.items()):
@@ -277,7 +281,7 @@ def main():
         before = status()
         result, events, took = claude(
             "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{WORK}/{f}.txt" for f in secrets) +
-            ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800)
+            ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800, told)
         return before, status(), result, events, took
 
     def experiment(before, after):
@@ -364,6 +368,27 @@ def main():
     short, long = count(name, [{"role": "user", "content": filler(8000, 99)}]), count(name, [{"role": "user", "content": filler(24000, 99)}])
     per_token = 16000 / max(1, long - short)
     say(f"(this text is {per_token:.1f} characters to a token, as the model counts)")
+
+    if sixes:
+        say("\nSix files across a compaction, three times each way (about a minute a time)")
+        ways = (("told what a summary is for", None), ("not told", "plain"))
+        found = {label: [] for label, _ in ways}
+        for attempt in range(3):
+            for label, told in ways:
+                before, after, result, events, took = six(told)
+                answer = str((result or {}).get("result"))
+                words = [w for w in secrets.values() if has(answer, w)]
+                compactions = len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"])
+                empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
+                found[label].append(len(words))
+                mark("note", f"{label}, try {attempt + 1}", ("it didn't finish in 30 minutes" if result is None else
+                     f"{len(words)} of 6 code words, {result.get('num_turns')} turns in {took:.0f} s, {compactions} compaction{'' if compactions == 1 else 's'}, "
+                     f"a system prompt of {(after.get('last_request') or {}).get('system_chars', 0):,} characters") +
+                     (f", answered nothing {empty} time{'' if empty == 1 else 's'}" if empty else "") +
+                     ("" if len(words) == 6 else f": \"{' '.join(answer.split())[:110]}\""))
+        for label, _ in ways:
+            mark("note", f"{label}: all six code words", f"{sum(1 for n in found[label] if n == 6)} of {len(found[label])} times")
+        return done()
 
     if hunt:
         say("\nA reply of nothing: Claude Code reads six files, until the model answers a request with nothing")
