@@ -21,6 +21,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Menu
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -394,11 +395,15 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         for (module in on) {
             val choices = module.choices(this@MainActivity).ifEmpty { continue }
             val sub = menu.addSubMenu(module.title)
-            for (choice in choices) sub.add(choice.title).setCheckable(choice.restart).setChecked(choice.chosen)
-                .setOnMenuItemClickListener {
+            // Its alternatives are one group, of which one is chosen (radio buttons); an action among them (Get…) is plain.
+            val items = choices.map { choice ->
+                choice to sub.add(if (choice.restart) 1 else Menu.NONE, Menu.NONE, Menu.NONE, choice.title).setOnMenuItemClickListener {
                     if (!choice.chosen) { choice.choose(); if (choice.restart) offerRestart(module, choice.title) }
                     true
                 }
+            }
+            sub.setGroupCheckable(1, true, true)
+            items.forEach { (choice, item) -> if (choice.restart && choice.chosen) item.isChecked = true }
         }
         menu.add("Reinstall sandbox").setOnMenuItemClickListener { confirmReinstall(); true }
     }.show()
