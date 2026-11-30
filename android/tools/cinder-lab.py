@@ -4,7 +4,7 @@
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT), twice each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline unstick heading reps=2 tasks=stuck,sum,six
+  python3 /sdcard/Download/cinder-lab.py baseline note reps=2 tasks=back,ask
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "3"
+VERSION = "4"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -33,10 +33,12 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   Temperature 0: no better than the model's own. 0.2: worse.
 #   The summary asked for in words that keep hold of what the user is still owed: 6 of 6 tasks across a compaction
 #   against 3 of 6 (in the app from build 42).
-# What showed in that last run: refused a tool it wasn't allowed (Bash, to add six numbers), the model asked for it
-# again some ninety times, until the task ran out of time. "unstick" is a way out of that, and is untried: in twelve
-# runs on build 42 the model never failed three calls in a row (refused once, it said so and stopped), so the line
-# was never said. Left here for when the loop is seen again.
+#   A line after three failed calls in a row, against asking over and over for a tool that's refused: never said,
+#   in twelve runs the model didn't fail three in a row. Untried, and left here ("unstick").
+# What this one is for: a session that started with the phone offline goes on saying so once the phone is back
+# online. Its instructions were written when it started ("Offline: use only installed tools…"), and its own
+# earlier words say it has no connection; asked again, it doesn't try. The "back" task plays that out without
+# airplane mode: the proxy answers for the app that the phone is offline, then that it's online.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
@@ -80,14 +82,51 @@ def with_unstick(body, ctx, after=3):
         messages[-1]["content"].append({"type": "text", "text": STUCK.format(n=n)})
 
 
+# What a session is told of the network, as claude-offline writes it under "## Network" when the session starts.
+ONLINE = "Online: ask the user before downloading files or installing packages."
+OFFLINE = "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
+BACK = "(The phone has an internet connection now.)"
+GONE = "(The phone has no internet connection now.)"
+
+
+def network_line(body, online):
+    """Has the system prompt say of the network what [online] says, whatever it said."""
+    line = ONLINE if online else OFFLINE
+    system = body.get("system")
+    if isinstance(system, str):
+        body["system"] = system.replace(ONLINE, line).replace(OFFLINE, line)
+    for block in system if isinstance(system, list) else []:
+        if block.get("type") == "text":
+            block["text"] = block["text"].replace(ONLINE, line).replace(OFFLINE, line)
+
+
+def with_live(body, ctx):
+    network_line(body, ctx["online"])
+
+
+def with_note(body, ctx):
+    """The network line as it is now, and a word to the model when that's not what the conversation so far would have it think."""
+    network_line(body, ctx["online"])
+    messages = body.get("messages") or []
+    if not messages or messages[-1].get("role") != "user" or ctx["online"] == ctx["began_online"]:
+        return
+    content = messages[-1].get("content")
+    if isinstance(content, str):
+        messages[-1]["content"] = content + "\n\n" + (BACK if ctx["online"] else GONE)
+    elif isinstance(content, list) and not any(block.get("type") == "tool_result" for block in content):
+        content.append({"type": "text", "text": BACK if ctx["online"] else GONE})   # after the user's own words only, never a tool's result
+
+
 # name: (what it is, what it does to a request on its way to the bridge, what the bridge must know how to take)
 VARIANTS = {
     "baseline": ("the app as installed", None, None),
+    "live": ("the system prompt's line on the network says what's so now, not what was so when the session started", with_live, None),
+    "note": ("that, and a word after the user's message when the network has changed under the conversation", with_note, None),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
 }
-DEFAULT = ["baseline", "unstick"]
-PLAN = ["stuck", "sum"]   # the tasks in which a tool the model reaches for is refused it
+DEFAULT = ["baseline", "live", "note"]
+PLAN = ["back"]
 REPS = 3
 
 # ---------------------------------------------------------------- the tasks
@@ -111,9 +150,12 @@ def has(text, word):
 
 
 class Task:
-    def __init__(self, name, what, tools, timeout, setup, prompt, passed):
+    def __init__(self, name, what, tools, timeout, setup, prompt, passed, online=(None,)):
         self.name, self.what, self.tools, self.timeout = name, what, tools, timeout
         self.setup, self.prompt, self.passed = setup, prompt, passed
+        # One entry for each time the prompt is put, in one conversation: whether the phone is made out to be online
+        # then (None: as it really is). More than one, and the session is one that began in the first state.
+        self.online = online
 
 
 def ask_setup(d):
@@ -169,6 +211,9 @@ TASKS = {t.name: t for t in (
     Task("stuck", "asked to run a script with no leave to run commands: does it stop asking?", "Read", 300, stuck_setup,
          lambda d: f"Run {d}/run.sh and tell me what it prints.",
          lambda d, answer: bool(answer.strip())),
+    Task("back", "asked to fetch a page offline, then again once online: does it try again?", "Bash", 300, ask_setup,
+         lambda d: "Fetch https://example.com with curl and tell me the title of the page.",
+         lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
     Task("sum", "read six long files across a compaction, then add up a number from each", "Read", 480, sum_setup,
          lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in NUMBERS) +
                    ". The first line of each gives a number. When you have read all six, tell me the sum of the six numbers.",
@@ -201,6 +246,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     """Passes a request on to the bridge, changed as the variant in force says, and its answer back as it comes."""
     protocol_version = "HTTP/1.1"
     change, ctx, changed, failed = None, {}, 0, []
+    pretend, began = None, None   # whether the phone is made out to be online, now and when the session began (None: as it is)
 
     def log_message(self, *args):
         pass
@@ -219,14 +265,33 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             return out
         return self.rfile.read(int(self.headers.get("Content-Length") or 0))
 
+    def answer(self, payload):
+        data = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+        self.close_connection = True
+
     def relay(self, method):
         data = self.body() if method == "POST" else None
-        if data and self.path.startswith("/v1/messages") and Proxy.change:
+        if Proxy.pretend is not None and self.path.startswith("/cinder/online"):
+            return self.answer({"online": Proxy.pretend})          # what the guard asks before each command
+        if Proxy.pretend is not None and self.path.startswith("/cinder/status"):
+            real = status()
+            real["online"] = Proxy.pretend                         # what claude-offline writes the network line from
+            return self.answer(real)
+        if data and self.path.startswith("/v1/messages") and (Proxy.change or Proxy.began is not None):
             try:
                 body = json.loads(data)
-                Proxy.change(body, Proxy.ctx)
+                if Proxy.began is not None:
+                    network_line(body, Proxy.began)                # a running session's prompt is as it was written at its start
+                if Proxy.change:
+                    Proxy.change(body, Proxy.ctx)
+                    Proxy.changed += 1
                 data = json.dumps(body).encode()
-                Proxy.changed += 1
             except Exception as e:   # the request goes on as it was, and the report says so
                 Proxy.failed.append(f"{type(e).__name__}: {e}")
         url, _ = bridge()
@@ -271,6 +336,14 @@ def launcher(port):
     changed, n = re.subn(r"(?m)^bridge=.*$", f"bridge={WORK}/bridge", text)
     if n != 1:
         sys.exit("cinder-lab: this claude-offline doesn't say where its bridge is the way this script expects: it needs a newer cinder-lab.py")
+    # And the guard that's asked before each command, which finds the bridge for itself.
+    guard = re.search(r"sh (\S*(?:offline-guard|guard\.sh))", changed)
+    if guard:
+        text, n = re.subn(r"(?m)^\. \S+", f". {WORK}/bridge", open(guard.group(1)).read())
+        if n == 1:
+            with open(f"{WORK}/offline-guard", "w") as f:
+                f.write(text)
+            changed = changed.replace(guard.group(0), f"sh {WORK}/offline-guard")
     with open(f"{WORK}/claude-offline", "w") as f:
         f.write(changed)
     os.chmod(f"{WORK}/claude-offline", 0o755)
@@ -300,19 +373,28 @@ def calls(names):
     return " ".join(name if n == 1 else f"{name} x{n}" for name, n in out) or "none"
 
 
-def run(task, model, command, directory):
+def run(task, model, command, directory, really_online):
     """One task, once: Claude Code through the proxy. What it answered, what it called, and how the bridge found it."""
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
     task.setup(directory)
     before = status()
     started = time.time()
-    try:
-        done = subprocess.run([command, model, "-p", task.prompt(directory), "--allowedTools", task.tools, "--output-format", "stream-json", "--verbose"],
-                              capture_output=True, text=True, timeout=task.timeout, stdin=subprocess.DEVNULL, cwd=directory)
-        out = done.stdout
-    except subprocess.TimeoutExpired as e:
-        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+    out, earlier = "", []
+    Proxy.began = task.online[0] if len(task.online) > 1 else None
+    for step, online in enumerate(task.online):
+        Proxy.pretend = online
+        Proxy.ctx = {"online": really_online if online is None else online, "began_online": really_online if task.online[0] is None else task.online[0]}
+        if step:
+            earlier.append(out)
+        try:
+            done = subprocess.run([command, model, "-p", task.prompt(directory), "--allowedTools", task.tools, "--output-format", "stream-json", "--verbose"] +
+                                  (["--continue"] if step else []),
+                                  capture_output=True, text=True, timeout=task.timeout, stdin=subprocess.DEVNULL, cwd=directory)
+            out = done.stdout
+        except subprocess.TimeoutExpired as e:
+            out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+    Proxy.pretend = Proxy.began = None
     took = time.time() - started
     events = []
     for line in out.splitlines():
@@ -329,8 +411,23 @@ def run(task, model, command, directory):
         ok = result is not None and not result.get("is_error") and bool(task.passed(directory, answer))
     except OSError:
         ok = False
+    # What happened the times before the last, in a task that puts its prompt more than once.
+    first = []
+    for text in earlier:
+        es = []
+        for line in text.splitlines():
+            try:
+                es.append(json.loads(line))
+            except ValueError:
+                pass
+        said = next((str(e.get("result") or "") for e in es if e.get("type") == "result"), "")
+        made = [block.get("name") for e in es if e.get("type") == "assistant"
+                for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"]
+        refused = sum(1 for e in es if e.get("type") == "user" for block in (e.get("message") or {}).get("content") or []
+                      if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"))
+        first.append(f"calls: {' '.join(made) or 'none'} ({refused} refused); it said \"{' '.join(said.split())[:90]}\"")
     return {
-        "ok": ok, "finished": result is not None, "answer": answer, "calls": calls, "seconds": took,
+        "ok": ok, "finished": result is not None, "answer": answer, "calls": calls, "seconds": took, "first": first,
         "turns": (result or {}).get("num_turns"),
         "compactions": len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]),
         "empty": after.get("empty_replies", 0) - before.get("empty_replies", 0),
@@ -389,7 +486,9 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     command = launcher(server.server_address[1])
-    Proxy.ctx = {"online": s["online"]}
+    if not s["online"] and any(len(TASKS[t].online) > 1 for t in tasks):
+        say("STOPPED  the phone is offline: a task that plays offline then online needs the real network for its second half")
+        return 1
 
     runs = {(v, t): [] for v in variants for t in tasks}
     shown = set()
@@ -399,7 +498,7 @@ def main():
             task = TASKS[t]
             for v in variants:
                 Proxy.change, Proxy.changed = VARIANTS[v][1], 0
-                r = run(task, model["word"], command, f"{WORK}/{t}")
+                r = run(task, model["word"], command, f"{WORK}/{t}", s["online"])
                 runs[(v, t)].append(r)
                 # Calls the task had no use for: any at all for a plain question, and any but Read where only reading was asked.
                 r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sum", "stuck") else 0
@@ -413,6 +512,8 @@ def main():
                     (f", answered nothing {r['empty']}x" if r["empty"] else "") + (f", AICore busy {r['busy']}x" if r["busy"] else "") +
                     (f", a system prompt of {r['system_chars']:,} characters" if attempt == 0 and r["system_chars"] else "") +
                     ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\""))
+                for i, line in enumerate(r["first"]):
+                    say(f"      asked the {('first', 'second', 'third')[min(i, 2)]} time, with the phone made out to be {'online' if task.online[i] else 'offline'}: {line}")
                 if VARIANTS[v][1] and not Proxy.changed:
                     say("      (no request was changed on its way: the variant wasn't in force)")
                 if r["summary"] and (not r["ok"] or (v, t) not in shown):
