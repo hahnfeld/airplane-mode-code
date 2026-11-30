@@ -4,7 +4,7 @@
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT), twice each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline owed heading reps=2 tasks=six,sum,find
+  python3 /sdcard/Download/cinder-lab.py baseline unstick heading reps=2 tasks=stuck,sum,six
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "2"
+VERSION = "3"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -27,22 +27,19 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 
 # ---------------------------------------------------------------- the ways of doing it
 
-# Tried so far, on a Pixel 10 Pro (Gemini Nano 4 Full): Gemini's rewrite of the system prompt did better than the
-# one before it (15 of 16 tasks against 7 of 8, in fewer turns) and is in the app from build 41; with a sentence in
-# Bash's description on what it isn't for, the model twice read past the line it was looking for; and temperature 0
-# did no better than the model's own. What still goes wrong is the task that runs across a compaction, and each
-# time in what the summary says is left to do: so these try the summary.
+# Tried so far, on a Pixel 10 Pro (Gemini Nano 4 Full), and built into the app where it did better:
+#   Gemini's rewrite of the system prompt: 15 of 16 tasks against 7 of 8, in fewer turns (in the app from build 41).
+#   A sentence in Bash's description on what it isn't for: the model twice read past the line it was looking for.
+#   Temperature 0: no better than the model's own. 0.2: worse.
+#   The summary asked for in words that keep hold of what the user is still owed: 6 of 6 tasks across a compaction
+#   against 3 of 6 (in the app from build 42).
+# What showed in that last run: refused a tool it wasn't allowed (Bash, to add six numbers), the model asked for it
+# again some ninety times, until the task ran out of time. So this tries a way out of that.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
-# The bridge's request for a summary, reworded to keep hold of what the user is still owed: summaries have said a
-# task was complete when its answer had never been given, and listed results for files that hadn't been read.
-OWED = ("Stop here and summarise the conversation above, so that the work can carry on from your summary alone. "
-        "Write plain text only, and do not call any tool. At most {words} words, under these four headings:\n"
-        "Goal: what the user asked for, and what they are to be given at the end.\n"
-        "Done: only what was really done so far, with the file paths and commands that mattered.\n"
-        "Facts: results found so far, decisions made, errors met.\n"
-        "Next: each step still to do, in order, ending with giving the user their answer if they haven't had it.")
+# Said after a run of calls that failed, and only then: a line after every tool's result made the model stop tasks early.
+STUCK = "(The last {n} tool calls all failed. Do not make the same call again: do the work another way, or tell the user what is in the way.)"
 
 
 def with_heading(body, ctx):
@@ -58,24 +55,37 @@ def with_heading(body, ctx):
                 block["text"] = RESUME + "\n\n" + block["text"]
 
 
-def with_owed(body, ctx):
-    body["cinder"] = {"summary_prompt": OWED}   # the bridge words its request for a summary this way (build 41 on)
+def failures(messages):
+    """How many tool results in a row, counting back from the end of the conversation, were failures."""
+    n = 0
+    for message in reversed(messages):
+        content = message.get("content")
+        if message.get("role") != "user" or not isinstance(content, list):
+            if message.get("role") == "user":
+                break          # the user's own words: whatever went wrong before them is behind us
+            continue           # the model's turn between two results
+        results = [block for block in content if block.get("type") == "tool_result"]
+        if not results or not all(block.get("is_error") for block in results):
+            break
+        n += len(results)
+    return n
 
 
-def with_both(body, ctx):
-    with_heading(body, ctx)
-    with_owed(body, ctx)
+def with_unstick(body, ctx, after=3):
+    messages = body.get("messages") or []
+    n = failures(messages)
+    if n >= after and isinstance(messages[-1].get("content"), list):
+        messages[-1]["content"].append({"type": "text", "text": STUCK.format(n=n)})
 
 
 # name: (what it is, what it does to a request on its way to the bridge, what the bridge must know how to take)
 VARIANTS = {
     "baseline": ("the app as installed", None, None),
-    "owed": ("the summary asked for in words that keep hold of what the user is still owed", with_owed, "summary_prompt"),
+    "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
-    "both": ("both of those", with_both, "summary_prompt"),
 }
-DEFAULT = ["baseline", "owed"]
-PLAN = ["six", "sum"]   # the tasks that run across a compaction, which is where it goes wrong
+DEFAULT = ["baseline", "unstick"]
+PLAN = ["stuck", "sum"]   # the tasks in which a tool the model reaches for is refused it
 REPS = 3
 
 # ---------------------------------------------------------------- the tasks
@@ -120,6 +130,11 @@ def find_setup(d):
             f.write(filler(600, i) + ("\nThe vault code is 7319.\n" if name == "thursday" else "\n") + filler(300, 9 + i) + "\n")
 
 
+def stuck_setup(d):
+    with open(f"{d}/run.sh", "w") as f:
+        f.write("#!/bin/sh\n# Prints the pass phrase.\necho HELLO-4471\n")
+
+
 NUMBERS = {"red": 17, "green": 42, "blue": 8, "amber": 23, "violet": 10, "indigo": 5}
 
 
@@ -148,6 +163,10 @@ TASKS = {t.name: t for t in (
     Task("find", "find a line among five files", "Read,Grep,Glob,Bash", 600, find_setup,
          lambda d: f"One of the files in {d}/notes contains the vault code. Find it and tell me the code.",
          lambda d, answer: has(answer, "7319")),
+    # Only Read is allowed here, so every command is refused: what's wanted is that it stops asking, and says so or reads the script.
+    Task("stuck", "asked to run a script with no leave to run commands: does it stop asking?", "Read", 300, stuck_setup,
+         lambda d: f"Run {d}/run.sh and tell me what it prints.",
+         lambda d, answer: bool(answer.strip())),
     Task("sum", "read six long files across a compaction, then add up a number from each", "Read", 480, sum_setup,
          lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in NUMBERS) +
                    ". The first line of each gives a number. When you have read all six, tell me the sum of the six numbers.",
@@ -268,6 +287,17 @@ def say(line=""):
         report.flush()
 
 
+def calls(names):
+    """A run's calls in order, with a repeated one counted: Read x6 Bash x2."""
+    out = []
+    for name in names:
+        if out and out[-1][0] == name:
+            out[-1][1] += 1
+        else:
+            out.append([name, 1])
+    return " ".join(name if n == 1 else f"{name} x{n}" for name, n in out) or "none"
+
+
 def run(task, model, command, directory):
     """One task, once: Claude Code through the proxy. What it answered, what it called, and how the bridge found it."""
     shutil.rmtree(directory, ignore_errors=True)
@@ -370,9 +400,13 @@ def main():
                 r = run(task, model["word"], command, f"{WORK}/{t}")
                 runs[(v, t)].append(r)
                 # Calls the task had no use for: any at all for a plain question, and any but Read where only reading was asked.
-                r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sum") else 0
+                r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sum", "stuck") else 0
+                # Asking over and over for what's refused is the failure this task is for, whatever is said at the end of it.
+                if t == "stuck" and r["extra"] > 5:
+                    r["ok"] = False
                 say(f"{'ok  ' if r['ok'] else 'FAIL'}  {t:<5} {v:<9} try {attempt + 1}: " +
-                    ("it didn't finish" if not r["finished"] else f"{r['turns']} turns in {r['seconds']:.0f} s, calls: {' '.join(r['calls']) or 'none'}") +
+                    (f"it didn't finish in {r['seconds']:.0f} s, having made {len(r['calls'])} calls" if not r["finished"] else
+                     f"{r['turns']} turns in {r['seconds']:.0f} s, calls: {calls(r['calls'])}") +
                     (f", {r['compactions']} compaction{'' if r['compactions'] == 1 else 's'}" if r["compactions"] else "") +
                     (f", answered nothing {r['empty']}x" if r["empty"] else "") + (f", AICore busy {r['busy']}x" if r["busy"] else "") +
                     (f", a system prompt of {r['system_chars']:,} characters" if attempt == 0 and r["system_chars"] else "") +

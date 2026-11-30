@@ -396,13 +396,19 @@ fun Chat.summarise(words: Int): Boolean {
     return true
 }
 
-/** What Claude Code's request for a summary is put to this model as ([Chat.summarise]); {words} is the most it may write. */
+/**
+ * What Claude Code's request for a summary is put to this model as ([Chat.summarise]); {words} is the most it
+ * may write. The wording keeps hold of what the user is still owed: asked only "what remains to do", the model
+ * would write "the task is complete" of one whose every step was done but whose answer had never been given,
+ * and then, working from that, say it was ready for the next instruction. On a Pixel 10 Pro, tasks that ran
+ * across a compaction finished three times of six with that wording and six of six with this.
+ */
 const val SUMMARY_PROMPT = "Stop here and summarise the conversation above, so that the work can carry on from your summary alone. " +
         "Write plain text only, and do not call any tool. At most {words} words, under these four headings:\n" +
-        "Goal: what the user asked for.\n" +
-        "Done: what has been done so far, with the file paths and commands that mattered.\n" +
-        "Facts: decisions made, errors met, and anything learned that still matters.\n" +
-        "Next: what remains to do, starting with the user's most recent request."
+        "Goal: what the user asked for, and what they are to be given at the end.\n" +
+        "Done: only what was really done so far, with the file paths and commands that mattered.\n" +
+        "Facts: results found so far, decisions made, errors met.\n" +
+        "Next: each step still to do, in order, ending with giving the user their answer if they haven't had it."
 
 /** A summary the model wrote for [Chat.summarise], in the form Claude Code takes one in, owning up to turns it couldn't read. */
 fun Chat.summary(written: String): String = "<summary>\n" +

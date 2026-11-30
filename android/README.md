@@ -684,7 +684,12 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   doing that is 1,700 tokens of instructions for a long two-part write-up, asked for twice if the
   first isn't in the form it wants: minutes for this model, in which it seemed to have hung. The
   bridge knows that request and makes it a short one: a few lines asking for 300 words under four
-  headings, no tools offered, the answer put in the form Claude Code takes. After compacting, Claude
+  headings, no tools offered, the answer put in the form Claude Code takes. The last heading asks
+  for each step still to do, "ending with giving the user their answer if they haven't had it":
+  asked only what remained, the model would write "the task is complete" of one whose every step
+  was done and whose answer had never been given, and then say it was ready for the next
+  instruction. Tasks that ran across a compaction finished three times of six with the first
+  wording and six of six with this. After compacting, Claude
   Code puts back the files that were last read, whole: up to five, which is little of Claude's
   context and most of this model's, so that the next step compacted again, and the next. Here they
   get an eighth of the model's context between them, each cut to its start and end with a note.
