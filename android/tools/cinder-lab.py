@@ -4,7 +4,7 @@
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN), REPS times each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline reach reps=4 tasks=web
+  python3 /sdcard/Download/cinder-lab.py baseline unstick reps=3 tasks=stuck,sum
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "8"
+VERSION = "9"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -49,8 +49,10 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   with a word after the user's message that the phone has a connection now (which the app says itself from
 #   build 44). The fourth, "What is the title of the web page at example.com?", it wouldn't try however it was
 #   told, online or off: "I do not have the capability to browse the internet."
-# So this one is for that: asked about a web page as a question, without "fetch" or "get" in it, does it see that
-# curl is how? Four such questions with the phone online ("web"), and the offline-then-online four again.
+#   Asked about a web page as a question, and the offline-then-online four again, eight requests in all: gone to
+#   the network for 4 of 8 as installed, 6 of 8 with curl named among what's installed, and 8 of 8 with that and
+#   a line for a phone that's online saying to use curl for what the user asks for (in the app from build 45).
+# With nothing waiting to be tried, the default plan is every task with the app as installed: how it does now.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
@@ -110,44 +112,16 @@ def with_note(body, ctx):
         content.append({"type": "text", "text": BACK if ctx["online"] else GONE})   # after the user's own words only, never a tool's result
 
 
-OFFLINE = "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
-REACH = "Online: use curl to fetch pages or files the user asks for. Ask the user before installing packages."
-
-
-def system_text(body, change):
-    """Puts the system prompt through [change], whichever way Claude Code sent it."""
-    system = body.get("system")
-    if isinstance(system, str):
-        body["system"] = change(system)
-    texts = [block for block in system if block.get("type") == "text"] if isinstance(system, list) else []
-    if texts:
-        texts[-1]["text"] = change(texts[-1]["text"])
-
-
-def with_curl(body, ctx):
-    system_text(body, lambda text: text.replace("ripgrep, jq, make", "ripgrep, jq, curl, make"))
-
-
-def with_reach(body, ctx):
-    """curl among what's installed, and a line for a phone that's online that says what it's for. (The app writes its own
-    line under "## Network" only when nothing is there: so this one stands.)"""
-    with_curl(body, ctx)
-    system_text(body, lambda text: text.rstrip() + "\n" + (REACH if ctx["online"] else OFFLINE) if text.rstrip().endswith("## Network") else text)
-
-
 # name: (what it is, what it does to a request on its way to the bridge, what the bridge must know how to take)
 VARIANTS = {
     "baseline": ("the app as installed", None, None),
-    "curl": ("curl named among what's installed", with_curl, None),
-    "reach": ("that, and the line for a phone that's online saying to use curl for what the user asks to be fetched", with_reach, None),
-    "curlnote": ("curl named among what's installed, and a word after the user's message when the network has changed", lambda body, ctx: (with_curl(body, ctx), with_note(body, ctx)), None),
     "note": ("a word after the user's message when the network has changed under the conversation", with_note, None),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
 }
-DEFAULT = ["baseline", "curl", "reach"]
-PLAN = ["web", "again"]
-REPS = 4
+DEFAULT = ["baseline"]
+PLAN = ["ask", "edit", "find", "stuck", "web", "again", "sum", "six"]
+REPS = 1   # a task that puts its request several ways is put each way once, unless reps= says otherwise
 
 # ---------------------------------------------------------------- the tasks
 
@@ -493,7 +467,11 @@ def main():
         for task in TASKS.values():
             print(f"  {task.name:<10} {task.what}" + ("  (in the default plan)" if task.name in PLAN else ""))
         return 0
-    reps = next((int(a.split("=", 1)[1]) for a in args if a.startswith("reps=")), REPS)
+    asked = next((int(a.split("=", 1)[1]) for a in args if a.startswith("reps=")), None)
+    reps = asked or REPS
+
+    def times(task):
+        return asked or (len(task.wordings) if task.wordings else REPS)
     tasks = next((a.split("=", 1)[1].split(",") for a in args if a.startswith("tasks=")), PLAN)
     variants = [a for a in args if "=" not in a] or DEFAULT
     unknown = [v for v in variants if v not in VARIANTS] + [t for t in tasks if t not in TASKS]
@@ -517,7 +495,7 @@ def main():
         say("STOPPED  Cinder Lite isn't on screen, so the model won't answer: run this from the Shell tab and stay on it")
         return 1
     say(f"Model: {model['label']} ({model['id']}); the phone is {'online' if s['online'] else 'offline'}")
-    say(f"Plan: {', '.join(variants)}; tasks {', '.join(tasks)}; {reps} time{'' if reps == 1 else 's'} each. Stay on Cinder Lite until it says Done.")
+    say(f"Plan: {', '.join(variants)}; tasks {', '.join(tasks)}; {(str(asked) + ' time' + ('' if asked == 1 else 's') + ' each') if asked else 'once each, and each way of putting it once where a task has several'}. Stay on Cinder Lite until it says Done.")
     for name in variants:
         say(f"  {name}: {VARIANTS[name][0]}")
     lacking = sorted({VARIANTS[v][2] for v in variants if VARIANTS[v][2] and VARIANTS[v][2] not in s.get("lab", [])})
@@ -539,9 +517,11 @@ def main():
     runs = {(v, t): [] for v in variants for t in tasks}
     shown = set()
     busy_before = s.get("busy_replies", 0)
-    for attempt in range(reps):
+    for attempt in range(max(times(TASKS[t]) for t in tasks)):
         for t in tasks:
             task = TASKS[t]
+            if attempt >= times(task):
+                continue
             for v in variants:
                 Proxy.change, Proxy.changed = VARIANTS[v][1], 0
                 r = run(task, model["word"], command, f"{WORK}/{t}", s["online"], attempt)

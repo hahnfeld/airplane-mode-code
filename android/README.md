@@ -723,7 +723,11 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   saying it has no connection: so when a conversation that was offline finds the phone back online,
   the bridge says so after the user's next message as well ("The phone has an internet connection
   now."). Put four ways, a request for a web page was tried again once back online none of four
-  times without that, and three of four with it. It was set
+  times without that, and three of four with it. Online, the line says to use `curl` for pages
+  and files you ask for, and `curl` is named among what's installed: asked about a web page as a
+  question ("what is the title of the page at example.com?"), the model would otherwise say it had
+  no way to browse the internet. Eight such requests, put eight ways, were gone to the network for
+  four times without that and eight with it. (Claude Code still asks you about the command.) It was set
   against a longer one of ours on the phone, task by task (`tools/cinder-lab.py`), and did better: 15
   of 16 against 7 of 8, in fewer turns, with no call it had no use for. Modules' own instructions
   (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands. Nor is it told

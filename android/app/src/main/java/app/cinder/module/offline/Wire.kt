@@ -239,7 +239,11 @@ fun Chat.backOnline(): Boolean {
 
 const val NETWORK_BACK = "(The phone has an internet connection now.)"
 const val NETWORK_HEADING = "## Network"
-const val NETWORK_ONLINE = "Online: ask the user before downloading files or installing packages."
+// (That curl is there, and what it's for: asked "what is the title of the page at example.com?", the model would say
+// it had no way to browse the internet. Eight requests for something on the web, put eight ways, were gone to the
+// network for four times with a line that only said to ask before downloading, and eight with this and curl named
+// among what's installed.)
+const val NETWORK_ONLINE = "Online: use curl to fetch pages or files the user asks for. Ask the user before installing packages."
 const val NETWORK_OFFLINE = "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
 
 /**
