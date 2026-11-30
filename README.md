@@ -7,7 +7,7 @@ iOS. It's a terminal and a minimal, bundled Alpine Linux, and that's all. Claude
 shell with `apk`, git, Python and Node.js, and you get Claude Code's own terminal UI, exactly as on a
 laptop, with a second tab for your own shell.
 
-The Android app is about 5 MB, the iOS app about 8 MB.
+The Android app is about 6 MB, the iOS app about 8 MB.
 
 ## The real Claude Code
 
@@ -64,7 +64,7 @@ platforms.
 | Runs on | Android 11+, arm64 | iOS 16+, iPhone and iPad |
 | Sandbox | Alpine under proot, at native speed | Alpine in iSH-AOK's emulator, which is slower: iOS allows no JIT |
 | Install | The APK from [Releases](https://github.com/hahnfeld/cinder-lite/releases) | Build the IPA and sideload it (SideStore or AltStore) |
-| License | MIT | GPL-3.0 (iSH-AOK is GPL) |
+| License | MIT (the APK also carries Google's ML Kit library, for the optional Offline Model, under Google's own terms) | GPL-3.0 (iSH-AOK is GPL) |
 
 [android/README.md](android/README.md) and [ios/README.md](ios/README.md) have the details:
 installing, each module, the trust model and building.

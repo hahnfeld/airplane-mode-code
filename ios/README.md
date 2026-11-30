@@ -165,7 +165,7 @@ you, also remove Cinder Lite from iCTRL's paired clients. Tested against iCTRL's
 
 #### The trust model
 
-The same as Android's:
+The same as Android's without its Phone Use module:
 
 - **The sandbox can't reach iOS.** From the shell it can't install apps, change settings or read
   other apps' data, your clipboard or your location (iSH's `/dev/clipboard` and `/dev/location` are

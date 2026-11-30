@@ -23,8 +23,8 @@ Cinder Lite keeps Cinder's sandbox and drops its custom UI. Instead of driving `
 stream-json and re-rendering the conversation in Jetpack Compose, it shows **Claude Code's own
 terminal UI in a real terminal emulator** (Termux's). Everything the TUI already does (model
 picker, permission prompts, `/resume`, slash commands) comes from Claude Code itself, so the app
-is just the sandbox, a verified downloader and a terminal: five Kotlin files at its core, each
-optional module in a package of its own, and a ~5 MB APK.
+is just the sandbox, a verified downloader and a terminal: six Kotlin files at its core, each
+optional module in a package of its own, and a ~6 MB APK.
 It installs as `app.cinderlite`, so it can sit alongside the original.
 
 > Unofficial and unaffiliated with Anthropic. Sideload only. arm64-v8a, Android 11+.
@@ -61,8 +61,8 @@ Cinder Lite provides a Linux environment for the binary to run in, and a termina
 | Shell | One-shot commands on Android's host shell | A real bash in the sandbox, kept alongside Claude |
 | Phone files | Upload/export buttons | Shared storage mounted at `/sdcard` |
 | Claude Code install | Latest from npm, unverified | Latest from npm, sha512-verified, then Claude Code's native install, updated daily |
-| Code | ~6,500 lines of Kotlin + JNI PTY library | ~1,800 lines in 5 Kotlin files, plus ~2,400 for three optional modules and ~1,400 for the experimental Offline Model, each in its own package |
-| Release APK | ~33 MB (debug) | ~5 MB, signed, R8-shrunk |
+| Code | ~6,500 lines of Kotlin + JNI PTY library | ~2,100 lines in 6 Kotlin files, plus ~1,700 for two optional modules (Phone Use, App Development) and ~2,800 for the experimental Offline Model, each in its own package |
+| Release APK | ~33 MB (debug) | ~6 MB, signed, R8-shrunk |
 
 **Removed:** the stream-json bridge and transcript UI, markdown/LaTeX rendering, model/effort/
 permission pickers, the session-history drawer, the custom JNI PTY library, the in-app `notify`,
@@ -129,7 +129,7 @@ the 32-bit proot loader.
   - **Offline Model** (experimental) — Claude Code on the phone's own model, Gemini Nano, when
     there's no network
 
-**Storage:** the APK is ~5 MB, but after first-run setup the sandbox takes about 500 MB (Claude Code
+**Storage:** the APK is ~6 MB, but after first-run setup the sandbox takes about 500 MB (Claude Code
 is ~240 MB, plus the rootfs and base tools). App Development adds about 700 MB (its tools, and a
 copy of the device's own libraries).
 
@@ -227,13 +227,6 @@ A module that's off isn't there for Claude: its commands aren't in the sandbox, 
 doesn't mention it (only that it exists and where to turn it on), and its parts of the app are
 switched off in Android too, so its accessibility service doesn't show in Settings.
 
-Versions up to 2.6 had a fourth, Network Monitor (a VPN into mitmproxy, to see what the phone's
-apps send). It's gone: too far from what the app is for. On a phone that used it, updating removes
-its commands, what it captured, and the key of the certificate it made, so that certificate can no
-longer sign anything; if you had Android trust it, take it out in Settings → Security → Trusted
-credentials → User ("Cinder Lite"). mitmproxy itself stays in the sandbox until you remove it
-(`apk del mitmproxy`, about 50 MB).
-
 Turning one on shows its checklist: what Cinder Lite installs, and what only you can grant, one row
 each, ticked as it's done. A row that's yours has its button (Open Settings, Allow…), and the list
 looks again when you come back to the app. Every row is checked against what's really on the phone,
@@ -242,6 +235,15 @@ turning a module on again just ticks what's already there. The module's checkbox
 checked once its list is done; until then, tapping it brings the list back. **Done**, like turning
 one off, asks whether to restart Claude, which learns of modules when it starts. Turning one off asks whether to delete its downloads too. ⋮ → Reinstall sandbox
 deletes them and turns every module off, for a clean start.
+
+**If you used Network Monitor.** Versions up to and including 2.6.0 had a fourth module, Network
+Monitor (a VPN into mitmproxy, to see what the phone's apps send). It's gone: too far from what the
+app is for. The first start after updating removes its commands, what it had captured in the
+sandbox, and the key of the certificate it made, so that certificate can no longer sign anything.
+Three things are left for you: if you had Android trust the certificate, take it out (in Settings,
+search for **Trusted credentials** → User → Cinder Lite → Uninstall); captures you saved with
+`traffic save`, and "Cinder Lite certificate.crt", are still in Downloads; and mitmproxy itself
+stays in the sandbox until you remove it (`apk del mitmproxy`, about 50 MB).
 
 ### Phone Use
 
@@ -492,53 +494,99 @@ the commands from Claude's sight; you can keep the downloads, or delete them.
 
 ### Offline Model (experimental)
 
-Claude Code on the phone's own model, for when there's no network. Android's AICore runs Gemini Nano
-on the phone's AI chip; with this module on, Cinder Lite serves it to Claude Code in place of
-Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the phone with
-`ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or changed.
+Claude Code on the phone's own model, for when there's no network or no Claude login. Android's
+AICore runs Gemini Nano on the phone's AI chip; with this module on, Cinder Lite serves it to Claude
+Code in place of Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the
+phone with `ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or
+changed.
 
-> **Status: early.** Run on one phone, a Pixel 10 Pro on Android 17 with the AICore Developer
-> Preview, where `offline check` passes every check on the stable full model (`nano-v4-full`,
-> 32,768 tokens): tool calls there and back, a conversation over the limit refused and not cut down,
-> a compaction in 14 to 17 seconds (17,000 tokens read in 8, a summary written in 9), Claude Code
-> compacting by itself and carrying on, and thinking at `/effort` high. Long tasks haven't been tried.
->
-> The normal release build (R8-shrunk, 6.5 MB) passes the same check. R8 used to break Google's
-> library there, every lookup failing with a `NullPointerException`: it removed a constructor ML Kit
-> starts itself with, which `proguard-rules.pro` now keeps.
+It is not Claude: a small model, good for small, plain tasks, that only answers while Cinder Lite is
+on screen. Android only.
 
-**What it needs.** A phone with AICore (Pixel 9 and later, and some others) and a locked bootloader.
-Google documents the stable models as taking under 4,000 tokens, which is less than Claude Code's
-own prompt, so in practice it needs the **AICore Developer Preview** models (Gemini Nano 4, built on
-Gemma 4): Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview,
-then download a model in the AICore app.
+> **Status: early.** Tested on one phone, a Pixel 10 Pro on Android 17, in November 2026. Its
+> stable model (Gemini Nano 4 Full, `nano-v4-full`, 32,768 tokens) passed every line of
+> `offline check` there, in the R8-shrunk release build: tool calls there and back, a conversation
+> over the limit refused and not cut down, a compaction in 13 to 19 seconds, Claude Code compacting
+> by itself and carrying on, thinking at `/effort` high, and pictures. Other phones, and other
+> models, are untried: `offline check` says how yours does.
+
+**What it needs.** A phone with AICore (Pixel 9 and later, and some others) and a locked bootloader,
+and a model on it with room for Claude Code: 8,000 tokens of context at the least. The test phone's
+stable model has 32,768, and needs nothing more. Google documents the stable models of other phones
+as taking under 4,000, which is too little; there it needs the **AICore Developer Preview** models
+(Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview, then
+download one in the AICore app). `offline status` lists each model with its limit.
 
 **Turning it on.** ⋮ → **Modules** → **Offline Model**. Its checklist finds a model through AICore.
-Usually one is on the phone already; if none is, it offers to have AICore download one.
+Usually one is on the phone already. A model AICore lists as "not downloaded" has to be asked for
+once, even one the phone has: the module asks by itself, and if that turns out to be a real
+download (a few GB) it leaves it for you to start, with ⋮ → Offline Model → **Get … (not
+downloaded)** or `offline download full`.
 
 **Using it.** With the module on, the Claude tab looks each time Claude starts: if the phone has no
-working internet connection, or Claude Code isn't signed in here, it starts on the phone's model, and
-a message says which. With a connection and a login it starts as usual, on your Claude account. ⋮ → **Offline Model** changes that:
+working internet connection, or Claude Code isn't signed in here, it starts on the phone's model and
+says so. With a connection and a login it starts as usual, on your Claude account. ⋮ → **Offline
+Model** changes that:
 
 | ⋮ → Offline Model | The Claude tab runs on the phone's model |
 |---|---|
 | Use when offline or not signed in (the default) | when Claude starts without a working connection or a login |
-| Always use | every time, connection or not |
+| Always use | every time, connection or not (the way to try it) |
 | Never use | only by hand, from the Shell (and the way to reach Claude's own sign-in) |
 
-A session keeps the side it started on. If the connection goes (or comes back) while Claude is
-running, ⋮ → Restart Claude looks again. In the Shell it's all there by hand:
+A session keeps the side it started on. If the connection goes or comes back while Claude is
+running, ⋮ → Restart Claude looks again. The two sides keep separate conversations: one begun on the
+phone's model is continued with `claude-offline --continue`, not by Claude.
+
+What's different in a session on the phone's model:
+
+- **Six tools** (Bash, Read, Edit, Write, Glob, Grep), no MCP servers, plain permission prompts.
+- **Its own settings and history** (`/root/.claude-offline`). Your first-run answers and trusted
+  folders are copied in once; your Claude permissions, CLAUDE.md and hooks aren't used, and modules'
+  own commands (Phone Use, App Development) aren't known to it.
+- **`/model`** lists the phone's models that are ready, and a pick is kept for the next start.
+- **`/effort`** is whether the model thinks first: high and above, it does. It starts at medium.
+- **Compaction** happens much sooner (the context is small), takes some 15 seconds, and is shown as
+  usual: *Compacting conversation…*
+- **Offline, a command that needs the internet isn't run** (`curl`, `apk add`, `pip install`…): the
+  model is told why, and should tell you what it wanted.
+- **Pictures** are passed to the model; documents (PDFs) aren't.
+- **The screen stays on** while the model is working on a request, since AICore stops it the moment
+  the app leaves the screen.
+
+#### Commands and settings
+
+In the Shell tab:
 
 ```sh
 claude-offline                 # Claude Code on the phone's model
 claude-offline fast-preview    # …or another of AICore's models, by its name in offline status
-offline set model fast-preview # …or make that the one Claude starts on
-offline status                 # the models AICore has, which are ready, each one's context limit
+claude-offline --continue      # …or the last conversation it had
+offline status                 # the models AICore has, which are ready, and what the bridge last did
 offline download full          # has AICore fetch one it lists as "not downloaded"
-offline test                   # measures them; also saved to /sdcard/Download/cinder-offline-test.txt
+offline set                    # the settings, and what each is now
+offline set model fast-preview # the model Claude starts on when /model hasn't saved a pick
 offline check                  # proves the whole module on this phone, pass or fail (several minutes)
-offline check empty            # looks for a request the model answers with nothing, and tries it again
+offline check fast-preview     # …on another model
+offline check quick            # …without Claude Code: a minute or two
+offline test                   # measures every ready model: speed, and how long a prompt it takes
 ```
+
+| `offline set` | Values (the first is the default) | What it does |
+|---|---|---|
+| `model` | `auto`, or a model's name | The model Claude starts on when `/model` has saved no pick. `auto`: Google's default if it has room, else the ready model with the most context |
+| `limit` | `auto`, or tokens (8000 or more) | The context to work within, if AICore's own figure is wrong |
+| `tools` | `auto`, `native`, `text` | For testing: tools as AICore's function calling, or written into the prompt |
+| `caching` | `auto`, `off` | For testing: whether AICore keeps its reading of the instructions and tools between requests |
+| `temperature` | `auto`, or 0 to 1 | For testing: the model's own, or a number. Leave it: 0 did no better here, and 0.2 worse |
+| `images` | `auto`, `off` | For testing: whether pictures are given to the model |
+
+`offline set KEY default` puts one back. `offline check` and `offline test` save their reports to
+`/sdcard/Download/` (`cinder-offline-check.txt`, `cinder-offline-test.txt`). `claude-offline` exits
+with status 78 when it couldn't start (no bridge, no model ready), which the Claude tab takes as
+"leave the reason on screen, and try again on Enter".
+
+#### Models
 
 None of the models is named in Cinder Lite's code. AICore's API has no list of them: an app asks for
 a size and a release stage, and is told whether that one is there. But the sizes and stages are
@@ -553,41 +601,83 @@ preview), asks AICore about every pairing, and builds the rest from the answers:
 
 `offline status` lists what AICore offers this app on this phone: each model's own name, context
 limit and features. `/model` inside Claude Code lists the ones that are ready, described the same
-way (up to four: Claude Code has that many entries to give them). A pick saved there is the model the
-next start uses. With nothing saved it's Google's default model if that has room for Claude Code
-(8,000 tokens; the stable models Google documents don't), and otherwise the ready model with the
-most context; `offline set model` overrides that.
+way (up to four: Claude Code has that many entries to give them).
 
-A model AICore lists as "not downloaded" has to be asked for once, even one the phone's AICore app
-shows as installed (the stable full model, on a Pixel): AICore makes a model ready for an app only
-when the app asks. The module asks by itself when it starts, and lets go if that turns out to be a
-real download (more than 32 MB), which is yours to start: ⋮ → Offline Model → **Get … (not
-downloaded)**, or `offline download full`. `offline status` notes what AICore said there was to
-fetch, and whether the phone was online at the time. Tried on a Pixel 10 Pro with an app AICore had
-never seen, in airplane mode: the stable full model went from "not downloaded" to ready with
-nothing to fetch, so for a model the phone has, the asking is no download and needs no network
-(it's ready a few seconds after, not at once). The preview full model, which that phone no longer
-had, was 3.0 GB to fetch.
+AICore makes a model ready for an app only when the app asks, which is why one the AICore app shows
+as installed can read "not downloaded" here. The module asks when it starts, and lets go if AICore
+answers with more than 32 MB to fetch. `offline status` notes what AICore said there was to fetch,
+and whether the phone was online. Tried on the Pixel 10 Pro with an app AICore had never seen, in
+airplane mode: the stable full model went from "not downloaded" to ready with nothing to fetch, a
+few seconds after the asking. The preview full model, which that phone no longer had, was 3.0 GB.
 
-`tools/cinder-lab.py` is for trying a change to what the model is given before it's built into the
-app: copied to the phone and run in the Shell (`python3 /sdcard/Download/cinder-lab.py`), it starts
-Claude Code as `claude-offline` does but through a small proxy of its own, which rewrites each
-request the way a variant says (the system prompt, a tool's description, the message after a
-compaction, the temperature) and passes it to the bridge. Each variant does a handful of tasks in
-turn with the app as installed, and the report says which did better. Nothing on the phone changes.
+#### Limits
+
+- **Only while Cinder Lite is on screen.** AICore refuses apps in the background, a foreground
+  service included. The screen is kept on while the model works; if you switch away, the request
+  waits for you to come back (up to 25 minutes), and an answer that was being written is cut off
+  (send "continue").
+- **Every turn rereads the conversation.** AICore keeps its reading of the instructions and tools
+  where the model can, and nothing of the conversation itself, so the wait before the first word
+  grows with the conversation. On the Pixel 10 Pro's stable full model: under a second for a short
+  exchange, about 4 s at 11,000 tokens, about 8 s at 17,000, where Claude Code compacts. The preview
+  models read about half as fast (full / fast: 7 s / 3 s at 7,600 tokens, 16 s / 7 s at 15,000,
+  47 s / 21 s at 31,000).
+- **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
+  tasks, lost on long ones. Exact figures don't come through a compaction reliably: asked to read six
+  long files and add up a number from each, put five ways, it got the total right once or twice in
+  five. It sometimes stops without a word (the bridge asks once more), and can go round in circles
+  on a command that keeps failing: Esc stops it.
+- **AICore's quotas.** AICore limits how much each app may ask. Over the limit it says it's busy,
+  and the bridge asks again after 2 seconds, then 4, 6, 8 and 10, before telling you to wait a
+  minute: a request that took seconds longer and nothing else to show for it, so `offline status`
+  and `offline check` count the times. For testing, the AICore app's Settings has *Bypass quota
+  limits* (it applies to every app, so turn it off afterwards).
+- **One request at a time.** AICore runs one, so Claude Code's own background requests (a title for
+  the conversation, say) wait their turn, or yours waits for theirs.
+
+#### What it adds to the app
+
+Part of this module is in the APK whether it's on or not: Google's ML Kit Prompt API is the only way
+an app reaches AICore, and it's a library, not a download.
+
+- **Size.** About 1.3 MB of the release APK's 6 MB.
+- **License.** ML Kit and the Play services libraries it brings are Google's, under the
+  [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms) and the Android SDK License,
+  not open source; see the notices in the APK.
+- **Google's own reporting, turned off.** ML Kit reports its use to Google (through Google's
+  `datatransport` library) and has no setting to stop it. The library sends with the uploaders an
+  app's manifest lists, of which ML Kit brings one; Cinder Lite's manifest takes that list out, so
+  each report is dropped as it's made: nothing is stored, nothing is sent, and the uploader's code
+  is never loaded. `offline status` says if that ever stops being so, and `offline check` fails if
+  a library update brings an uploader back. ML Kit still starts a little of itself with the app (a
+  provider that only sets it up). What AICore records is a different matter: it's part of Android,
+  and nothing of Cinder Lite's.
+
+#### Checking it on your phone
 
 `offline check` proves the module on the phone it's run on, with the phone's model and the real
-Claude Code, a line of ok or FAIL for each thing: a streamed reply and a tool call there and back;
-that a whole conversation reaches the model, that one too long for it is refused in so many words and
-not cut down, and that a long tool result is cut with a note and no turn goes with it; that a
-compaction is one short summary, and how many seconds it takes; Claude Code itself through
-`claude-offline`: its settings, a command run, and reading six files until it compacts by itself and
-carries on; and what thinking costs and whether it helped, on a question small models get wrong. It's saved to `/sdcard/Download/cinder-offline-check.txt`.
+Claude Code, a line of ok or FAIL for each thing, and PASSED or FAILED at the end:
+
+- **A** the bridge and the model: a streamed reply, a tool call there and back, and that ML Kit has
+  nothing to report to Google with;
+- **B** nothing dropped without a word: a whole conversation reaches the model, one too long is
+  refused in so many words, and a long tool result is cut with a note and no turn goes with it;
+- **C** compaction: one short summary in the form Claude Code takes, and how many seconds;
+- **D** Claude Code itself through `claude-offline`: its settings, the offline guard (its whole
+  table of commands), a command run, and reading six files until it compacts by itself and carries on;
+- **E** `/effort`: that high has the model think first, and what that costs;
+- **F** the prefix cache: what AICore keeping its reading of the instructions and tools saves;
+- **G** pictures: that an image reaches the model as one.
 
 `offline test` finds out what the models on this phone really take, since Google's documentation and
-the preview differ: each model's reported limit and features, how long it takes over prompts from
+the phones differ: each model's reported limit and features, how long it takes over prompts from
 2,000 to 128,000 tokens and where it stops reading them, and whether a tool call makes the round
 trip, both as AICore's own function calling and written as text.
+
+`offline status` shows what the model was given. Of the last request, and of the last one that had
+anything cut: the tokens sent out of how many came, the tool results cut short, and the wait for the
+first word. While a request is being answered it says what the model is doing and for how long, and
+how many are waiting behind it.
 
 #### How it works
 
@@ -596,9 +686,9 @@ sandbox   claude-offline       sets ANTHROPIC_BASE_URL and a token, then runs cl
             │                  (run by the Claude tab itself when Claude can't work)
             │  Anthropic's Messages API, over HTTP on 127.0.0.1
             ▼
-app       Bridge               checks the token; one request at a time
+app       Bridge               checks the token; hangs up when Claude Code does
             │
-          Nano                 cuts the request down to fit, waits for the app to be on screen
+          Nano                 one request at a time; fits it to the model; waits for the screen
             │  ML Kit's Prompt API (binder)
             ▼
 AICore    Gemini Nano          on the phone's AI chip; text back as it's written
@@ -606,161 +696,114 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 
 - **The bridge** (`Bridge.kt`) listens on a loopback port. Claude Code only speaks HTTP, so unlike
   `rish` this can't be a Unix socket in private storage, and other apps can reach a loopback port. So
-  every request has to carry a token made fresh each time the app starts, which is in a file only
-  Cinder Lite's own uid can read.
-- **Making it fit** (`Wire.kt`). `claude-offline` starts Claude Code with six tools (Bash, Read, Edit,
-  Write, Glob, Grep), no MCP servers and plain permission prompts; the bridge cuts each tool's
-  description to its opening lines. That makes a first request roughly 5,000 tokens, going by its size
-  in characters.
-- **A full context is compacted, where you can see it.** Claude Code is told the model's real context,
-  so it compacts the conversation into a summary before it outgrows the model (on a 32,768-token
-  model, between 17,000 and 20,000 tokens), and says so: *Compacting conversation…*. Its own way of
-  doing that is 1,700 tokens of instructions for a long two-part write-up, asked for twice if the
-  first isn't in the form it wants: minutes for this model, in which it seemed to have hung. The
-  bridge knows that request and makes it a short one: a few lines asking for 300 words under four
-  headings, no tools offered, the answer put in the form Claude Code takes. The last heading asks
-  for each step still to do, "ending with giving the user their answer if they haven't had it":
-  asked only what remained, the model would write "the task is complete" of one whose every step
-  was done and whose answer had never been given, and then say it was ready for the next
-  instruction. Tasks that ran across a compaction finished three times of six with the first
-  wording and six of six with this. After compacting, Claude
-  Code puts back the files that were last read, whole: up to five, which is little of Claude's
-  context and most of this model's, so that the next step compacted again, and the next. Here they
-  get an eighth of the model's context between them, each cut to its start and end with a note.
+  every request has to carry a token made fresh each time the bridge starts, which is in a file only
+  Cinder Lite's own uid can read; nothing past a request's headers is read before the token is seen.
+- **Making it fit** (`Wire.kt`). `claude-offline` starts Claude Code with six tools, and the bridge
+  cuts each one's description to its opening lines and its arguments to the ones a phone has a use
+  for: Claude Code's Grep takes fifteen, and its Bash can run in the background or outside the
+  sandbox, all of it description the model would read on every turn. The instructions and the six
+  tools come to some 1,500 tokens (the tools 1,239 of them, as the model counts), and a first short
+  exchange to about 1,650.
+- **What the model is told.** Not the Claude tab's brief, which is written for Claude with a network
+  to install from, and not Claude Code's own system prompt either: that's some 7,000 characters
+  written for Claude, which a small model read on every turn and had to weigh against the little
+  that matters to it. `claude-offline` gives it a short one of its own in its place
+  (`offline-brief.md`), in the form Google asks for with this model: sections headed `##`, under 150
+  words. What it is, where it works and what's installed; to act through tools, one a turn, and go on
+  to the next while work remains; to answer in plain text and never through a command; and one line
+  on the network, which the app writes into every request by whether the phone has a connection
+  then. Nor is it told to sign its commits "Co-Authored-By: Claude Code", as Claude Code tells a
+  model at the top of every conversation: it isn't. And of Claude Code's note on where it's running,
+  the bridge leaves out the advice on downloaded archives and `curl` form values, written for Claude.
+- **A full context is compacted, where you can see it.** Claude Code is told the model's context
+  (never less than 32,000 tokens: told of a smaller one it compacts after every turn, and the bridge
+  refuses what doesn't fit anyway), so it compacts the conversation into a summary before it
+  outgrows the model, at about 17,000 tokens on a 32,768-token model. Its own way of doing that is
+  1,700 tokens of instructions for a long two-part write-up, asked for twice if the first isn't in
+  the form it wants: minutes for this model, in which it seemed to have hung. The bridge knows that
+  request and makes it a short one: a few lines asking for 300 words under four headings, no tools
+  offered, the answer put in the form Claude Code takes. After compacting, Claude Code puts back the
+  files that were last read, whole: up to five, which is little of Claude's context and most of this
+  model's. Here they get an eighth of the model's context between them, each cut to its start and
+  end with a note.
 - **Nothing is dropped without a word.** A long tool result (a file read, a build's output) may be
   cut to its start and end, with a note in it saying how much went, so the model knows to read the
   rest in parts. Turns never are: a request that still doesn't fit is refused, and Claude Code says
   *Context limit reached · /compact or /clear to continue*. The one exception is the summary itself,
   which has to be written from as much of the conversation as the model can read, and says how many
   turns it couldn't.
-- **`offline status` shows what the model was given.** Of the last request, and of the last one that
-  had anything cut: the tokens sent out of how many came, the tool results cut short, and the wait
-  for the first word. While a request is being answered it says what the model is doing and for how
-  long: reading a long prompt is most of a minute before the first word.
-- **Settings of its own.** `claude-offline` runs Claude Code with `CLAUDE_CONFIG_DIR=/root/.claude-offline`:
-  its own settings, history and conversations. `/model` saves a pick as "opus", "sonnet" or "fable"
-  (the entry it was listed under), which there means one of the phone's models; in Claude's own
-  settings it would change which of Claude's models your account runs on. Your first-run answers
-  and trusted folders are copied in once. Your Claude permissions, CLAUDE.md and hooks aren't used.
-- **What the model is told.** Not the Claude tab's brief, which is written for Claude with a network
-  to install from, and not Claude Code's own system prompt either: that's some 7,000 characters
-  written for Claude (which Claude models there are, a memory of files to keep, what fast mode is),
-  which a small model read on every turn and had to weigh against the little that matters to it.
-  `claude-offline` gives it a short one of its own in its place (`offline-brief.md`), in the form
-  Google asks for with this model: sections headed `##`, under 150 words, saying what to do and not
-  what not to. What it is, where it works and what's installed; to act through tools, one a turn, and
-  go on to the next while work remains; to answer in plain text and never through a command; and one
-  line on the network, which the app writes into every request by whether the phone has a
-  connection then. (Written once, when a session started, it left a session begun offline saying
-  it had no connection after the phone was back online: it wouldn't try the network again until
-  asked whether it had one.) The line alone isn't enough once the conversation has the model
-  saying it has no connection: so when a conversation that was offline finds the phone back online,
-  the bridge says so after the user's next message as well ("The phone has an internet connection
-  now."). Put four ways, a request for a web page was tried again once back online none of four
-  times without that, and three of four with it. Online, the line says to use `curl` for pages
-  and files you ask for, and `curl` is named among what's installed: asked about a web page as a
-  question ("what is the title of the page at example.com?"), the model would otherwise say it had
-  no way to browse the internet. Eight such requests, put eight ways, were gone to the network for
-  four times without that and eight with it. (Claude Code still asks you about the command.) It was set
-  against a longer one of ours on the phone, task by task (`tools/cinder-lab.py`), and did better: 15
-  of 16 against 7 of 8, in fewer turns, with no call it had no use for. Modules' own instructions
-  (Phone Use, App Development) aren't passed on, so it doesn't know their commands. Nor is it told
-  to sign its commits "Co-Authored-By: Claude Code", as Claude Code tells a model at the top of
-  every conversation: it isn't. And of Claude Code's note on where it's running, the bridge leaves
-  out the advice on handling downloaded archives and `curl` form values (some 560 characters,
-  written for Claude): this model is offline, and when it isn't you're asked about every network
-  command.
+- **Claude Code's notes go first.** Its own notes (where it's running, and the files it re-attaches
+  after a compaction) are put ahead of what a turn says, where Claude Code sends them after it:
+  otherwise the result of the call the model just made is followed by tens of thousands of
+  characters of files it read before, and what it reads last isn't what it's to act on.
 - **`/effort` is whether the model thinks first.** For Claude it's how hard to think; AICore's models
   have thinking on or off and nothing between. So of Claude Code's five levels, high and above turn it
   on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away
   (before the answer: AICore can hand over the start of the answer ahead of the end of the thinking).
-  Thinking is written at the model's writing speed, so it costs seconds a step; whether it buys
-  better answers `offline check` measures on the phone. A model starts at medium here (Claude Code's
-  own default is high), and `offline set thinking on|off` overrides `/effort` either way.
-- **What a session's requests share is read once.** Every request begins with Claude Code's system
-  prompt and its tools, some 5,000 tokens. Where the model has AICore's prefix cache (the stable one,
-  on a Pixel 10), AICore is asked to keep its reading of them; Google gives 2.1 s down to 0.5 s for
-  a 1,000-token prefix on a Pixel 9, and `offline check` measures it here: on a Pixel 10 Pro, 1.5 s
-  to the first word down to 0.3 s for those 5,000. Not with thinking on, or a picture in the
-  request, which the cache doesn't do. The model is also loaded as Claude Code starts up, so the
-  first request doesn't wait for it. The conversation itself is read again each time: naming it to
-  AICore (`sessionId`, which its one line on the matter says is used "in caching") was tried, and
-  saved nothing.
-- **Pictures are passed on.** These are multimodal models: an image attached to a message, or one the
-  Read tool gives back for an image file, goes to the model as an image, the latest ten of a
-  conversation (AICore's limit for a request). Documents aren't.
-- **Offline, a command that needs the internet isn't run.** The model is told to assume it's offline
-  and to ask first, and a small model doesn't always do as it's told: asked to look something up, it
-  reached for `curl`. So a hook of the session's (`offline-guard`, before each Bash command) asks
-  the app whether the phone has a connection, and without one refuses `curl`, `wget`, `apk add`,
-  `pip install`, `npm install`, `git clone` and their like before they run, with the reason, leaving
-  the model to tell you what it wanted. With a connection it does nothing, and Claude Code asks you
-  about the command as it would any other.
-- **A reply of nothing is asked for again.** The model sometimes stops without a word or a call.
-  Where that was found it had "said" its answer with an `echo` and been handed back what the echo
-  printed, and it answered that request with nothing every time. The bridge asks once more, telling
-  it what happened, and it answers: one more reading of the prompt, a few seconds. Heading it off
-  with a line after every tool's result ("carry on: answer the user, or call the tool you need
-  next") was tried, and made things worse: the model answered after the first of six files. The
-  request is kept, and `offline check empty` gives it to the model again, as it was and changed.
+  Thinking is written at the model's writing speed, so it costs seconds a step.
+- **What a session's requests share is read once.** Where the model has AICore's prefix cache (the
+  stable one, on a Pixel 10 Pro), AICore is asked to keep its reading of the instructions and tools:
+  there, 1.6 s to the first word down to 0.3 s for a 5,000-token prefix. Not with thinking on, or a
+  picture in the request, which the cache doesn't do. The model is also loaded as Claude Code starts
+  up, so the first request doesn't wait for it.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
-  described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
-  `offline set tools native|text|auto` picks. Claude Code names no sampling temperature, which
-  leaves the model at its own; `offline set temperature 0` (or any number to 1) sets one, and
-  `offline check six` sets the model's own, 0.2 and 0 side by side. Google's advice for choosing
-  tools on the phone is 0, and nothing over 0.4. Tried here, 0 did no better than the model's own
-  (7 of 8 tasks each), and 0.2 worse: the default is left alone.
-  Claude Code's own notes (where it's running, and the files it re-attaches after a compaction)
-  are put ahead of what a turn says, where Claude Code sends them after it: otherwise the result of
-  the call the model just made is followed by tens of thousands of characters of files it read
-  before, and what it reads last isn't what it's to act on. At temperature 0.2, where the six-file
-  task was going wrong, it finished three times of three with the notes ahead and one of five with
-  them after (`offline set notes asis` is Claude Code's order; `offline check six` sets the two
-  side by side).
-  Edit, Write, Glob, Grep), each with a short description and only the arguments a phone has a use
-  for: Claude Code's Grep takes fifteen, and its Bash can run in the background or outside the
-  sandbox, all of it description the model would read on every turn. `offline set toolset core`
-  shows the six whole, and `all` every tool Claude Code has; `offline check six` sets lean and core
-  side by side.
+  described in the prompt, with the model's `<tool_call>` blocks read back out of its reply. Either
+  way the model's own call markup is taken out of what it writes, and read as a call when AICore
+  didn't hand one over.
+- **Pictures** go to the model as pictures: one attached to a message, or one the Read tool gives
+  back for an image file, the latest ten of a conversation (AICore's limit for a request).
+- **Offline, a command that needs the internet isn't run.** A hook of the session's
+  (`offline-guard`, before each Bash command) asks the app whether the phone has a connection, and
+  without one refuses what can only mean the internet (`curl` or `wget` of something that isn't
+  this phone, `apk add`, `pip install`, `npm install`, `git clone` of a URL, a `git pull` or `push`)
+  before it runs, with the reason, leaving the model to tell you what it wanted. A command aimed at
+  the phone itself is let through, and so is anything it doesn't know. With a connection it does
+  nothing, and Claude Code asks you about the command as it would any other.
+- **A reply of nothing is asked for again**, once, with a line telling the model what happened.
+- **A request can always be given up on.** When Claude Code hangs up (Esc, or it has quit) the
+  bridge sees the connection close and stops the model, whether the request was waiting its turn,
+  being read or being answered. And the model is run where it can be walked away from: if AICore
+  gives no sign of life for ten minutes before its first word, or three minutes between words, the
+  request ends with an error and the next one gets its turn.
 
-#### Limits
+#### What was tried
 
-- **Only while Cinder Lite is on screen.** AICore refuses apps in the background, a foreground
-  service included. A request that arrives then waits for you to come back (up to half an hour).
-- **Every turn rereads the conversation.** AICore keeps its reading of the system prompt and tools
-  where the model can (above) and nothing of the conversation itself, so the wait before the first
-  word grows with the conversation. Measured on the Pixel 10 Pro with the preview models, full /
-  fast: 7 s / 3 s at 7,600 tokens, 16 s / 7 s at 15,000, 47 s / 21 s at 31,000, and roughly
-  20 s / 9 s where Claude Code compacts, at about 18,000. The stable full model reads about twice
-  as fast as the preview one.
-- **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
-  tasks, lost on long ones. Exact figures don't come through a compaction reliably: asked to read six
-  long files and add up a number from each, put five ways, it got the total right once or twice in
-  five, with a number swapped or made up in its summary, or the Read tool's line number taken for
-  the number in the line. It sees text and pictures; documents (PDFs) aren't passed on.
-- **AICore's quotas.** It limits how much each app may ask. Over the limit it says it's busy, and the
-  bridge asks again after two seconds, then four: a request that took seconds longer, and nothing
-  else to show for it, so `offline status` and `offline check` count the times. For testing, the
-  AICore app's Settings has *Bypass quota limits* (it applies to every app, so turn it off
-  afterwards).
-- **Not on iOS.**
+Kept here because each of these looks like an improvement and wasn't, or looks arbitrary and isn't.
+All on the Pixel 10 Pro's stable full model, November 2026, most with `tools/cinder-lab.py` (below);
+a conversation put the same way gets the same answer nearly every time, so each count is of
+different wordings, not repeats.
 
-#### What it adds to the app
+- **The summary's wording.** Its last heading asks for each step still to do, "ending with giving
+  the user their answer if they haven't had it". Asked only what remained, the model would write
+  "the task is complete" of one whose every step was done and whose answer had never been given.
+  Tasks across a compaction: 3 of 6 before, 6 of 6 after.
+- **The network line.** Written once, when a session started, it left a session begun offline
+  saying it had no connection after the phone was back online. Written into every request it still
+  wasn't enough once the conversation had the model saying so: a request for a web page was tried
+  again 0 times of 4. With "The phone has an internet connection now." after the user's next
+  message as well: 3 of 4.
+- **Naming `curl`.** Asked about a web page as a question, the model said it had no way to browse
+  the internet: 4 of 8 requests went to the network. With `curl` named among what's installed and a
+  line saying what it's for when online: 8 of 8.
+- **The instructions.** The present ones (after a review by Gemini of ours) against a longer set:
+  15 of 16 tasks against 7 of 8, in fewer turns.
+- **A line after every tool result** ("carry on: answer the user, or call the tool you need next"),
+  to head off replies of nothing: worse. The model answered after the first of six files.
+- **Temperature.** Google's advice for choosing tools on the phone is 0 to 0.2. Here 0 did no better
+  than the model's own (7 of 8 each), and 0.2 worse.
+- **Notes first.** At temperature 0.2, where the six-file task was going wrong: 3 of 3 with Claude
+  Code's notes ahead of what a turn says, 1 of 5 with them after.
+- **Naming the conversation to AICore** (`sessionId`, which its one line on the matter says is used
+  "in caching"): saved nothing.
+- **R8.** The shrunk build used to break Google's library, every lookup failing with a
+  `NullPointerException`: R8 removed a constructor ML Kit starts itself with, which
+  `proguard-rules.pro` now keeps.
 
-Unlike the other modules, part of this one is in the APK whether it's on or not: Google's ML Kit
-Prompt API is the only way an app reaches AICore, and it's a library, not a download.
-
-- **Size.** The release APK goes from 5.2 MB to 6.5 MB.
-- **License.** ML Kit is Google's, under the [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms),
-  not open source; see the notices in the APK.
-- **Google's own reporting, turned off.** ML Kit reports its use to Google (through Google's
-  `datatransport` library) and has no setting to stop it. The library sends with the uploaders an
-  app's manifest lists, of which ML Kit brings one; Cinder Lite's manifest takes that list out, so
-  each report is dropped as it's made: nothing is stored, nothing is sent, and the uploader's code
-  is never loaded. `offline status` says what the installed app has ("ML Kit's usage reports to
-  Google: off"), and `offline check` fails if a library update brings one back. ML Kit still starts
-  a little of itself with the app (a provider that only sets it up). What AICore records is a
-  different matter: it's part of Android, and nothing of Cinder Lite's.
+`tools/cinder-lab.py` is how a change to what the model is given is tried before it's built into
+the app: copied to the phone and run in the Shell (`python3 /sdcard/Download/cinder-lab.py`), it
+starts Claude Code as `claude-offline` does but through a small proxy of its own, which changes
+each request the way a variant says and passes it to the bridge. Each variant does the same tasks
+with the app as installed, and the report says which did better. Nothing on the phone changes.
 
 <br>
 
@@ -776,6 +819,12 @@ git clone https://github.com/hahnfeld/cinder-lite.git && cd cinder-lite/android
 ./gradlew assembleRelease
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
+
+**Tests.** `./gradlew :app:testDebugUnitTest` runs the unit tests, which are the Offline Model's:
+what the bridge makes of a request and of the model's answer (`WireTest`), the bridge itself over a
+real connection with a scripted engine in the model's place (`BridgeTest`), and the offline guard
+against its table of commands (`GuardTest`; `sh tools/guard-test.sh` runs the same table alone). The
+model can't be tested off a phone: `offline check`, in the Shell tab, is the test of that.
 
 **Signing.** Release builds are signed with the key named in `local.properties` (gitignored):
 
@@ -845,7 +894,8 @@ The APK bundles open-source components: proot (GPL-2.0), libtalloc (LGPL-3.0), l
 GPL-2.0; musl MIT; OpenSSL Apache-2.0; ca-certificates MPL-2.0; zlib), Termux terminal-view /
 terminal-emulator (Apache-2.0), the Kotlin standard library (Apache-2.0), the Shizuku API (MIT)
 and a subset of the Noto Sans Symbols 2 font (OFL-1.1). One part is not open source: Google's ML Kit
-Prompt API, for the Offline Model module, under the ML Kit Terms of Service. Exact versions, a
+Prompt API and the Play services libraries it brings, for the Offline Model module, under the ML Kit
+Terms of Service and the Android SDK License. Exact versions, a
 per-package license list, links to corresponding source and the full license texts are in
 [`app/src/main/assets/licenses/`](app/src/main/assets/licenses/THIRD-PARTY-NOTICES.md), which ships
 inside the APK.
