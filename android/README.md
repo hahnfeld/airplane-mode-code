@@ -747,7 +747,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   request is kept, and `offline check empty` gives it to the model again, as it was and changed.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
-  `offline set tools native|text|auto` picks. It's shown six of Claude Code's tools (Bash, Read,
+  `offline set tools native|text|auto` picks. Claude Code names no sampling temperature, which
+  leaves the model at its own; `offline set temperature 0` (or any number to 1) sets one, and
+  `offline check six` sets the model's own, 0.2 and 0 side by side. Google's advice for choosing
+  tools on the phone is 0, and nothing over 0.4. It's shown six of Claude Code's tools (Bash, Read,
   Edit, Write, Glob, Grep), each with a short description and only the arguments a phone has a use
   for: Claude Code's Grep takes fifteen, and its Bash can run in the background or outside the
   sandbox, all of it description the model would read on every turn. `offline set toolset core`

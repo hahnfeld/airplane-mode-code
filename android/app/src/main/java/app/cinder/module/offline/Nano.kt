@@ -357,7 +357,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     override fun set(key: String, value: String): String {
         val allowed = SETTINGS[key] ?: return "No such setting. There are: " +
             SETTINGS.entries.joinToString("; ") { "${it.key} (${it.value.joinToString(", ")})" }
-        if (value !in allowed && !(key == "limit" && value.toIntOrNull() != null))
+        if (value !in allowed && !(key == "limit" && value.toIntOrNull() != null) &&
+            !(key == "temperature" && value.toFloatOrNull()?.let { it in 0f..1f } == true))
             return "$key can be: ${allowed.joinToString(", ")}"
         prefs(ctx).edit().putString("offline.$key", value).apply()
         return "$key is now $value"
@@ -823,7 +824,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             // (Nor with a picture in the request, which the builder refuses outright.)
             if (!thinking && shown == 0 && (cacheSystem || cacheTools) && Feature.PREFIX_CACHING in model.features && setting("caching") != "off")
                 promptPrefix = PromptPrefix(cacheSystem, cacheTools)
-            chat.temperature?.let { temperature = it.coerceIn(0f, 1f) }
+            // How freely the model picks its words. Claude Code names no temperature, which leaves the model at its
+            // own, and Google's advice for choosing tools on the phone is 0 (and nothing over 0.4): offline set temperature.
+            (setting("temperature").toFloatOrNull() ?: chat.temperature)?.let { temperature = it.coerceIn(0f, 1f) }
             if (native && chat.tools.isNotEmpty()) setTools(chat.tools.map { FunctionDeclaration(it.name, it.description, schema(it.schema)) })
         }.build()
     }
@@ -1133,6 +1136,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "thinking" to listOf("effort", "on", "off"),
             // Whether AICore keeps its reading of the system prompt and tools between requests, where the model can.
             "caching" to listOf("auto", "off"),
+            // The model's sampling temperature: its own (auto), or a number from 0 to 1.
+            "temperature" to listOf("auto"),
             // Whether pictures in a conversation go to the model, or a line saying one was there.
             "images" to listOf("auto", "off"),
         )

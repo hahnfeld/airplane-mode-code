@@ -5,9 +5,9 @@ Run it in the Shell tab and stay on Cinder Lite: the model only answers while th
   offline check           every check, on the model a session would start on
   offline check MODEL     on another model, by its name in offline status (fast-preview…)
   offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
-  offline check six       only Claude Code reading six files across a compaction, six times over: three with
-                          the tools cut down to the arguments a phone needs (toolset lean) and three with
-                          every argument (toolset core), to see what the cut costs and saves
+  offline check six       only Claude Code reading six files across a compaction, six times over: twice each
+                          with the model at its own temperature, at 0.2 and at 0, to see what steadier
+                          sampling does (at 0 the two runs should come out the same)
   offline check empty     only the hunt for a reply of nothing: Claude Code reads six files, up to three
                           times over, and the request the model answers with nothing is given to it again,
                           as it was and changed, to see what makes it answer
@@ -370,31 +370,39 @@ def main():
     say(f"(this text is {per_token:.1f} characters to a token, as the model counts)")
 
     if sixes:
-        say("\nSix files across a compaction, three times each way (a minute or two a time)")
-        ways = (("lean", "the arguments a phone needs"), ("core", "every argument"))
-        was = s0["settings"].get("toolset", "lean")
-        found = {toolset: [] for toolset, _ in ways}
-        cost = {}
+        # One setting, tried at several values on the same task: what's set side by side changes with what's in question.
+        key, ways = "temperature", (("auto", "the model's own temperature"), ("0.2", "temperature 0.2"), ("0", "temperature 0"))
+        say(f"\nSix files across a compaction, twice each way (a minute or two a time)")
+        was = s0["settings"].get(key, ways[0][0])
+        runs = {value: [] for value, _ in ways}
         try:
-            for attempt in range(3):
-                for toolset, label in ways:
-                    setting("toolset", toolset)
+            for attempt in range(2):
+                for value, label in ways:
+                    setting(key, value)
                     before, after, result, events, took = six()
                     answer = str((result or {}).get("result"))
                     words = [w for w in secrets.values() if has(answer, w)]
                     compactions = len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"])
                     empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
-                    found[toolset].append(len(words))
-                    cost[toolset] = (after.get("last_request") or {}).get("tools_tokens") or cost.get(toolset)
+                    # Every call the model made, in order: only Read is asked for, and an answer given through Bash shows here.
+                    calls = [block.get("name") for e in events if e.get("type") == "assistant"
+                             for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"]
+                    other = [c for c in calls if c != "Read"]
+                    turns = (result or {}).get("num_turns")
+                    runs[value].append((len(words), turns, len(calls), len(other), empty, compactions))
                     mark("note", f"{label}, try {attempt + 1}", ("it didn't finish in 30 minutes" if result is None else
-                         f"{len(words)} of 6 code words, {result.get('num_turns')} turns in {took:.0f} s, {compactions} compaction{'' if compactions == 1 else 's'}") +
+                         f"{len(words)} of 6 code words, {turns} turns in {took:.0f} s, {compactions} compaction{'' if compactions == 1 else 's'}, "
+                         f"{len(calls)} calls" + (f" ({', '.join(other)} among them)" if other else "")) +
                          (f", answered nothing {empty} time{'' if empty == 1 else 's'}" if empty else "") +
                          ("" if len(words) == 6 else f": \"{' '.join(answer.split())[:110]}\""))
         finally:
-            setting("toolset", was)
-        for toolset, label in ways:
-            mark("note", f"{label} (toolset {toolset})", f"all six code words {sum(1 for n in found[toolset] if n == 6)} of {len(found[toolset])} times; " +
-                 (f"the tools cost {cost[toolset]:,} tokens of every request" if cost.get(toolset) else "what the tools cost wasn't counted"))
+            setting(key, was)
+        for value, label in ways:
+            done6 = sum(1 for r in runs[value] if r[0] == 6)
+            same = len(set(runs[value])) == 1
+            mark("note", f"{label}", f"all six code words {done6} of {len(runs[value])} times; "
+                 f"calls other than Read {sum(r[3] for r in runs[value])}, replies of nothing {sum(r[4] for r in runs[value])}; "
+                 f"the two runs {'went the same way' if same else 'differed'}")
         return done()
 
     if hunt:
