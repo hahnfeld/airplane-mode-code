@@ -4,14 +4,7 @@
 Run it in the Shell tab and stay on Cinder Lite: the model only answers while the app is on screen.
   offline check           every check, on the model a session would start on
   offline check MODEL     on another model, by its name in offline status (fast-preview…)
-  offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
-  offline check six       only Claude Code reading six files across a compaction, six times over, at the
-                          temperature it went wrong at (0.2): three with Claude Code's notes and re-attached
-                          files after what a turn says, as it sends them (notes asis), and three with them
-                          ahead of it (notes first, the default)
-  offline check empty     only the hunt for a reply of nothing: Claude Code reads six files, up to three
-                          times over, and the request the model answers with nothing is given to it again,
-                          as it was and changed, to see what makes it answer
+  offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction): a minute or two
 
 Each line is ok, FAIL, or note (something measured, or that depends on how good the model's answer was).
   A  the bridge and the model: ML Kit left nothing to report to Google with, a streamed reply, a tool call there and back, no call markup in the text
@@ -23,7 +16,7 @@ Each line is ok, FAIL, or note (something measured, or that depends on how good 
   F  the prefix cache: whether AICore keeping its reading of the system prompt and tools saves time
   G  pictures: that an image in the conversation reaches the model as one
 """
-import base64, json, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.request, zlib
+import base64, http.client, json, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.request, zlib
 
 BRIDGE = "/usr/local/libexec/offline-bridge"
 REPORT = "/sdcard/Download/cinder-offline-check.txt"
@@ -44,6 +37,20 @@ COMPACT = ("CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour tas
 
 report = None
 counts = {"ok": 0, "FAIL": 0, "note": 0}
+
+
+def finish():
+    """The last line, and the report put in place of the one before: only now, so that a check that
+    couldn't start leaves the last report as it was."""
+    global report
+    verdict = "FAILED" if counts["FAIL"] else "PASSED"
+    say(f"\nDone: {verdict}. {counts['ok']} ok, {counts['FAIL']} failed, {counts['note']} to note.")
+    if report:
+        report.close()
+        report = None
+        os.replace(REPORT + ".part", REPORT)
+        print("Saved to " + REPORT)
+    return 1 if counts["FAIL"] else 0
 
 
 def say(line=""):
@@ -72,27 +79,6 @@ def bridge():
         sys.exit("offline check: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite")
 
 
-def restore(before, key):
-    """Puts a setting back as [before] (an earlier status) had it: to its value if it had been set, and otherwise to no value, its default."""
-    setting(key, before["settings"].get(key, "default") if key in before.get("settings_set", [key]) else "default")
-
-
-def setting(key, value):
-    url, token = bridge()
-    request = urllib.request.Request(f"{url}/cinder/set?{key}={value}", method="POST", headers={"Authorization": "Bearer " + token})
-    return json.load(urllib.request.urlopen(request, timeout=60))["message"]
-
-
-def replay(how):
-    """Has the bridge give the model again the last request it answered with nothing: as it was, or changed in one way."""
-    url, token = bridge()
-    request = urllib.request.Request(f"{url}/cinder/replay?{how}", method="POST", headers={"Authorization": "Bearer " + token})
-    try:
-        return json.load(urllib.request.urlopen(request, timeout=300))
-    except (OSError, ValueError) as e:
-        return {"error": str(e)}
-
-
 def status():
     url, token = bridge()
     request = urllib.request.Request(url + "/cinder/status", headers={"Authorization": "Bearer " + token})
@@ -102,7 +88,7 @@ def status():
 class Answer:
     """One /v1/messages request, as Claude Code would make it: streamed, and read event by event."""
 
-    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048, effort=None):
+    def __init__(self, model, messages, system=None, tools=None, max_tokens=2048, effort=None, lab=None):
         url, token = bridge()
         body = {"model": model, "max_tokens": max_tokens, "stream": True, "messages": messages}
         if system:
@@ -111,6 +97,8 @@ class Answer:
             body["tools"] = tools
         if effort:
             body["output_config"] = {"effort": effort}   # as Claude Code sends /effort
+        if lab:
+            body["cinder"] = lab   # this request's own way of doing something, in place of a setting
         request = urllib.request.Request(url + "/v1/messages?beta=true", data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": "Bearer " + token, "content-type": "application/json", "anthropic-version": "2023-06-01"})
         self.http, self.error, self.text, self.calls, self.stop, self.events, self.input_tokens = 200, None, "", [], None, [], None
@@ -127,7 +115,24 @@ class Answer:
                 self.error = {"type": "unreadable", "message": ""}
             self.seconds = time.time() - started
             return
-        event, partial = None, {}
+        except (OSError, http.client.HTTPException) as e:
+            self.http, self.error, self.seconds = 0, {"type": "no answer", "message": str(e)}, time.time() - started
+            return
+        partial = {}
+        try:
+            self.read(response, started, partial)
+        except (OSError, http.client.HTTPException, ValueError, KeyError) as e:
+            self.error = {"type": "cut short", "message": f"{type(e).__name__}: {e}"}
+        for call in partial.values():
+            try:
+                call["input"] = json.loads(call.pop("json") or "{}")
+            except ValueError:
+                call["input"] = None
+            self.calls.append(call)
+        self.seconds = time.time() - started
+
+    def read(self, response, started, partial):
+        event = None
         for raw in response:
             line = raw.decode(errors="replace").rstrip("\n")
             if line.startswith("event: "):
@@ -152,14 +157,6 @@ class Answer:
                     self.stop = data["delta"]["stop_reason"]
                 elif event == "error":
                     self.error = data.get("error", {})
-        for call in partial.values():
-            try:
-                call["input"] = json.loads(call.pop("json") or "{}")
-            except ValueError:
-                call["input"] = None
-            self.calls.append(call)
-        self.seconds = time.time() - started
-
     @property
     def refused(self):
         return self.http != 200 or self.error is not None
@@ -228,35 +225,45 @@ def has(text, word):
 
 
 def main():
-    global report
-    args = [a for a in sys.argv[1:]]
+    args = sys.argv[1:]
     if args[:1] in (["-h"], ["--help"], ["help"]):
         print(__doc__.strip())
         return 0
-    quick = "quick" in args
-    hunt = "empty" in args
-    sixes = "six" in args
-    wanted = next((a for a in args if a not in ("quick", "empty", "six")), None)
     try:
-        report = open(REPORT, "w")
+        return run("quick" in args, next((a for a in args if a != "quick"), None))
+    except KeyboardInterrupt:
+        mark("FAIL", "stopped before the end", "Ctrl-C")
+    except subprocess.TimeoutExpired as e:
+        mark("FAIL", "the check couldn't go on", f"{e.cmd[0]} didn't finish in {e.timeout:.0f} s")
+    except (OSError, http.client.HTTPException, ValueError, KeyError) as e:
+        # The bridge stopped answering, or answered something this can't read: the app was closed or restarted, most likely.
+        mark("FAIL", "the check couldn't go on", f"{type(e).__name__}: {e}. Is Cinder Lite still open, with Offline Model on?")
+    return finish()
+
+
+def run(quick, wanted):
+    global report
+    s = s0 = status()
+    try:
+        report = open(REPORT + ".part", "w")
     except OSError:
         report = None
-
-    s = s0 = status()
     ready = [m for m in s["models"] if m["status"] == "ready"]
     model = next((m for m in ready if wanted in (m["word"], m["id"])), None) if wanted else next((m for m in ready if m["id"] == s["configured"]), None)
     say("Cinder Lite offline check, " + time.strftime("%Y-%m-%d %H:%M"))
     for line in s.get("environment", []):
         say(line)
     if not model:
-        say(f"FAIL  no model to check: {wanted or s['configured']} isn't ready. Ready: {', '.join(m['word'] for m in ready) or 'none'}")
-        return 1
+        mark("FAIL", "no model to check", f"{wanted or s['configured']} isn't ready. Ready: {', '.join(m['word'] for m in ready) or 'none'}")
+        return finish()
     limit = model["token_limit"] or 0
     say(f"Model: {model['label']} ({model['id']}), {model['name']}, {limit:,} tokens, {', '.join(model['features'])}")
+    changed = [f"{k} {s['settings'][k]}" for k in s.get("settings_set", []) if k in s["settings"]]
+    say("Settings: " + (", ".join(changed) + " (the rest at their defaults)" if changed else "all at their defaults"))
     if not s["on_screen"]:
-        say("FAIL  Cinder Lite isn't on screen, so the model won't answer: run this from the Shell tab and stay on it")
-        return 1
-    say("This takes several minutes. Stay on Cinder Lite until it says Done.")
+        mark("FAIL", "Cinder Lite isn't on screen, so the model won't answer", "run this from the Shell tab and stay on it")
+        return finish()
+    say(f"This takes {'a minute or two' if quick else 'several minutes'}. Stay on Cinder Lite until it says Done.")
     name = model["id"]
     word = model["word"]
 
@@ -290,39 +297,13 @@ def main():
             ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800)
         return before, status(), result, events, took
 
-    def experiment(before, after):
-        """
-        If the model answered a request of that task with nothing: what the request was, and whether the model
-        answers it given again, as it was and changed in one way, three times each. False if it didn't happen.
-        """
-        kept = after.get("last_empty")
-        if after.get("empty_replies", 0) == before.get("empty_replies", 0) or not kept:
-            return False
-        mark("note", "the request the model answered with nothing", f"at {kept['at']}: {kept['tokens']:,} tokens, {kept['turns']} turns; "
-             f"AICore's reason: {kept['why']}; the model wrote {kept['raw_chars']} characters" + (f": {kept['raw_head']!r}" if kept["raw_chars"] else ""))
-        for turn in kept["shape"]:
-            say(f"      {turn['who']}:")
-            for piece in turn["pieces"]:
-                say(f"        {piece['kind']}, {piece['chars']:,} characters: {piece['head']}")
-        say("      what its last turn says, apart from the files and notes around it:")
-        for line in (kept["said"] or "(nothing)").splitlines():
-            say("        " + line)
-        for how, label in (("asis", "given again as it was"), ("last", "with what the turn says moved to the turn's end"),
-                           ("result", "with the tool's result moved to the turn's end"), ("closed", "with a line at its end saying to carry on")):
-            tries = []
-            for _ in range(3):
-                tries.append(replay(how))
-                if "empty" not in tries[-1]:
-                    break
-            if "empty" not in tries[-1]:
-                mark("note", label, "not tried: " + str(tries[-1].get("skipped") or tries[-1].get("error")))
-                continue
-            nothing = [t for t in tries if t["empty"]]
-            answers = [t["answer"].strip()[:70] for t in tries if not t["empty"]]
-            mark("note", label, f"nothing {len(nothing)} of {len(tries)} times, about {sum(t['ms'] for t in tries) / len(tries) / 1000:.0f} s each" +
-                 (f"; it wrote {nothing[0]['raw_chars']} characters ({nothing[0]['why']})" if nothing else "") +
-                 (f"; an answer: \"{answers[0]}\"" if answers else ""))
-        return True
+    def oversize(size):
+        """Whether a conversation made to be over the model's limit is: said in passing, and only a failure if it isn't."""
+        if size > limit:
+            say(f"      (tried with a conversation of {size:,} tokens, against the model's {limit:,})")
+        else:
+            mark("FAIL", "couldn't make a conversation over the model's limit to try this with", f"{size:,} tokens, against {limit:,}")
+        return size > limit
 
     def busy_note(entry):
         """A note for a timing, if the request it timed (its entry in offline status) was one AICore put off first."""
@@ -335,11 +316,7 @@ def main():
         if busy:
             mark("note", "AICore said it was busy, and was asked again after a wait", f"{busy} time{'' if busy == 1 else 's'} during this check: "
                  "its quota for this app, most likely. Each adds 2 s or more to a timing above; the AICore app's Settings has Bypass quota limits, for testing")
-        say(f"\nDone: {counts['ok']} ok, {counts['FAIL']} failed, {counts['note']} to note.")
-        if report:
-            report.close()
-            print("Saved to " + REPORT)
-        return 1 if counts["FAIL"] else 0
+        return finish()
 
 
     # ---------------- A: the bridge and the model
@@ -385,64 +362,6 @@ def main():
     per_token = 16000 / max(1, long - short)
     say(f"(this text is {per_token:.1f} characters to a token, as the model counts)")
 
-    if sixes:
-        # One setting, tried at several values on the same task: what's set side by side changes with what's in question.
-        # (At temperature 0.2 the model twice stopped a file short after the compaction, where at its own and at 0 it didn't.)
-        fixed = {"temperature": "0.2"}
-        key, ways = "notes", (("asis", "Claude Code's notes after, as it sends them"), ("first", "its notes first"))
-        say(f"\nSix files across a compaction, three times each way, with {', '.join(f'{k} {v}' for k, v in fixed.items())} (a minute or two a time)")
-        runs = {value: [] for value, _ in ways}
-        try:
-            for k, v in fixed.items():
-                setting(k, v)
-            for attempt in range(3):
-                for value, label in ways:
-                    setting(key, value)
-                    before, after, result, events, took = six()
-                    answer = str((result or {}).get("result"))
-                    words = [w for w in secrets.values() if has(answer, w)]
-                    compactions = len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"])
-                    empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
-                    # Every call the model made, in order: only Read is asked for, and an answer given through Bash shows here.
-                    calls = [block.get("name") for e in events if e.get("type") == "assistant"
-                             for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"]
-                    other = [c for c in calls if c != "Read"]
-                    turns = (result or {}).get("num_turns")
-                    runs[value].append((len(words), turns, len(calls), len(other), empty, compactions))
-                    mark("note", f"{label}, try {attempt + 1}", ("it didn't finish in 30 minutes" if result is None else
-                         f"{len(words)} of 6 code words, {turns} turns in {took:.0f} s, {compactions} compaction{'' if compactions == 1 else 's'}, "
-                         f"{len(calls)} calls" + (f" ({', '.join(other)} among them)" if other else "")) +
-                         (f", answered nothing {empty} time{'' if empty == 1 else 's'}" if empty else "") +
-                         ("" if len(words) == 6 else f": \"{' '.join(answer.split())[:110]}\""))
-                    if result is not None and len(words) < 6:
-                        # What the model had to go on after the compaction: the summary it wrote itself.
-                        say("      the summary it was working from:")
-                        for line in ((after.get("last_summary") or {}).get("text") or "(not kept)").splitlines():
-                            say("        " + line[:500])
-        finally:
-            for k in (key, *fixed):
-                restore(s0, k)
-        for value, label in ways:
-            done6 = sum(1 for r in runs[value] if r[0] == 6)
-            same = len(set(runs[value])) == 1
-            mark("note", f"{label}", f"all six code words {done6} of {len(runs[value])} times; "
-                 f"calls other than Read {sum(r[3] for r in runs[value])}, replies of nothing {sum(r[4] for r in runs[value])}; "
-                 f"the runs {'went the same way' if same else 'differed'}")
-        return done()
-
-    if hunt:
-        say("\nA reply of nothing: Claude Code reads six files, until the model answers a request with nothing")
-        for attempt in range(3):
-            before, after, result, _, took = six()
-            empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
-            mark("note", f"try {attempt + 1}", ("it didn't finish in 30 minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s") +
-                 f"; the model answered nothing {empty} time{'' if empty == 1 else 's'}")
-            if experiment(before, after):
-                break
-        else:
-            mark("note", "the model answered every request in three tries", "so there was nothing to give it again")
-        return done()
-
     # ---------------- B: nothing dropped without a word
     say("\nB. Nothing is dropped without a word")
     talk, size = conversation(name, 12000, per_token, "Remember this for later: the code word is MARIGOLD.",
@@ -456,7 +375,7 @@ def main():
     before = status()["requests"]
     talk, size = conversation(name, int(limit * 1.3), per_token, "Remember this for later: the code word is MARIGOLD.",
                               "What was the code word I gave you at the very start?")
-    if check("(a conversation the model counts as over its limit, to try that with)", size > limit, f"{size:,} tokens, against {limit:,}"):
+    if oversize(size):
         over = Answer(name, talk, max_tokens=64)
         refused = over.http == 400 and (over.error or {}).get("type") == "invalid_request_error" and "prompt is too long" in (over.error or {}).get("message", "")
         check("a conversation too long for the model is refused, not cut down", refused and status()["requests"] == before,
@@ -509,7 +428,7 @@ def main():
     check("offline status says what the model is doing meanwhile", any("reading" in d or "writing" in d for d in seen), ", ".join(sorted(set(seen))) or "nothing seen")
     if not quick:
         talk, size = conversation(name, int(limit * 1.3), per_token, "My goal: build a kite named HERON.", COMPACT)
-        if check("(a conversation over the limit, to summarise)", size > limit, f"{size:,} tokens, against {limit:,}"):
+        if oversize(size):
             full = Answer(name, talk, max_tokens=2048)
             it = status().get("last_summary") or {}
             check("a conversation too long to read is still summarised, and the summary says what it couldn't cover",
@@ -518,12 +437,15 @@ def main():
 
     # ---------------- D: Claude Code itself
     say("\nD. Claude Code, through claude-offline")
-    dry = subprocess.run(["claude-offline", word], env=dict(os.environ, CLAUDE_OFFLINE_DRY="1"), capture_output=True, text=True, timeout=180)
     try:
+        dry = subprocess.run(["claude-offline", word], env=dict(os.environ, CLAUDE_OFFLINE_DRY="1"), capture_output=True, text=True, timeout=180)
+        said = (dry.stderr or dry.stdout).strip()[:200]
         would = json.loads(dry.stdout[dry.stdout.index("{"):])
+    except subprocess.TimeoutExpired:
+        would, said = None, "it didn't answer in three minutes"
     except ValueError:
         would = None
-    if check("claude-offline has a session to start", would is not None, (dry.stderr or dry.stdout).strip()[:200] if would is None else would["model"]):
+    if check("claude-offline has a session to start", would is not None, said if would is None else would["model"]):
         env = would["env"]
         told = int(env.get("CLAUDE_CODE_MAX_CONTEXT_TOKENS", 0))
         # offline set limit, if the user has set one, is the context to work within; and never less than 32,000 (see claude-offline).
@@ -553,12 +475,20 @@ def main():
         check("the phone is online: a command that needs the internet is left for you to allow", fetches == "pass", f"curl: {fetches}")
     else:
         check("the phone is offline: a command that needs the internet is refused, with the reason", fetches == "deny", f"curl: {fetches}")
+    # And what it would do with the phone offline, whichever it is now: its own table of commands, each one
+    # asked of it with a bridge that says "offline" (offline-guard-test).
+    try:
+        table = subprocess.run(["sh", GUARD + "-test", GUARD], capture_output=True, text=True, timeout=120)
+        said = (table.stdout.strip().splitlines() or [table.stderr.strip()[:200] or "it printed nothing"])
+        check("offline, the guard refuses what needs the internet and nothing else: its table of cases", table.returncode == 0, "; ".join(said[-4:])[:400])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        check("offline, the guard refuses what needs the internet and nothing else: its table of cases", False, str(e)[:200])
 
     os.makedirs(WORK, exist_ok=True)
     result, _, took = claude("Run this exact command with the Bash tool: echo cinder-check-works . Then tell me what it printed.", "Bash", 600)
     check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "cinder-check-works"),
           "it didn't finish in ten minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s: \"{str(result.get('result')).strip()[:80]}\"")
-    # Claude Code's own system prompt, written for Claude and five times the size, is left out: the model gets the module's.
+    # Claude Code's own system prompt, written for Claude and several times the size, is left out: the model gets the module's.
     ran = status().get("last_request") or {}
     told_chars = ran.get("system_chars")
     if ran.get("sent_tokens"):
@@ -569,8 +499,6 @@ def main():
     if "advice_chars" in ran:
         mark("ok" if ran["advice_chars"] else "note", "Claude Code's advice on downloads, written for Claude, is left out of what the model reads",
              f"{ran['advice_chars']:,} characters" if ran["advice_chars"] else "none found: Claude Code may word it differently now")
-    if ran.get("tools_tokens"):
-        mark("note", "what the tools cost the model, of every request", f"{ran['tools_tokens']:,} tokens for Claude Code's six, with toolset {status()['settings'].get('toolset', 'lean')}")
     if told_chars is not None:
         check("the model is given the module's instructions and not Claude Code's as well", 0 < told_chars < 3000, f"a system prompt of {told_chars:,} characters")
     if not quick:
@@ -597,7 +525,6 @@ def main():
         mark("ok" if len(found) == 6 else "note", "what was read before the compaction came through it", f"{len(found)} of 6 code words in its answer: \"{answer.strip()[:160]}\"")
         check("no turn was dropped along the way", not (after.get("last_request") or {}).get("turns_dropped"),
               f"{after['requests'] - before['requests']} requests; {after['requests_trimmed'] - before['requests_trimmed']} had a file or result cut, with a note of it")
-        experiment(before, after)
 
     # ---------------- E: effort
     say("\nE. Effort")
@@ -631,19 +558,17 @@ def main():
         # A system prompt and a tool the size of Claude Code's, and a question that changes: what a session's requests share.
         rules = "You are a careful assistant. Keep these notes in mind.\n" + filler(int(5000 * per_token), 41)
 
-        def ask(n):
-            a = Answer(name, [{"role": "user", "content": f"Question {n}: reply with the single word READY."}], system=rules, tools=[BASH], max_tokens=64)
+        # (Whether a request uses the cache is the request's to say here: a setting changed for the test would stay
+        # changed if the test were stopped halfway.)
+        def ask(n, cache=True):
+            a = Answer(name, [{"role": "user", "content": f"Question {n}: reply with the single word READY."}], system=rules, tools=[BASH],
+                       max_tokens=64, lab=None if cache else {"caching": "off"})
             return a, (status().get("last_request") or {})
 
-        try:
-            setting("caching", "off")
-            ask(0)                              # so that loading the model isn't in what's timed
-            without, sent = ask(1)
-            setting("caching", "auto")
-            first, made = ask(2)                # makes the cache
-            again, used = ask(3)                # and this one can use it
-        finally:
-            restore(s0, "caching")
+        ask(0, cache=False)                 # so that loading the model isn't in what's timed
+        without, sent = ask(1, cache=False)
+        first, made = ask(2)                # makes the cache
+        again, used = ask(3)                # and this one can use it
         if check("requests are answered with the cache on", not without.refused and not first.refused and not again.refused and has(again.text, "ready"),
                  next((a.why() for a in (without, first, again) if a.refused), f"{sent.get('sent_tokens', 0):,} tokens each")):
             # Less whatever of each was a wait AICore imposed (its quota for the app), which is no part of reading the prompt.

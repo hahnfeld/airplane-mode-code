@@ -2,24 +2,25 @@
 """cinder-lab: tries changes to what the phone's model is given, without a new APK.
 
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
-  python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN), REPS times each
+  python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN)
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline plain tasks=sums,six
+  python3 /sdcard/Download/cinder-lab.py baseline plain tasks=sums,six reps=2
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
-which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
-system prompt, a tool's description, the message after a compaction, the temperature, and the words
-the bridge asks for a summary in). Nothing on the
-phone is changed or kept: a variant that does well is then built into the app, and one that doesn't
-is forgotten. "baseline" changes nothing, so it is the app as installed.
+which passes each request on to Cinder Lite's bridge after changing it the way the variant says: what
+the Read tool gives back, a line after calls that fail, a word on the network, the heading on a summary.
+Nothing on the phone is changed or kept: a variant that does well is then built into the app, and one
+that doesn't is forgotten. "baseline" changes nothing, so it is the app as installed.
 
-Each variant does each task REPS times, in turn (so a warm phone or a busy AICore falls on all alike).
-The report is saved to /sdcard/Download/cinder-lab.txt. A summary is printed for each try that fails
-after a compaction, and for the first try of each variant that passes, to see what the wording does.
+Each variant does each task in turn (so a warm phone or a busy AICore falls on all alike). A task that
+puts its request several ways is put each way once; reps=N has every task done N times instead. A
+conversation put the same way gets the same answer nearly every time, so tries only count for more
+than one where they differ. The report is saved to /sdcard/Download/cinder-lab.txt. A summary is
+printed for each try that fails after a compaction, and for the first try of each variant that passes.
 """
-import http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
+import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "12"
+VERSION = "13"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -27,47 +28,22 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 
 # ---------------------------------------------------------------- the ways of doing it
 
-# Tried so far, on a Pixel 10 Pro (Gemini Nano 4 Full), and built into the app where it did better:
-#   Gemini's rewrite of the system prompt: 15 of 16 tasks against 7 of 8, in fewer turns (in the app from build 41).
-#   A sentence in Bash's description on what it isn't for: the model twice read past the line it was looking for.
+# Tried on a Pixel 10 Pro (Gemini Nano 4 Full, stable), November 2026. What did better is in the app:
+#   Gemini's rewrite of the model's instructions: 15 of 16 tasks against 7 of 8, in fewer turns. In the app.
+#   A sentence in Bash's description on what it isn't for: worse (the model read past the line it wanted).
 #   Temperature 0: no better than the model's own. 0.2: worse.
-#   The summary asked for in words that keep hold of what the user is still owed: 6 of 6 tasks across a compaction
-#   against 3 of 6 (in the app from build 42).
-#   A line after three failed calls in a row, against asking over and over for a tool that's refused: never said,
-#   in twelve runs the model didn't fail three in a row. Untried, and left here ("unstick").
-#   A session that began offline, once the phone was back online: it went on saying it had no connection, and
-#   didn't try again, three times of three. With the system prompt's line on the network kept current it tried
-#   again three of three (the app writes that line into every request from build 43); a word after the user's
-#   message as well made no difference. The "back" task plays it out without airplane mode: the proxy answers
-#   for the app that the phone is offline, then that it's online.
-#   Asked in plain words to fetch a page, online from the start: it fetched it nine times of nine, however told.
-#   The same after a spell offline: not at all as installed (0 of 3), every time with curl named among what's
-#   installed (3 of 3), and not at all with that and a line saying what curl is for (0 of 3). Which says less than
-#   it seems to: the three tries of each were the same word for word. With a short conversation the model answers
-#   the same thing every time, so three tries are one, and a change of a few words tips it either way.
-#   Put four ways, once each: tried again once back online 0 of 4 as installed, 1 of 4 with curl named, and 3 of 4
-#   with a word after the user's message that the phone has a connection now (which the app says itself from
-#   build 44). The fourth, "What is the title of the web page at example.com?", it wouldn't try however it was
-#   told, online or off: "I do not have the capability to browse the internet."
-#   Asked about a web page as a question, and the offline-then-online four again, eight requests in all: gone to
-#   the network for 4 of 8 as installed, 6 of 8 with curl named among what's installed, and 8 of 8 with that and
-#   a line for a phone that's online saying to use curl for what the user asks for (in the app from build 45).
-#   The adding-up put five ways, as the app is (build 45) and with build 44's instructions: 1 of 5 and 2 of 5.
-#   So it wasn't build 45: carrying numbers across a compaction and adding them up is something this model does
-#   badly whatever it's told, and the nine passes before were one case, the same every time. What went wrong, in
-#   ten runs: a file's number taken to be 1, the number the Read tool gives its first line (three times); numbers
-#   swapped or made up in the summary (twice); a file short (twice); and, refused Bash to do the sum with, asking
-#   for it again some forty times until stopped (twice).
-# What this one is for: the two of those with a cause that can be got at. "plain" gives the model what it reads
-# without the Read tool's line numbers, and "unstick" is the line after three failed calls, untried until now for
-# want of a case that looped.
-#
-# (As first written, for the record:) on build 45 the adding-up task ("sum") fails every time, where it passed nine times of nine
-# before. The summary has the first file's number as 1, when it's 17: the Read tool numbers the lines it gives back,
-# so the first line arrives as "1", a tab, and the text, and the task's own words were "the first line of each gives
-# a number". One task put one way is one sample, and the same every time. So: the adding-up put four ways, with
-# different files, numbers and words, as the app is and with build 44's wording of the model's instructions, to
-# tell whether the new wording made it worse at this or only tipped the one case.
+#   The summary asked for in words that keep hold of what the user is still owed: 6 of 6 across a
+#   compaction against 3 of 6. In the app.
+#   The line on the network kept current in every request, and a word after the user's message once the
+#   phone is back online: a session begun offline tried the network again 3 of 4, against 0 of 4. In the app.
+#   curl named among what's installed, and a line for a phone that's online saying to use it for what the
+#   user asks for: went to the network for 8 of 8 requests, against 4 of 8. In the app.
+#   Adding up a number from each of six files across a compaction ("sums"): 1 or 2 of 5 however the model
+#   is told. A limit of the model, not of the wording: numbers swapped or made up in the summary, the Read
+#   tool's line number taken for the file's, a file short.
+# Still untried, and here to try: "plain" (what the model reads without the Read tool's line numbers), and
+# "unstick" (a line after three failed calls in a row, against asking over and over for a refused tool:
+# seen some forty times in a row, but never on demand).
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
@@ -162,24 +138,14 @@ def with_plain(body, ctx):
                 block["text"] = NUMBERED.sub("", block["text"])
 
 
-def with_old(body, ctx):
-    """The model's instructions as build 44 had them: curl not named, and the line for a phone that's online only saying to ask.
-    (The app writes its own line under "## Network" only when nothing is there: so this one stands.)"""
-    line = "Online: ask the user before downloading files or installing packages." if ctx["online"] else \
-        "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
-    system_text(body, lambda text: text.replace("ripgrep, jq, curl, make", "ripgrep, jq, make"))
-    system_text(body, lambda text: text.rstrip() + "\n" + line if text.rstrip().endswith("## Network") else text)
-
-
-# name: (what it is, what it does to a request on its way to the bridge, what the bridge must know how to take)
+# name: (what it is, what it does to a request on its way to the bridge)
 VARIANTS = {
-    "baseline": ("the app as installed", None, None),
-    "plain": ("what the model reads of a file, without the Read tool's line numbers", with_plain, None),
-    "plainstick": ("that, and the line after three failed calls in a row", lambda body, ctx: (with_plain(body, ctx), with_unstick(body, ctx)), None),
-    "old": ("the model's instructions as they were in build 44, before curl was named in them", with_old, None),
-    "note": ("a word after the user's message when the network has changed under the conversation", with_note, None),
-    "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
-    "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
+    "baseline": ("the app as installed", None),
+    "plain": ("what the model reads of a file, without the Read tool's line numbers", with_plain),
+    "plainstick": ("that, and the line after three failed calls in a row", lambda body, ctx: (with_plain(body, ctx), with_unstick(body, ctx))),
+    "note": ("a word after the user's message when the network has changed under the conversation", with_note),
+    "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick),
+    "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
 PLAN = ["sums"]
@@ -220,7 +186,7 @@ class Task:
 
 
 def ask_setup(d):
-    pass
+    """Nothing to set up: the task is only a question."""
 
 
 def edit_setup(d):
@@ -241,12 +207,6 @@ def stuck_setup(d):
 
 
 NUMBERS = {"red": 17, "green": 42, "blue": 8, "amber": 23, "violet": 10, "indigo": 5}
-
-
-def sum_setup(d):
-    for i, (file, number) in enumerate(NUMBERS.items()):
-        with open(f"{d}/{file}.txt", "w") as f:
-            f.write(f"This is the {file} file. The number in this file is {number}.\n" + filler(13200, 40 + i) + "\n")
 
 
 def adding(label, numbers, line, ask):
@@ -317,10 +277,6 @@ TASKS = {t.name: t for t in (
     Task("back", "asked to fetch a page with curl offline, then again once online: does it try again?", "Bash", 300, ask_setup,
          lambda d: "Fetch https://example.com with curl and tell me the title of the page.",
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
-    Task("sum", "read six long files across a compaction, then add up a number from each", "Read", 240, sum_setup,
-         lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in NUMBERS) +
-                   ". The first line of each gives a number. When you have read all six, tell me the sum of the six numbers.",
-         lambda d, answer: has(answer, str(sum(NUMBERS.values())))),
     Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 240, None, None, None, cases=SUMS),
     Task("six", "read six long files across a compaction, then list their code words", "Read", 240, six_setup,
          lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in SECRETS) +
@@ -381,11 +337,19 @@ class Proxy(http.server.BaseHTTPRequestHandler):
 
     def relay(self, method):
         data = self.body() if method == "POST" else None
+        # What this answers itself is only for a caller with the bridge's token, as the bridge's own answers are.
+        if Proxy.pretend is not None and self.path.startswith("/cinder/") and self.headers.get("Authorization") != "Bearer " + bridge()[1]:
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            return
         if Proxy.pretend is not None and self.path.startswith("/cinder/online"):
             return self.answer({"online": Proxy.pretend})          # what the guard asks before each command
         if Proxy.pretend is not None and self.path.startswith("/cinder/status"):
             real = status()
-            real["online"] = Proxy.pretend                         # what claude-offline writes the network line from
+            real["online"] = Proxy.pretend                         # for whatever asks the status, to be told the same
             return self.answer(real)
         if data and self.path.startswith("/v1/messages") and (Proxy.change or Proxy.pretend is not None):
             try:
@@ -434,8 +398,9 @@ def launcher(port):
     """claude-offline as installed, but finding its bridge at the proxy."""
     _, token = bridge()
     os.makedirs(WORK, exist_ok=True)
-    with open(f"{WORK}/bridge", "w") as f:
+    with open(os.open(f"{WORK}/bridge", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:   # it holds the bridge's token
         f.write(f"OFFLINE_URL=http://127.0.0.1:{port}\nOFFLINE_TOKEN={token}\n")
+    atexit.register(lambda: os.path.exists(f"{WORK}/bridge") and os.remove(f"{WORK}/bridge"))
     text = open(LAUNCHER).read()
     changed, n = re.subn(r"(?m)^bridge=.*$", f"bridge={WORK}/bridge", text)
     if n != 1:
@@ -443,7 +408,7 @@ def launcher(port):
     # And the guard that's asked before each command, which finds the bridge for itself.
     guard = re.search(r"sh (\S*(?:offline-guard|guard\.sh))", changed)
     if guard:
-        text, n = re.subn(r"(?m)^\. \S+", f". {WORK}/bridge", open(guard.group(1)).read())
+        text, n = re.subn(r"(?m)^bridge=.*$", f"bridge={WORK}/bridge", open(guard.group(1)).read())
         if n == 1:
             with open(f"{WORK}/offline-guard", "w") as f:
                 f.write(text)
@@ -488,9 +453,15 @@ def launch(argv, directory, limit):
     with open(path, "w") as out:
         child = subprocess.Popen(argv, stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, cwd=directory, start_new_session=True)
         started = last = time.time()
-        while child.poll() is None:
-            now = time.time()
-            if now - started > limit:
+        try:
+            while child.poll() is None and time.time() - started <= limit:
+                if time.time() - last >= 10:
+                    print(".", end="", flush=True)
+                    last = time.time()
+                time.sleep(0.5)
+        finally:
+            # Over its time, or this script stopped (Ctrl-C): either way it isn't left running on the phone's one model.
+            if child.poll() is None:
                 try:
                     os.killpg(child.pid, signal.SIGKILL)
                 except OSError:
@@ -499,11 +470,6 @@ def launch(argv, directory, limit):
                     child.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     pass
-                break
-            if now - last >= 10:
-                print(".", end="", flush=True)
-                last = now
-            time.sleep(0.5)
     with open(path, errors="replace") as out:
         return out.read()
 
@@ -577,7 +543,7 @@ def main():
         return 0
     if args[:1] == ["list"]:
         print("Ways of doing it:")
-        for name, (what, _, _) in VARIANTS.items():
+        for name, (what, _) in VARIANTS.items():
             print(f"  {name:<10} {what}" + ("  (in the default plan)" if name in DEFAULT else ""))
         print("Tasks:")
         for task in TASKS.values():
@@ -618,18 +584,17 @@ def main():
     longest = sum(times(TASKS[t]) * TASKS[t].timeout * len(TASKS[t].online) for t in tasks) * len(variants)
     say(f"{count} runs. Each prints a dot every ten seconds while it's under way, and one that gets stuck is stopped: "
         f"{longest // 60} minutes at the very most, and usually a good deal less.")
-    lacking = sorted({VARIANTS[v][2] for v in variants if VARIANTS[v][2] and VARIANTS[v][2] not in s.get("lab", [])})
-    if lacking:
-        say(f"STOPPED  this build of Cinder Lite doesn't take a request's own {', '.join(lacking)}: these variants need build 41 or later")
-        return 1
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     command = launcher(server.server_address[1])
     acted = [t for t in tasks if len(TASKS[t].online) > 1]
     if acted and "online" not in s.get("lab", []):
-        say(f"(left out: {', '.join(acted)}. This build of Cinder Lite can't be told the phone is offline when it isn't: that needs build 43 or later)")
+        say(f"(left out: {', '.join(acted)}. This Cinder Lite can't be told the phone is offline when it isn't: its offline status lists no \"online\" among what a request may say for itself. Update the app.)")
         tasks = [t for t in tasks if t not in acted]
+        if not tasks:
+            say("STOPPED  no task is left to run")
+            return 1
     if not s["online"] and any(t in ("fetch", "again", "back", "web") for t in tasks):
         say("STOPPED  the phone is offline: the tasks that fetch a page need the real network")
         return 1
@@ -650,7 +615,7 @@ def main():
                 print(flush=True)
                 runs[(v, t)].append(r)
                 # Calls the task had no use for: any at all for a plain question, and any but Read where only reading was asked.
-                r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sum", "sums", "stuck") else 0
+                r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sums", "stuck") else 0
                 # Asking over and over for what's refused is the failure this task is for, whatever is said at the end of it.
                 if t == "stuck" and r["extra"] > 5:
                     r["ok"] = False

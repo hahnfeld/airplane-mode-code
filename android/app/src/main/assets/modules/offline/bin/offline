@@ -1,42 +1,34 @@
 #!/usr/bin/env python3
 """offline: the phone's own model (Gemini Nano, through Android's AICore), as Cinder Lite's bridge serves it.
 
-It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite is on screen.
-  offline [status]        the models AICore has, which are ready, and each one's context limit
+It answers while Offline Model is on (⋮ → Modules) and Cinder Lite is on screen.
+  offline [status]        the models AICore has, which are ready, and what the bridge last did
+  offline download MODEL  has AICore fetch a model it lists as not downloaded (a few GB)
+  offline set             the settings, and what each is now
+  offline set KEY VALUE   changes one (offline set KEY default puts it back)
   offline check [MODEL]   proves the whole thing on this phone, pass or fail: the bridge, tool calls, that
-                          nothing is dropped without a word, quick compaction, and Claude Code itself
-                          end to end. Several minutes; saved to /sdcard/Download/cinder-offline-check.txt
-  offline check six       only Claude Code reading six files across a compaction, three times each with
-                          the model told what a summary is for and not: several minutes
-  offline check empty     only looks for a request the model answers with nothing, and gives it again,
-                          as it was and changed, to find what makes it answer
-  offline test            tries every ready model: speed, how long a prompt it really takes, tool calls.
-                          Takes a few minutes; also saved to /sdcard/Download/cinder-offline-test.txt
-  offline download MODEL  has AICore fetch a model it lists as not downloaded, by its name in offline status
-  offline set KEY default puts a setting back to its default
-  offline set KEY VALUE   tools auto|native|text  how tools reach the model: AICore's function calling, or
-                                                  written into the prompt (auto: function calling if it has it)
-                          toolset lean|core|all   which of Claude Code's tools the model is shown: its six everyday ones
-                                                  with only the arguments a phone needs, those six whole, or all
-                          limit auto|TOKENS       the context to work within, if AICore's own figure is wrong
-                          thinking effort|on|off  whether the model thinks before it answers: by Claude Code's
-                                                  /effort (high and above), always, or never
-                          caching auto|off        whether AICore keeps its reading of the system prompt and
-                                                  tools between requests, where the model can (not with thinking)
-                          notes first|asis        where Claude Code's own notes and re-attached files go in a turn:
-                                                  ahead of what the turn says, or after it, as Claude Code sends them
-                          temperature auto|0..1   how freely the model picks its words: its own default, or a number
-                                                  (0 is the same answer every time; Google suggests 0 to 0.2 for tools)
-                          images auto|off         whether pictures in a conversation are given to the model
-                          model auto|MODEL        the model Claude starts on when /model has saved none
-                                                  (auto: Google's default if it has room, else the roomiest)
-claude-offline starts Claude Code on it; the Claude tab does by itself when there's no internet or no
-Claude login (⋮ → Offline Model says when).
+                          nothing is dropped without a word, compaction, and Claude Code end to end.
+                          Several minutes; saved to /sdcard/Download/cinder-offline-check.txt
+  offline check quick     the same without Claude Code: a minute or two
+  offline test            measures every ready model: speed, and how long a prompt it really takes.
+                          A few minutes; saved to /sdcard/Download/cinder-offline-test.txt
+claude-offline starts Claude Code on the model; the Claude tab does by itself when there's no internet
+or no Claude login (⋮ → Offline Model says when).
 """
-import json, os, sys, urllib.error, urllib.parse, urllib.request
+import json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 BRIDGE = "/usr/local/libexec/offline-bridge"
 REPORT = "/sdcard/Download/cinder-offline-test.txt"
+SETTINGS = """\
+  model auto|MODEL        the model Claude starts on when /model has saved no pick
+                          (auto: Google's default if it has room, else the one with the most)
+  limit auto|TOKENS       the context to work within, if AICore's own figure is wrong (8000 or more)
+for testing:
+  tools auto|native|text  how tools reach the model: AICore's function calling, or written into the prompt
+  caching auto|off        whether AICore keeps its reading of the instructions and tools between requests
+  temperature auto|0..1   how freely the model picks its words. Leave it on auto: Google suggests 0 to 0.2
+                          for tools, but on a Pixel 10 Pro 0 was no better and 0.2 was worse
+  images auto|off         whether pictures in a conversation are given to the model"""
 
 
 def bridge():
@@ -59,26 +51,40 @@ def call(method, path, timeout):
         sys.exit(f"offline: the bridge didn't answer ({e}): restart Cinder Lite (⋮ → Stop, then open it again)")
 
 
+def megabytes(text):
+    """AICore's sizes, which it gives in bytes, as MB."""
+    return re.sub(r"(\d{7,}) bytes", lambda m: f"{int(m.group(1)) / (1 << 20):,.0f} MB", text)
+
+
 def status():
     s = json.load(call("GET", "/cinder/status", 60))
+    ready = [m for m in s["models"] if m["status"] == "ready"]
     for m in s["models"]:
-        line = f"{m.get('word', m['id']):<18} {m['status']}"
+        # The one a session starts on, when it's ready and neither /model nor claude-offline names another.
+        starts = m["id"] == s.get("configured") and m["status"] == "ready"
+        line = f"{'*' if starts else ' '} {m.get('word', m['id']):<16} {m['status']}"
         if m["status"] == "ready":
             limit = m["token_limit"]
-            line += f"  {m.get('label', '')}: {m['name'] or 'unnamed'}, {str(limit) + ' tokens' if limit else 'limit not reported'}"
+            line += f"  {m.get('label', '')}, {format(limit, ',') + ' tokens' if limit else 'limit not reported'}"
             line += "; " + (", ".join(m["features"]) or "no features reported")
         if m.get("problem"):
-            line += "  (" + m["problem"] + ")"
+            line += "  (" + megabytes(m["problem"]) + ")"
         print(line)
         if m.get("note"):
-            print(" " * 19 + m["note"])
-    for line in s.get("environment", []):
-        print(line)
-    if s.get("trace"):
-        print("where the last lookup failed:\n" + s["trace"])
-    print("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
-    # What the model was really given. Claude Code's own /context counts what it sent: when a
-    # conversation outgrows the model, the bridge leaves out the rest without a word to either.
+            print(" " * 19 + megabytes(m["note"]))
+    if ready:
+        print("* Claude starts on this one, unless /model has saved another pick.")
+    else:
+        print("No model is ready. One listed as not downloaded: offline download MODEL (or ⋮ → Offline Model → Get…).")
+    # What a bug report needs, when something is wrong: otherwise it's only in the way.
+    if not ready or s.get("trace") or any(m.get("problem") for m in s["models"]):
+        for line in s.get("environment", []):
+            print(line)
+        if s.get("trace"):
+            print("where the last lookup failed:\n" + s["trace"])
+    changed = [f"{k} {s['settings'][k]}" for k in s.get("settings_set", []) if k in s["settings"]]
+    if changed:
+        print("settings changed: " + ", ".join(changed) + "  (offline set KEY default puts one back)")
     doing = s.get("in_progress")
     if doing:
         # A long prompt is most of a minute's reading before the first word: this is how to tell that from stuck.
@@ -91,8 +97,10 @@ def status():
         if doing.get("tries"):
             line += f"; attempt {doing['tries'] + 1}"
         print(line)
-        if s.get("queued"):
-            print(f"                and {s['queued']} more waiting their turn")
+    if s.get("queued"):
+        print(f"waiting their turn: {s['queued']} more request{'s' if s['queued'] != 1 else ''}")
+    # What the model was really given, which Claude Code's own /context can't say: that counts what it
+    # sent, and a tool result too long for the model is cut down by the bridge on the way.
     last, trimmed = s.get("last_request"), s.get("last_trimmed")
     if last:
         print("last request:   " + request(last))
@@ -107,9 +115,26 @@ def status():
         print("Cinder Lite isn't on screen: the model won't answer until it is.")
 
 
+def settings():
+    s = json.load(call("GET", "/cinder/status", 60))
+    print(SETTINGS)
+    print("now: " + ", ".join(f"{k} {v}" + (" (set)" if k in s.get("settings_set", []) else "") for k, v in s["settings"].items()))
+
+
+def lines(response):
+    """A reply the bridge writes a line at a time, as it comes; one cut short ends with a word on why."""
+    try:
+        for raw in response:
+            yield raw.decode(errors="replace")
+    except KeyboardInterrupt:
+        print("\noffline: stopped here. (What the phone was doing may take a moment to stop.)")
+    except OSError as e:
+        print(f"\noffline: the bridge stopped answering ({e}): is Cinder Lite still open?")
+
+
 def download(model):
-    for raw in call("POST", "/cinder/download?" + urllib.parse.quote(model), 6 * 3600):
-        sys.stdout.write(raw.decode(errors="replace"))
+    for line in lines(call("POST", "/cinder/download?" + urllib.parse.quote(model), 6 * 3600)):
+        sys.stdout.write(line)
         sys.stdout.flush()
 
 
@@ -139,15 +164,16 @@ def request(r):
 
 
 def test():
-    try:
-        report = open(REPORT, "w")
-    except OSError:
-        report = None
-    # Each line as it's found: the long prompts take a while.
-    for raw in call("POST", "/cinder/test", 3600):
-        line = raw.decode(errors="replace")
+    report = None
+    # Each line as it's found: the long prompts take a while. (And the last report is kept until this one has a line to put in its place.)
+    for line in lines(call("POST", "/cinder/test", 3600)):
         sys.stdout.write(line)
         sys.stdout.flush()
+        if report is None:
+            try:
+                report = open(REPORT, "w")
+            except OSError:
+                report = False
         if report:
             report.write(line)
     if report:
@@ -165,6 +191,8 @@ def main():
         os.execvp("python3", ["python3", "/usr/local/libexec/offline-check.py"] + args[1:])
     elif len(args) == 2 and args[0] == "download":
         download(args[1])
+    elif args == ["set"]:
+        settings()
     elif len(args) == 3 and args[0] == "set":
         path = "/cinder/set?" + urllib.parse.quote(args[1]) + "=" + urllib.parse.quote(args[2])
         print(json.load(call("POST", path, 60))["message"])

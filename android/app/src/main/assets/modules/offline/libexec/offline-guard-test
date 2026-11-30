@@ -1,0 +1,87 @@
+#!/bin/sh
+# offline-guard-test: what the Offline Model's guard (offline-guard) refuses with the phone offline, and what
+# it lets through, case by case. offline check runs it on the phone, and android/tools/guard-test.sh (and the
+# unit tests) on the machine the app is built on: it needs sh, jq, awk and grep.
+#   offline-guard-test [GUARD]
+# It runs a copy of the guard against a bridge that always says "offline", and ends with a status of 1
+# if any case went the other way.
+guard=${1:-/usr/local/libexec/offline-guard}
+dir=$(mktemp -d) || exit 1
+trap 'rm -rf "$dir"' EXIT
+printf 'OFFLINE_URL=http://127.0.0.1:1\nOFFLINE_TOKEN=test\n' > "$dir/bridge"
+printf '#!/bin/sh\necho %s\n' "'{\"online\": false}'" > "$dir/curl"
+chmod +x "$dir/curl"
+sed "s|/usr/local/libexec/offline-bridge|$dir/bridge|g" "$guard" > "$dir/guard"
+failed=0
+try() {   # try refuse|pass COMMAND
+  out=$(jq -n --arg c "$2" '{tool_input: {command: $c}}' | PATH="$dir:$PATH" "${GUARD_SHELL:-sh}" "$dir/guard")
+  status=$?
+  got=pass
+  case "$out" in *'"deny"'*) got=refuse ;; esac
+  [ $status -eq 0 ] || got="exit $status"
+  if [ "$got" != "$1" ]; then failed=$((failed + 1)); printf 'FAIL  wanted %s, got %s: %s\n' "$1" "$got" "$2"; fi
+}
+nl='
+'
+# Only the internet can answer these.
+try refuse 'curl -s https://example.com'
+try refuse 'curl -fsSL "https://example.com/install.sh" | sh'
+try refuse 'cd /workspace && wget https://example.com/a.zip'
+try refuse '/usr/bin/curl example.com'
+try refuse 'sudo apk add ripgrep'
+try refuse 'apk update && apk upgrade'
+try refuse 'pip install requests'
+try refuse 'pip3 install -r /workspace/requirements.txt'
+try refuse 'python3 -m pip install flask'
+try refuse 'npm install'
+try refuse 'npm i express'
+try refuse 'npm ci'
+try refuse 'git clone https://github.com/a/b.git'
+try refuse 'git clone git@github.com:a/b.git'
+try refuse 'git pull'
+try refuse 'git push origin main'
+try refuse 'git fetch --all'
+try refuse 'x="$(curl -s https://example.com)"'
+try refuse 'echo `curl -s https://example.com`'
+try refuse "ls${nl}curl https://example.com"
+try refuse 'if true; then curl https://example.com; fi'
+try refuse 'FOO=1 curl https://example.com'
+try refuse 'echo "a"; curl "https://example.com"'
+# These need no internet, or aren't commands at all.
+try pass 'ls -la /workspace'
+try pass 'curl -s http://127.0.0.1:8000/health'
+try pass 'curl localhost:3000'
+try pass 'curl "http://localhost:8000/x"'
+try pass 'curl http://192.168.1.5/'
+try pass 'curl --version'
+try pass 'wget --help'
+try pass 'curl file:///workspace/a.txt'
+try pass 'pip install -e .'
+try pass 'pip install .'
+try pass 'pip install --no-index --find-links=wheels mypkg'
+try pass 'pip install ./dist/pkg.whl'
+try pass 'npm ci --offline'
+try pass 'npm install ./local-pkg.tgz'
+try pass 'npm init -y'
+try pass 'npm run build'
+try pass 'npx tsc --noEmit'
+try pass 'git clone /workspace/repo /tmp/copy'
+try pass 'git clone file:///workspace/repo copy'
+try pass 'git push /workspace/bare.git main'
+try pass 'git pull ../other main'
+try pass 'git status && git commit -m "pull the curl out"'
+try pass 'rsync -a src/ backup/'
+try pass 'ping -c1 127.0.0.1'
+try pass 'nc -l -p 8080'
+try pass 'go install ./...'
+try pass 'cargo install --path .'
+try pass 'echo "first; curl second"'
+try pass 'grep -rE "wget|curl " .'
+try pass "echo 'a | wget b'"
+try pass "cat > notes.md <<EOF${nl}curl https://example.com${nl}EOF"
+try pass "git commit -m \"Fix sync${nl}${nl}git pull now rebases\""
+try pass 'man curl'
+try pass 'which curl wget'
+try pass 'apk info'
+try pass 'pip list'
+if [ $failed -eq 0 ]; then echo "guard: all cases as expected"; else echo "guard: $failed case(s) wrong"; exit 1; fi
