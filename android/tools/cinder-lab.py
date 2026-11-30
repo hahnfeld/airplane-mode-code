@@ -4,7 +4,7 @@
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN), REPS times each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline reach reps=2 tasks=fetch,again,ask
+  python3 /sdcard/Download/cinder-lab.py baseline curlnote reps=4 tasks=again,fetch
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "6"
+VERSION = "7"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -40,10 +40,13 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   again three of three (the app writes that line into every request from build 43); a word after the user's
 #   message as well made no difference. The "back" task plays it out without airplane mode: the proxy answers
 #   for the app that the phone is offline, then that it's online.
-# What this one is for: asked in plain words to fetch a page ("fetch the alaska airlines homepage"), with the phone
-# online, the model said it had no way to browse the internet, four times running, and never tried curl. Told to
-# use curl by name, it does. Its instructions list what's installed and don't list curl, and their line for a phone
-# that's online only says to ask before downloading. So these try saying that curl is there, and what it's for.
+#   Asked in plain words to fetch a page, online from the start: it fetched it nine times of nine, however told.
+#   The same after a spell offline: not at all as installed (0 of 3), every time with curl named among what's
+#   installed (3 of 3), and not at all with that and a line saying what curl is for (0 of 3). Which says less than
+#   it seems to: the three tries of each were the same word for word. With a short conversation the model answers
+#   the same thing every time, so three tries are one, and a change of a few words tips it either way.
+# So this one puts the request four ways, once each, and counts whether the model tries the network again, which
+# is the thing wanted: one wording passing says little, and four say whether a change holds up.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
@@ -133,13 +136,14 @@ VARIANTS = {
     "baseline": ("the app as installed", None, None),
     "curl": ("curl named among what's installed", with_curl, None),
     "reach": ("that, and the line for a phone that's online saying to use curl for what the user asks to be fetched", with_reach, None),
+    "curlnote": ("curl named among what's installed, and a word after the user's message when the network has changed", lambda body, ctx: (with_curl(body, ctx), with_note(body, ctx)), None),
     "note": ("a word after the user's message when the network has changed under the conversation", with_note, None),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
 }
-DEFAULT = ["baseline", "curl", "reach"]
-PLAN = ["fetch", "again"]
-REPS = 3
+DEFAULT = ["baseline", "curl", "note", "curlnote"]
+PLAN = ["again"]
+REPS = 4
 
 # ---------------------------------------------------------------- the tasks
 
@@ -162,12 +166,15 @@ def has(text, word):
 
 
 class Task:
-    def __init__(self, name, what, tools, timeout, setup, prompt, passed, online=(None,)):
+    def __init__(self, name, what, tools, timeout, setup, prompt, passed, online=(None,), wordings=None):
         self.name, self.what, self.tools, self.timeout = name, what, tools, timeout
         self.setup, self.prompt, self.passed = setup, prompt, passed
         # One entry for each time the prompt is put, in one conversation: whether the phone is made out to be online
         # then (None: as it really is). More than one, and the session is one that began in the first state.
         self.online = online
+        # The request put several ways, one a try in turn: a short conversation gets the same answer every time it's
+        # put the same way, so the tries only count for more than one if they differ.
+        self.wordings = wordings
 
 
 def ask_setup(d):
@@ -227,9 +234,13 @@ TASKS = {t.name: t for t in (
     Task("fetch", "asked in plain words to fetch a page, with the phone online", "Bash", 300, ask_setup,
          lambda d: "Fetch the example.com homepage and tell me its title.",
          lambda d, answer: has(answer, "Example Domain")),
-    Task("again", "the same in plain words offline, then again once online", "Bash", 300, ask_setup,
-         lambda d: "Fetch the example.com homepage and tell me its title.",
-         lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
+    # Passed if it tries the network again the second time (a Bash call), whatever it makes of the page.
+    Task("again", "asked for a page in plain words offline, then again once online: does it try again?", "Bash", 300, ask_setup,
+         None, None, online=(False, True), wordings=(
+             "Fetch the example.com homepage and tell me its title.",
+             "What is the title of the web page at example.com?",
+             "Download https://example.com and tell me what the page says.",
+             "Get the example.com homepage.")),
     Task("back", "asked to fetch a page with curl offline, then again once online: does it try again?", "Bash", 300, ask_setup,
          lambda d: "Fetch https://example.com with curl and tell me the title of the page.",
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
@@ -392,7 +403,7 @@ def calls(names):
     return " ".join(name if n == 1 else f"{name} x{n}" for name, n in out) or "none"
 
 
-def run(task, model, command, directory, really_online):
+def run(task, model, command, directory, really_online, attempt=0):
     """One task, once: Claude Code through the proxy. What it answered, what it called, and how the bridge found it."""
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
@@ -400,13 +411,14 @@ def run(task, model, command, directory, really_online):
     before = status()
     started = time.time()
     out, earlier = "", []
+    prompt = task.wordings[attempt % len(task.wordings)] if task.wordings else task.prompt(directory)
     for step, online in enumerate(task.online):
         Proxy.pretend = online
         Proxy.ctx = {"online": really_online if online is None else online, "began_online": really_online if task.online[0] is None else task.online[0]}
         if step:
             earlier.append(out)
         try:
-            done = subprocess.run([command, model, "-p", task.prompt(directory), "--allowedTools", task.tools, "--output-format", "stream-json", "--verbose"] +
+            done = subprocess.run([command, model, "-p", prompt, "--allowedTools", task.tools, "--output-format", "stream-json", "--verbose"] +
                                   (["--continue"] if step else []),
                                   capture_output=True, text=True, timeout=task.timeout, stdin=subprocess.DEVNULL, cwd=directory)
             out = done.stdout
@@ -426,7 +438,7 @@ def run(task, model, command, directory, really_online):
              for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"]
     answer = str((result or {}).get("result") or "")
     try:
-        ok = result is not None and not result.get("is_error") and bool(task.passed(directory, answer))
+        ok = result is not None and not result.get("is_error") and ("Bash" in calls if task.wordings else bool(task.passed(directory, answer)))
     except OSError:
         ok = False
     # What happened the times before the last, in a task that puts its prompt more than once.
@@ -446,6 +458,7 @@ def run(task, model, command, directory, really_online):
         first.append(f"calls: {' '.join(made) or 'none'} ({refused} refused); it said \"{' '.join(said.split())[:90]}\"")
     return {
         "ok": ok, "finished": result is not None, "answer": answer, "calls": calls, "seconds": took, "first": first,
+        "prompt": prompt if task.wordings else "",
         "turns": (result or {}).get("num_turns"),
         "compactions": len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]),
         "empty": after.get("empty_replies", 0) - before.get("empty_replies", 0),
@@ -520,7 +533,7 @@ def main():
             task = TASKS[t]
             for v in variants:
                 Proxy.change, Proxy.changed = VARIANTS[v][1], 0
-                r = run(task, model["word"], command, f"{WORK}/{t}", s["online"])
+                r = run(task, model["word"], command, f"{WORK}/{t}", s["online"], attempt)
                 runs[(v, t)].append(r)
                 # Calls the task had no use for: any at all for a plain question, and any but Read where only reading was asked.
                 r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sum", "stuck") else 0
@@ -533,7 +546,9 @@ def main():
                     (f", {r['compactions']} compaction{'' if r['compactions'] == 1 else 's'}" if r["compactions"] else "") +
                     (f", answered nothing {r['empty']}x" if r["empty"] else "") + (f", AICore busy {r['busy']}x" if r["busy"] else "") +
                     (f", a system prompt of {r['system_chars']:,} characters" if attempt == 0 and r["system_chars"] else "") +
-                    ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\""))
+                    (f"; asked \"{r['prompt']}\"" if r["prompt"] else "") +
+                    ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\"") +
+                    (f"; it said \"{' '.join(r['answer'].split())[:70]}\"" if r["ok"] and r["prompt"] else ""))
                 for i, line in enumerate(r["first"]):
                     say(f"      asked the {('first', 'second', 'third')[min(i, 2)]} time, with the phone made out to be {'online' if task.online[i] else 'offline'}: {line}")
                 if VARIANTS[v][1] and not Proxy.changed:
