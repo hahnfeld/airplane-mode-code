@@ -74,11 +74,15 @@ object OfflineModel : Module {
     /** claude-offline's exit status for "couldn't start" (no bridge, no model): then its message stays up, and Enter tries again. */
     private const val COULD_NOT_START = 78
     // Not exec: when claude-offline can't start, the app's own "exited" notice would wipe what it said was wrong.
-    private fun loop(args: String = "") = "while :; do claude-offline $args; s=\$?; [ \$s = $COULD_NOT_START ] || exit \$s; " +
+    private fun loop(args: String) = "while :; do claude-offline $args; s=\$?; [ \$s = $COULD_NOT_START ] || exit \$s; " +
         "printf '\\nPress Enter to try again. ⋮ → Settings → Offline Model chooses when this model is used.\\n'; " +
         "read -r _ || exit \$s; done"
 
+    // claude-offline's own CLAUDE_CONFIG_DIR.
+    override val sessions = ".claude-offline"
+
     override fun resume(ctx: Context, args: String): String {
+        // claude-offline reads the bridge's address at once, so the bridge is up before it starts.
         runCatching { bridge(ctx.applicationContext) }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
         return loop(args)
     }
@@ -150,12 +154,10 @@ object OfflineModel : Module {
             !online(ctx) -> "No internet: " to "No internet, so Claude itself can not work. ⋮ → Restart Claude goes back to it once the phone is online."
             else -> return null
         }
-        // claude-offline reads the bridge's address at once, so the bridge is up before it starts.
-        runCatching { bridge(ctx.applicationContext) }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(ctx, "${why}Claude Code is starting on this phone's model", Toast.LENGTH_LONG).show()
         }
-        return "export CLAUDE_OFFLINE_WHY=\"$more\"; ${loop()}"
+        return "export CLAUDE_OFFLINE_WHY=\"$more\"; ${resume(ctx, "")}"
     }
 
     /** Whether the phone has a connection that Android has seen reach the internet (not just a Wi-Fi it's joined). */

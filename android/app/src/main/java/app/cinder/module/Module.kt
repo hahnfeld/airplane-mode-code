@@ -108,9 +108,12 @@ interface Module {
      */
     fun claude(ctx: Context): String? = null
 
+    /** The config dir under the sandbox's /root where the Claude Code it starts ([claude]) keeps its conversations; null if it keeps none. */
+    val sessions: String? get() = null
+
     /**
-     * The command line that picks up one of its own past conversations ([Session.offline]: one [claude] started),
-     * given what Claude Code needs added for it ([args]); null if it keeps none. Off the main thread.
+     * The command line that picks up one of its own past conversations (one in [sessions]), given what Claude Code
+     * needs added for it ([args]); null to start Claude the usual way. Off the main thread.
      */
     fun resume(ctx: Context, args: String): String? = null
 
@@ -144,9 +147,6 @@ object Modules {
 
     /** What the Claude tab should run in place of Claude Code's own start, if a module that's on says so. */
     fun claude(ctx: Context) = enabled(ctx).firstNotNullOfOrNull { it.claude(ctx) }
-
-    /** [Module.resume], from whichever module that's on answers. */
-    fun resume(ctx: Context, args: String) = enabled(ctx).firstNotNullOfOrNull { it.resume(ctx, args) }
 
     /** What the modules that are on have to say under the terminal ([Module.status]). */
     fun status(ctx: Context) = enabled(ctx).firstNotNullOfOrNull { it.status(ctx) }

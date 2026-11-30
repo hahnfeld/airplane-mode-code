@@ -43,7 +43,7 @@ class SessionsTest {
             setLastModified(at ?: (clock + 1000).also { clock = it })
         }
 
-    private fun recent(limit: Int = 8) = Sessions.recent(home, limit)
+    private fun recent(limit: Int = 8) = Sessions.recent(home, listOf(".claude", ".claude-module"), limit)
     private fun titles(limit: Int = 8) = recent(limit).map { it.title }
 
     @Test fun `a title comes from a rename, then Claude Code's own, then what the user first said`() {
@@ -80,16 +80,15 @@ class SessionsTest {
         assertTrue(none.isNotBlank() && none.any(Char::isDigit), none)
     }
 
-    @Test fun `newest first, across projects and both of Claude Code's settings`() {
+    @Test fun `newest first, across the settings asked for`() {
         session(1, user("oldest"), at = 1_000_000)
-        session(2, user("offline"), config = ".claude-offline", at = 3_000_000)
-        session(3, user("elsewhere"), project = "-root-src-app", at = 2_000_000)
+        session(2, user("a module's"), config = ".claude-module", at = 3_000_000)
+        session(3, user("not asked for"), config = ".claude-other", at = 5_000_000)
         session(4, user("newest"), at = 4_000_000)
         val found = recent()
-        assertEquals(listOf("newest", "offline", "elsewhere", "oldest"), found.map { it.title })
-        assertEquals(listOf(id(4), id(2), id(3), id(1)), found.map { it.id })
-        assertEquals(listOf(false, true, false, false), found.map { it.offline })
-        assertEquals(listOf(4_000_000L, 3_000_000L, 2_000_000L, 1_000_000L), found.map { it.modified })
+        assertEquals(listOf("newest", "a module's", "oldest"), found.map { it.title })
+        assertEquals(listOf(id(4), id(2), id(1)), found.map { it.id })
+        assertEquals(listOf(".claude", ".claude-module", ".claude"), found.map { it.dir })
     }
 
     @Test fun `no more than the limit`() {
@@ -99,12 +98,22 @@ class SessionsTest {
         assertEquals(emptyList<String>(), titles(0))
     }
 
+    @Test fun `many newer files with nothing to offer don't hide older conversations`() {
+        session(1, user("older"))
+        session(2, user("old"))
+        (3..40).forEach { session(it, mode, user("hello", "entrypoint" to "sdk-cli")) }
+        assertEquals(listOf("old", "older"), titles(2))
+        // But no file past the first READS is read.
+        (41..40 + Sessions.READS).forEach { session(it, mode) }
+        assertEquals(emptyList<String>(), titles())
+    }
+
     @Test fun `what isn't a conversation the user had is left out`() {
         session(1, user("kept"))
-        // offline check's own runs, and anything else in /tmp.
+        // Not the Claude tab's folder (/workspace): offline check's own runs in /tmp, anywhere else.
         session(2, user("FAKETOOL run it"), project = "-tmp-cinder-check")
-        session(3, user("hello"), project = "-tmp-cinder-lab", config = ".claude-offline")
-        session(4, user("hi"), project = "-tmp")
+        session(3, user("hello"), project = "-tmp-cinder-lab", config = ".claude-module")
+        session(4, user("elsewhere"), project = "-root-src-app")
         // claude -p.
         session(5, mode, user("hello", "entrypoint" to "sdk-cli"), assistant, lastPrompt("hello"))
         // Started, and quit before a word was said; or only a slash command.
@@ -122,7 +131,7 @@ class SessionsTest {
     @Test fun `nothing there, or nothing readable, is no sessions and no crash`() {
         assertEquals(emptyList<Session>(), recent())
         File(home, ".claude").mkdirs()
-        File(home, ".claude-offline/projects").mkdirs()
+        File(home, ".claude-module/projects").mkdirs()
         assertEquals(emptyList<Session>(), recent())
         File(home, ".claude/projects").writeText("a file where the folder should be")
         assertEquals(emptyList<Session>(), recent())
@@ -143,7 +152,7 @@ class SessionsTest {
         // 3 GB, mostly holes: reading it all would take minutes and run out of memory.
         RandomAccessFile(big, "rw").use { f ->
             f.write((listOf(mode, user("What the user first asked"), assistant).joinToString("\n", postfix = "\n")).toByteArray())
-            f.seek(Sessions.HEAD * 4L)
+            f.seek(Sessions.PART * 4L)
             f.write(("\n" + customTitle("in the middle, never read") + "\n").toByteArray())
             f.seek(3L shl 30)
             f.write(("x\n" + aiTitle("Read from the end") + "\n" + assistant + "\n").toByteArray())
@@ -154,16 +163,15 @@ class SessionsTest {
 
         // Its first line is longer than what's read of the start: the title still comes from the end, the last prompt
         // standing in for the first.
-        session(2, user("x".repeat(Sessions.HEAD * 2)), assistant, lastPrompt("the latest question"))
+        session(2, user("x".repeat(Sessions.PART * 2)), assistant, lastPrompt("the latest question"))
         assertEquals("the latest question", recent().first().title)
     }
 
     @Test fun `only a session id goes into the command`() {
-        assertEquals("--resume ${id(7)}", Sessions.resumeArgs(id(7)))
         session(7, user("hi"))
         assertEquals("--resume ${id(7)}", recent().single().resumeArgs)
-        for (bad in listOf("", "x; rm -rf /", "../../etc/passwd", "${id(7)} --dangerously-skip-permissions", "${id(7)}\n", "\$(reboot)", id(7).replace('-', '_')))
-            assertThrows(IllegalArgumentException::class.java, { Sessions.resumeArgs(bad) }, bad)
+        for (bad in listOf("", "x; rm -rf ", "..", "${id(7)} --dangerously-skip-permissions", "${id(7)}\n", "\$(reboot)", id(7).replace('-', '_')))
+            assertThrows(IllegalArgumentException::class.java, { Session(File(home, "$bad.jsonl"), "hi", ".claude") }, bad)
         assertFalse(File(home, ".claude/projects/-workspace/x;reboot.jsonl").let { it.writeText(user("hi")); recent().any { s -> s.id == it.nameWithoutExtension } })
     }
 }

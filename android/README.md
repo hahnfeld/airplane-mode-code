@@ -116,7 +116,8 @@ the 32-bit proot loader.
   `cinder-notify`); your own Claude settings are untouched. On Android 13+, Android itself asks
   whether to allow notifications the first time Cinder Lite starts
 - **⋮ menu** — switch between Claude and a Shell (bash in the same sandbox; both keep running and
-  keep their scrollback) · Restart the one you're looking at · Settings · Stop
+  keep their scrollback) · Restart the one you're looking at · Recent sessions (picks a past
+  conversation back up in the Claude tab; one from the phone's model carries its glyph) · Settings · Stop
 - **Settings** — a list like Android's own, each row with a line glyph: Autocorrect (on/off) ·
   each module's switch, with its choices under it while it's on · Reinstall sandbox
   (a clean reset that keeps your login and `/workspace`, after you confirm; modules whose downloads
@@ -527,7 +528,8 @@ as usual, on your Claude account. ⋮ → **Settings** has the one choice, under
 
 A session keeps the side it started on. If the connection goes or comes back while Claude is
 running, ⋮ → Restart Claude looks again. The two sides keep separate conversations: one begun on the
-phone's model is continued with `claude-offline --continue`, not by Claude.
+phone's model is picked back up from ⋮ → Recent sessions (it carries the module's glyph) while the
+module is on, not by Claude.
 
 What's different in a session on the phone's model:
 

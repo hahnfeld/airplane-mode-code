@@ -177,9 +177,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         checklist?.advance()   // back from Settings or another app, where a step may have been done
         Modules.enabled(this).forEach { it.onResume(this) }
         val home = sandbox.home
-        val app = applicationContext
-        // A module's own sessions are offered only while it's on to pick them up.
-        thread { recent = Sessions.recent(home).let { all -> if (Modules.resume(app, "") == null) all.filterNot { it.offline } else all } }
+        thread { recent = Sessions.recent(home, listOf(Sessions.CLAUDE) + Modules.all.mapNotNull { it.sessions }) }
     }
 
     /** While the app is on screen, once a second: what the modules have to say under the terminal. */
@@ -400,13 +398,18 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
     /** ⋮ → Recent sessions: Claude's past conversations, newest first, one tap to pick one up in the Claude tab. */
     private fun recentSessions(menu: Menu) {
-        val past = recent.ifEmpty { return }
-        val sub = menu.addSubMenu("Recent sessions")
-        for (session in past) sub.add(if (session.offline) marked(session.title, R.drawable.ic_offline_model) else session.title)
-            .setOnMenuItemClickListener { restart(Tab.Claude, session); true }
+        val on = Modules.enabled(this)
+        val sub by lazy { menu.addSubMenu("Recent sessions") }
+        for (session in recent) {
+            val owner = on.find { it.sessions == session.dir }
+            // A module's own only while it's on to pick them up; none whose file has gone since.
+            if (owner == null && session.dir != Sessions.CLAUDE || !session.file.exists()) continue
+            sub.add(owner?.let { marked(session.title, it.icon) } ?: session.title)
+                .setOnMenuItemClickListener { restart(Tab.Claude, session); true }
+        }
     }
 
-    /** [title] with a small glyph ahead of it: in the list of sessions, one that ran on the phone's own model. */
+    /** [title] with a small glyph ahead of it: in the list of sessions, the module's that kept it. */
     private fun marked(title: String, glyph: Int): CharSequence = SpannableString("  $title").apply {
         val size = sp(14f)
         val mark = getDrawable(glyph)!!.mutate().apply { setTint(Color.LTGRAY); setBounds(0, 0, size, size) }
@@ -782,12 +785,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             val argv = try {
                 val command = when {
                     tab != Tab.Claude -> tab.command
-                    // A past conversation goes back to whichever side had it: Claude, or the module that stood in for it.
-                    resume?.offline == true -> Modules.resume(ctx, resume.resumeArgs) ?: error("that session was the Offline Model's, which is off")
-                    resume != null -> "${tab.command} ${resume.resumeArgs}"
-                    // A module may have Claude start another way (Offline Model, on the phone's own model).
-                    else -> runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command
+                    resume == null -> null
+                    // A past conversation goes back to whichever side had it: Claude, or the module that stood in for it, if it still can.
+                    resume.dir == Sessions.CLAUDE -> "${tab.command} ${resume.resumeArgs}"
+                    else -> Modules.enabled(ctx).find { it.sessions == resume.dir }?.resume(ctx, resume.resumeArgs)
                 }
+                    // A module may have Claude start another way (Offline Model, on the phone's own model).
+                    ?: runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command
                 sandbox.prootCommand(command)
             } catch (e: Exception) {
                 log("can't start: ${e.message} — try ⋮ → Settings → Reinstall sandbox")

@@ -8,62 +8,50 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** A past Claude Code conversation, as the ⋮ menu offers it: [offline] ones were the Offline Model's (claude-offline). */
-data class Session(val id: String, val title: String, val modified: Long, val offline: Boolean) {
-    /** What to add to `claude` (or `claude-offline`, for an [offline] one) to pick it up again. */
-    val resumeArgs get() = Sessions.resumeArgs(id)
+/**
+ * A past Claude Code conversation, as the ⋮ menu offers it: its [file], under config [dir] in the sandbox's /root
+ * ([Sessions.CLAUDE] for Claude's own, or a module's [app.cinder.module.Module.sessions]).
+ */
+data class Session(val file: File, val title: String, val dir: String) {
+    val id = file.name.removeSuffix(".jsonl")
+    init { require(Sessions.UUID.matches(id)) { "not a session id: $id" } }   // it goes into a shell command
+    /** What to add to Claude Code's command to pick it up again. */
+    val resumeArgs get() = "--resume $id"
 }
 
 /**
- * Claude Code's past conversations in the sandbox, newest first. Each is a JSONL file at
- * /root/.claude/projects/<its cwd, / as ->/<session id>.jsonl, or under /root/.claude-offline for the Offline Model's
- * (its CLAUDE_CONFIG_DIR). Read as Claude Code's own /resume reads them: a file's start and end, never all of it, as
- * a conversation runs to tens of megabytes. Plain Kotlin, so it's tested on the build machine (SessionsTest).
+ * Claude Code's past conversations in the Claude tab's folder (/workspace), newest first. Each is a JSONL file at
+ * /root/<config dir>/projects/-workspace/<session id>.jsonl. Read as Claude Code's own /resume reads them: a file's
+ * start and end, never all of it, as a conversation runs to tens of megabytes. Plain Kotlin, so it's tested on the
+ * build machine (SessionsTest).
  */
 object Sessions {
+    /** Claude's own config dir, under /root. */
+    const val CLAUDE = ".claude"
     /** How much of a file's start, and of its end, is read: what Claude Code's /resume reads of each. */
-    const val HEAD = 64 * 1024
-    const val TAIL = 64 * 1024
+    const val PART = 64 * 1024
     /** The most a title runs to in the menu. */
     const val TITLE = 60
-    private val UUID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
+    /** The most files read for one list: some turn out to have nothing in them, and each is two reads. */
+    const val READS = 100
+    internal val UUID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
     private val SPACE = Regex("\\s+")
     /** The lines worth parsing: the user's, and those that name the conversation. */
     private val KINDS = listOf("user", "custom-title", "ai-title", "summary", "last-prompt").map { "\"$it\"" }
 
-    /** `--resume <id>`, for an id that's a UUID and nothing else: it goes into a shell command. */
-    fun resumeArgs(id: String): String {
-        require(UUID.matches(id)) { "not a session id: $id" }
-        return "--resume $id"
-    }
+    /** The newest [limit] conversations in config [dirs] under [home] (the sandbox's /root) that the user said something in. */
+    fun recent(home: File, dirs: List<String>, limit: Int = 8): List<Session> = dirs.flatMap { dir ->
+        (File(home, "$dir/projects/-workspace").listFiles() ?: emptyArray())
+            .filter { it.name.endsWith(".jsonl") && it.isFile }.map { Triple(it, it.lastModified(), dir) }
+    }.sortedByDescending { it.second }.asSequence().take(READS).mapNotNull { (file, modified, dir) -> read(file, modified, dir) }.take(limit).toList()
 
-    /** The newest [limit] conversations under [home] (the sandbox's /root) that the user said something in. */
-    fun recent(home: File, limit: Int = 8): List<Session> {
-        if (limit <= 0) return emptyList()
-        val files = listOf(".claude" to false, ".claude-offline" to true).flatMap { (config, offline) ->
-            (File(home, "$config/projects").listFiles() ?: emptyArray())
-                // Under /tmp are checks, not conversations: offline check works in /tmp/cinder-check and /tmp/cinder-lab.
-                .filter { it.name != "-tmp" && !it.name.startsWith("-tmp-") }
-                .flatMap { project -> project.listFiles()?.asList() ?: emptyList() }
-                .filter { it.name.endsWith(".jsonl") && UUID.matches(it.name.removeSuffix(".jsonl")) && it.isFile }
-                .map { Triple(it, it.lastModified(), offline) }
-        }.sortedByDescending { it.second }
-        val found = ArrayList<Session>()
-        // A few past the limit, for the ones that turn out to have nothing in them; no more, as each is two reads.
-        for ((file, modified, offline) in files.take(limit * 2)) {
-            if (found.size == limit) break
-            read(file, modified, offline)?.takeIf { s -> found.none { it.id == s.id } }?.let(found::add)
-        }
-        return found
-    }
-
-    private fun read(file: File, modified: Long, offline: Boolean): Session? = runCatching {
+    private fun read(file: File, modified: Long, dir: String): Session? = runCatching {
         val (start, end) = RandomAccessFile(file, "r").use { f ->
             val size = f.length()
-            val start = text(f, 0, minOf(size, HEAD.toLong()).toInt())
-            if (size <= HEAD) start to ""
+            val start = text(f, 0, minOf(size, PART.toLong()).toInt())
+            if (size <= PART) start to ""
             // Both cut mid-line: the start's last line and the end's first are left out.
-            else start.substringBeforeLast('\n', "") to text(f, maxOf(HEAD.toLong(), size - TAIL), TAIL).substringAfter('\n', "")
+            else start.substringBeforeLast('\n', "") to text(f, maxOf(PART.toLong(), size - PART), PART).substringAfter('\n', "")
         }
         val head = lines(start)
         val tail = lines(end)
@@ -76,8 +64,7 @@ object Sessions {
         if (said.isEmpty() && last == null) return@runCatching null
         val title = (named("custom-title", "customTitle") ?: named("ai-title", "aiTitle") ?: named("summary", "summary")
             ?: said.firstOrNull { it.isNotEmpty() } ?: last).orEmpty().replace(SPACE, " ").trim()
-        Session(file.name.removeSuffix(".jsonl"), title.ifEmpty { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(modified)) }
-            .let(::fit), modified, offline)
+        Session(file, title.ifEmpty { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(modified)) }.let(::fit), dir)
     }.getOrNull()
 
     private fun text(f: RandomAccessFile, at: Long, length: Int): String {
