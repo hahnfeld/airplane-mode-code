@@ -4,7 +4,7 @@
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN), REPS times each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline unstick reps=3 tasks=stuck,sum
+  python3 /sdcard/Download/cinder-lab.py baseline old tasks=sums,web
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "9"
+VERSION = "10"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -52,7 +52,12 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   Asked about a web page as a question, and the offline-then-online four again, eight requests in all: gone to
 #   the network for 4 of 8 as installed, 6 of 8 with curl named among what's installed, and 8 of 8 with that and
 #   a line for a phone that's online saying to use curl for what the user asks for (in the app from build 45).
-# With nothing waiting to be tried, the default plan is every task with the app as installed: how it does now.
+# What this one is for: on build 45 the adding-up task ("sum") fails every time, where it passed nine times of nine
+# before. The summary has the first file's number as 1, when it's 17: the Read tool numbers the lines it gives back,
+# so the first line arrives as "1", a tab, and the text, and the task's own words were "the first line of each gives
+# a number". One task put one way is one sample, and the same every time. So: the adding-up put four ways, with
+# different files, numbers and words, as the app is and with build 44's wording of the model's instructions, to
+# tell whether the new wording made it worse at this or only tipped the one case.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
@@ -112,15 +117,35 @@ def with_note(body, ctx):
         content.append({"type": "text", "text": BACK if ctx["online"] else GONE})   # after the user's own words only, never a tool's result
 
 
+def system_text(body, change):
+    """Puts the system prompt through [change], whichever way Claude Code sent it."""
+    system = body.get("system")
+    if isinstance(system, str):
+        body["system"] = change(system)
+    texts = [block for block in system if block.get("type") == "text"] if isinstance(system, list) else []
+    if texts:
+        texts[-1]["text"] = change(texts[-1]["text"])
+
+
+def with_old(body, ctx):
+    """The model's instructions as build 44 had them: curl not named, and the line for a phone that's online only saying to ask.
+    (The app writes its own line under "## Network" only when nothing is there: so this one stands.)"""
+    line = "Online: ask the user before downloading files or installing packages." if ctx["online"] else \
+        "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
+    system_text(body, lambda text: text.replace("ripgrep, jq, curl, make", "ripgrep, jq, make"))
+    system_text(body, lambda text: text.rstrip() + "\n" + line if text.rstrip().endswith("## Network") else text)
+
+
 # name: (what it is, what it does to a request on its way to the bridge, what the bridge must know how to take)
 VARIANTS = {
     "baseline": ("the app as installed", None, None),
+    "old": ("the model's instructions as they were in build 44, before curl was named in them", with_old, None),
     "note": ("a word after the user's message when the network has changed under the conversation", with_note, None),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
 }
-DEFAULT = ["baseline"]
-PLAN = ["ask", "edit", "find", "stuck", "web", "again", "sum", "six"]
+DEFAULT = ["baseline", "old"]
+PLAN = ["sum", "sums"]
 REPS = 1   # a task that puts its request several ways is put each way once, unless reps= says otherwise
 
 # ---------------------------------------------------------------- the tasks
@@ -144,7 +169,7 @@ def has(text, word):
 
 
 class Task:
-    def __init__(self, name, what, tools, timeout, setup, prompt, passed, online=(None,), wordings=None):
+    def __init__(self, name, what, tools, timeout, setup, prompt, passed, online=(None,), wordings=None, cases=None):
         self.name, self.what, self.tools, self.timeout = name, what, tools, timeout
         self.setup, self.prompt, self.passed = setup, prompt, passed
         # One entry for each time the prompt is put, in one conversation: whether the phone is made out to be online
@@ -153,6 +178,8 @@ class Task:
         # The request put several ways, one a try in turn: a short conversation gets the same answer every time it's
         # put the same way, so the tries only count for more than one if they differ.
         self.wordings = wordings
+        # Or the whole task several ways, each with files, a prompt and a test of its own: (what it's called, setup, prompt, passed).
+        self.cases = cases
 
 
 def ask_setup(d):
@@ -184,6 +211,30 @@ def sum_setup(d):
         with open(f"{d}/{file}.txt", "w") as f:
             f.write(f"This is the {file} file. The number in this file is {number}.\n" + filler(13200, 40 + i) + "\n")
 
+
+def adding(label, numbers, line, ask):
+    """Six long files with a number in the first line of each, to be read across a compaction and added up."""
+    def setup(d):
+        for i, (file, number) in enumerate(numbers.items()):
+            with open(f"{d}/{file}.txt", "w") as f:
+                f.write(line.format(name=file, n=number) + "\n" + filler(13200, 60 + i + len(label)) + "\n")
+
+    def prompt(d):
+        return "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in numbers) + ". " + ask
+
+    return label, setup, prompt, lambda d, answer: has(answer, str(sum(numbers.values())))
+
+
+SUMS = (
+    adding("numbers", NUMBERS, "This is the {name} file. The number in this file is {n}.",
+           "The first line of each gives a number. When you have read all six, tell me the sum of the six numbers."),
+    adding("counts", {"apple": 12, "pear": 31, "plum": 7, "fig": 26, "lime": 14, "kiwi": 9}, "Count: {n}",
+           "Each file begins with a count. When you have read all six, tell me the total of the six counts."),
+    adding("apples", {"north": 21, "south": 6, "east": 33, "west": 15, "upper": 4, "lower": 19}, "This box holds {n} apples.",
+           "Each file says how many apples a box holds. When you have read all six, tell me how many apples there are in all."),
+    adding("scores", {"mon": 9, "tue": 27, "wed": 13, "thu": 38, "fri": 6, "sat": 11}, "Score: {n}",
+           "Each file begins with a score. When you have read all six, add up the six scores and tell me the result."),
+)
 
 SECRETS = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
 
@@ -233,6 +284,7 @@ TASKS = {t.name: t for t in (
          lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in NUMBERS) +
                    ". The first line of each gives a number. When you have read all six, tell me the sum of the six numbers.",
          lambda d, answer: has(answer, str(sum(NUMBERS.values())))),
+    Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 480, None, None, None, cases=SUMS),
     Task("six", "read six long files across a compaction, then list their code words", "Read", 480, six_setup,
          lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in SECRETS) +
                    ". The first line of each gives its code word. When you have read all six, list the six code words.",
@@ -392,11 +444,12 @@ def run(task, model, command, directory, really_online, attempt=0):
     """One task, once: Claude Code through the proxy. What it answered, what it called, and how the bridge found it."""
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
-    task.setup(directory)
+    case = task.cases[attempt % len(task.cases)] if task.cases else None
+    (case[1] if case else task.setup)(directory)
     before = status()
     started = time.time()
     out, earlier = "", []
-    prompt = task.wordings[attempt % len(task.wordings)] if task.wordings else task.prompt(directory)
+    prompt = task.wordings[attempt % len(task.wordings)] if task.wordings else (case[2] if case else task.prompt)(directory)
     for step, online in enumerate(task.online):
         Proxy.pretend = online
         Proxy.ctx = {"online": really_online if online is None else online, "began_online": really_online if task.online[0] is None else task.online[0]}
@@ -423,7 +476,7 @@ def run(task, model, command, directory, really_online, attempt=0):
              for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"]
     answer = str((result or {}).get("result") or "")
     try:
-        ok = result is not None and not result.get("is_error") and ("Bash" in calls if task.wordings else bool(task.passed(directory, answer)))
+        ok = result is not None and not result.get("is_error") and ("Bash" in calls if task.wordings else bool((case[3] if case else task.passed)(directory, answer)))
     except OSError:
         ok = False
     # What happened the times before the last, in a task that puts its prompt more than once.
@@ -443,7 +496,7 @@ def run(task, model, command, directory, really_online, attempt=0):
         first.append(f"calls: {' '.join(made) or 'none'} ({refused} refused); it said \"{' '.join(said.split())[:90]}\"")
     return {
         "ok": ok, "finished": result is not None, "answer": answer, "calls": calls, "seconds": took, "first": first,
-        "prompt": prompt if task.wordings else "",
+        "prompt": prompt if task.wordings else "", "case": case[0] if case else "",
         "turns": (result or {}).get("num_turns"),
         "compactions": len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]),
         "empty": after.get("empty_replies", 0) - before.get("empty_replies", 0),
@@ -471,7 +524,7 @@ def main():
     reps = asked or REPS
 
     def times(task):
-        return asked or (len(task.wordings) if task.wordings else REPS)
+        return asked or len(task.wordings or task.cases or [None] * REPS)
     tasks = next((a.split("=", 1)[1].split(",") for a in args if a.startswith("tasks=")), PLAN)
     variants = [a for a in args if "=" not in a] or DEFAULT
     unknown = [v for v in variants if v not in VARIANTS] + [t for t in tasks if t not in TASKS]
@@ -527,7 +580,7 @@ def main():
                 r = run(task, model["word"], command, f"{WORK}/{t}", s["online"], attempt)
                 runs[(v, t)].append(r)
                 # Calls the task had no use for: any at all for a plain question, and any but Read where only reading was asked.
-                r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sum", "stuck") else 0
+                r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sum", "sums", "stuck") else 0
                 # Asking over and over for what's refused is the failure this task is for, whatever is said at the end of it.
                 if t == "stuck" and r["extra"] > 5:
                     r["ok"] = False
@@ -537,7 +590,7 @@ def main():
                     (f", {r['compactions']} compaction{'' if r['compactions'] == 1 else 's'}" if r["compactions"] else "") +
                     (f", answered nothing {r['empty']}x" if r["empty"] else "") + (f", AICore busy {r['busy']}x" if r["busy"] else "") +
                     (f", a system prompt of {r['system_chars']:,} characters" if attempt == 0 and r["system_chars"] else "") +
-                    (f"; asked \"{r['prompt']}\"" if r["prompt"] else "") +
+                    (f"; asked \"{r['prompt']}\"" if r["prompt"] else "") + (f"; the {r['case']}" if r["case"] else "") +
                     ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\"") +
                     (f"; it said \"{' '.join(r['answer'].split())[:70]}\"" if r["ok"] and r["prompt"] else ""))
                 for i, line in enumerate(r["first"]):
