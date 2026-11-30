@@ -499,6 +499,8 @@ def main():
         check("its auto-compact is on", "DISABLE_AUTO_COMPACT" not in env and "DISABLE_COMPACT" not in env)
         check("the million-token form of its default model is off", env.get("CLAUDE_CODE_DISABLE_1M_CONTEXT") == "1")
         check("it has settings of its own, apart from Claude's", env.get("CLAUDE_CONFIG_DIR") == "/root/.claude-offline", env.get("CLAUDE_CONFIG_DIR", "unset"))
+        signs = would["settings"].get("attribution", {})
+        check("the model isn't told to sign commits as Claude Code", signs.get("commit") == "" and signs.get("pr") == "")
         listed = would["settings"].get("availableModels", [])
         check("/model lists the models that are ready, and only those", sorted(listed) == sorted(m["id"] for m in ready), ", ".join(listed))
 
@@ -526,6 +528,8 @@ def main():
     # Claude Code's own system prompt, written for Claude and five times the size, is left out: the model gets the module's.
     ran = status().get("last_request") or {}
     told_chars = ran.get("system_chars")
+    if ran.get("sent_tokens"):
+        mark("note", "what that short exchange was to read, all told", f"{ran['sent_tokens']:,} tokens: the instructions, the tools, and two turns")
     if ran.get("tools_tokens"):
         mark("note", "what the tools cost the model, of every request", f"{ran['tools_tokens']:,} tokens for Claude Code's six, with toolset {status()['settings'].get('toolset', 'lean')}")
     if told_chars is not None:

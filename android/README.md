@@ -700,14 +700,15 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   to install from, and not Claude Code's own system prompt either: that's some 7,000 characters
   written for Claude (which Claude models there are, a memory of files to keep, what fast mode is),
   which a small model read on every turn and had to weigh against the little that matters to it.
-  `claude-offline` gives it a short one of its own in its place (`offline-brief.md`): where it
-  is, what's installed, that it acts only by calling a tool (small models are given to describing
+  `claude-offline` gives it a short one of its own in its place (`offline-brief.md`): what it
+  is (asked, it could only give the session's name for it), where it is, what's installed, that it acts only by calling a tool (small models are given to describing
   the edit they'd make), and to assume there's no internet and ask before anything that downloads or
   installs, with whether the phone had a connection when the session started. One sentence of
   Claude Code's is kept in it, on what a summary is for (that the work goes on from it): without
   it the model, handed the summary of a task half done, once reported how far it had got and
   stopped. Modules' own instructions (Phone Use, Network Monitor) aren't passed on, so it doesn't
-  know their commands.
+  know their commands. Nor is it told to sign its commits "Co-Authored-By: Claude Code", as Claude
+  Code tells a model at the top of every conversation: it isn't.
 - **`/effort` is whether the model thinks first.** For Claude it's how hard to think; AICore's models
   have thinking on or off and nothing between. So of Claude Code's five levels, high and above turn it
   on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away

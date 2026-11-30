@@ -119,10 +119,12 @@ done
 [ $n -ge 3 ] || export ANTHROPIC_DEFAULT_FABLE_MODEL=nano-none
 printf '%s\n' "$dealt" > "$entries"
 # The Claude tab's own settings (its notification hooks), plus that list, and the guard that refuses a
-# command needing the internet while the phone has none (offline-guard).
+# command needing the internet while the phone has none (offline-guard). And no attribution: Claude Code
+# otherwise opens every conversation with a note telling the model to sign its commits "Co-Authored-By:
+# Claude Code", which this model isn't, and which it would read again on every turn.
 settings=/tmp/claude-offline-settings.json
 jq --argjson ready "$(printf %s "$status" | jq -c '[.models[] | select(.status == "ready") | .id]')" \
-  '. + {availableModels: $ready} | .hooks.PreToolUse = ((.hooks.PreToolUse // []) +
+  '. + {availableModels: $ready, attribution: {commit: "", pr: ""}} | .hooks.PreToolUse = ((.hooks.PreToolUse // []) +
      [{matcher: "Bash", hooks: [{type: "command", command: "sh /usr/local/libexec/offline-guard"}]}])' \
   /usr/local/libexec/cinder-settings.json > "$settings"
 # The context Claude Code works within is the model's own, so that what it shows of it is true, and it
