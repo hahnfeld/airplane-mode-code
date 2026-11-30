@@ -4,6 +4,8 @@ kotlin = "2.4.21"
 termux = "0.118.0"
 shizuku = "13.1.5"
 mlkitGenaiPrompt = "1.0.0-beta5"
+junit = "5.11.4"
+json = "20250517"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -15,3 +17,6 @@ termux-terminal-view = { group = "com.termux.termux-app", name = "terminal-view"
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 mlkit-genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "mlkitGenaiPrompt" }
+junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }
+junit-launcher = { group = "org.junit.platform", name = "junit-platform-launcher" }
+json = { group = "org.json", name = "json", version.ref = "json" }

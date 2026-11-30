@@ -94,4 +94,11 @@ dependencies {
     // Offline Model: Gemini Nano through Android's AICore (see module/offline/Nano). Google's ML Kit Prompt API,
     // which is the only way an app reaches AICore; it brings Play services' base libraries and Kotlin coroutines.
     implementation(libs.mlkit.genai.prompt)
+    // Unit tests (src/test), which run on the build machine: the Offline Model bridge is plain Kotlin apart from
+    // the model itself. org.json for real, since the one in the Android jar the tests see only throws.
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.launcher)
+    testImplementation(libs.json)
 }
+
+tasks.withType<Test>().configureEach { useJUnitPlatform() }
