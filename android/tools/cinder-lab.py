@@ -4,7 +4,7 @@
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN), REPS times each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline old tasks=sums,web
+  python3 /sdcard/Download/cinder-lab.py baseline plain tasks=sums,six
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "11"
+VERSION = "12"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -52,7 +52,17 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   Asked about a web page as a question, and the offline-then-online four again, eight requests in all: gone to
 #   the network for 4 of 8 as installed, 6 of 8 with curl named among what's installed, and 8 of 8 with that and
 #   a line for a phone that's online saying to use curl for what the user asks for (in the app from build 45).
-# What this one is for: on build 45 the adding-up task ("sum") fails every time, where it passed nine times of nine
+#   The adding-up put five ways, as the app is (build 45) and with build 44's instructions: 1 of 5 and 2 of 5.
+#   So it wasn't build 45: carrying numbers across a compaction and adding them up is something this model does
+#   badly whatever it's told, and the nine passes before were one case, the same every time. What went wrong, in
+#   ten runs: a file's number taken to be 1, the number the Read tool gives its first line (three times); numbers
+#   swapped or made up in the summary (twice); a file short (twice); and, refused Bash to do the sum with, asking
+#   for it again some forty times until stopped (twice).
+# What this one is for: the two of those with a cause that can be got at. "plain" gives the model what it reads
+# without the Read tool's line numbers, and "unstick" is the line after three failed calls, untried until now for
+# want of a case that looped.
+#
+# (As first written, for the record:) on build 45 the adding-up task ("sum") fails every time, where it passed nine times of nine
 # before. The summary has the first file's number as 1, when it's 17: the Read tool numbers the lines it gives back,
 # so the first line arrives as "1", a tab, and the text, and the task's own words were "the first line of each gives
 # a number". One task put one way is one sample, and the same every time. So: the adding-up put four ways, with
@@ -127,6 +137,31 @@ def system_text(body, change):
         texts[-1]["text"] = change(texts[-1]["text"])
 
 
+NUMBERED = re.compile(r"(?m)^[ \t]*\d+\t")
+
+
+def with_plain(body, ctx):
+    """What the Read tool gave back, without the number and tab it puts before every line: in a tool's result, and in the
+    files Claude Code attaches again after a compaction. (Edit matches on the text alone, so nothing needs them.)"""
+    read = set()
+    for message in body.get("messages") or []:
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if block.get("type") == "tool_use" and block.get("name") == "Read":
+                read.add(block.get("id"))
+            elif block.get("type") == "tool_result" and block.get("tool_use_id") in read:
+                inner = block.get("content")
+                if isinstance(inner, str):
+                    block["content"] = NUMBERED.sub("", inner)
+                for part in inner if isinstance(inner, list) else []:
+                    if part.get("type") == "text":
+                        part["text"] = NUMBERED.sub("", part["text"])
+            elif block.get("type") == "text" and "Result of calling the Read tool" in block.get("text", "")[:120]:
+                block["text"] = NUMBERED.sub("", block["text"])
+
+
 def with_old(body, ctx):
     """The model's instructions as build 44 had them: curl not named, and the line for a phone that's online only saying to ask.
     (The app writes its own line under "## Network" only when nothing is there: so this one stands.)"""
@@ -139,13 +174,15 @@ def with_old(body, ctx):
 # name: (what it is, what it does to a request on its way to the bridge, what the bridge must know how to take)
 VARIANTS = {
     "baseline": ("the app as installed", None, None),
+    "plain": ("what the model reads of a file, without the Read tool's line numbers", with_plain, None),
+    "plainstick": ("that, and the line after three failed calls in a row", lambda body, ctx: (with_plain(body, ctx), with_unstick(body, ctx)), None),
     "old": ("the model's instructions as they were in build 44, before curl was named in them", with_old, None),
     "note": ("a word after the user's message when the network has changed under the conversation", with_note, None),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
 }
-DEFAULT = ["baseline", "old"]
-PLAN = ["sum", "sums"]
+DEFAULT = ["baseline", "plain", "plainstick"]
+PLAN = ["sums"]
 REPS = 1   # a task that puts its request several ways is put each way once, unless reps= says otherwise
 
 # ---------------------------------------------------------------- the tasks

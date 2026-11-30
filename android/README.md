@@ -800,7 +800,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   20 s / 9 s where Claude Code compacts, at about 18,000. The stable full model reads about twice
   as fast as the preview one.
 - **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
-  tasks, lost on long ones. It sees text and pictures; documents (PDFs) aren't passed on.
+  tasks, lost on long ones. Exact figures don't come through a compaction reliably: asked to read six
+  long files and add up a number from each, put five ways, it got the total right once or twice in
+  five, with a number swapped or made up in its summary, or the Read tool's line number taken for
+  the number in the line. It sees text and pictures; documents (PDFs) aren't passed on.
 - **AICore's quotas.** It limits how much each app may ask. Over the limit it says it's busy, and the
   bridge asks again after two seconds, then four: a request that took seconds longer, and nothing
   else to show for it, so `offline status` and `offline check` count the times. For testing, the
