@@ -27,7 +27,7 @@ object AppDevelopment : Module {
 
     // Measured on the Android 15 emulator: the JDK 262 MB, Termux's tools 57, android.jar 26, jadx 75,
     // apktool 15; the device's libraries 259.
-    private const val DOWNLOAD = "About 450 MB of tools in all, once. It takes a while; keep Cinder Lite open."
+    private const val DOWNLOAD = "About 450 MB in all. Keep Cinder Lite open."
     private const val TERMUX = "/data/data/com.termux/files/usr"
 
     // Termux's tools go after Alpine's own dirs, never before. Termux ships bionic coreutils (sort,
@@ -75,10 +75,13 @@ object AppDevelopment : Module {
 
     private fun pieces(sandbox: Sandbox) = listOf(fullRuntimeMarker(sandbox)) + sdk(sandbox) + apkTools(sandbox)
 
+    override val summary = "Claude can now build Android apps, and take APKs apart."
+
+    // The phone's libraries are copied, not downloaded (Termux's tools need them); the one Download tap covers both downloads.
     override fun steps(ctx: Context, sandbox: Sandbox) = listOf(
-        Step.work("Copy the phone's Android libraries", "About 260 MB, copied from the phone itself: Termux's tools need them.",
+        Step.work("Copy the phone's libraries", "About 260 MB, from the phone itself",
             done = { fullRuntimeMarker(sandbox).exists() }) { stageFullRuntime(sandbox) },
-        Step.work("Install the JDK, aapt2, d8, apksigner and android.jar", DOWNLOAD, download = true,
+        Step.work("Install the build tools", DOWNLOAD, download = true,
             done = { sdk(sandbox).all { it.exists() } }) { sandbox.run("android-sdk-install", log = it) },
         Step.work("Install apktool and jadx", DOWNLOAD, download = true, done = { apkTools(sandbox).all { it.exists() } }) {
             sandbox.run("apk-tools-install", log = it)

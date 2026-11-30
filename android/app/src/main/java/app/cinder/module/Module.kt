@@ -66,7 +66,7 @@ interface Module {
     /** What its checklist draws over its rows: what it connects, lit as the rows are done. */
     val diagram: Diagram? get() = null
 
-    /** How to use it, shown once its checklist is done; null if there's nothing to say. */
+    /** Shown once its checklist is done: a line on what it does now, then up to three short hints, a line each; null for none. */
     val summary: String? get() = null
 
     /**

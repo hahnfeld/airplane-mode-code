@@ -92,28 +92,34 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             isFocusable = true
             isFocusableInTouchMode = true
         }
+        // Setup's raw output: for a bug report, so quiet, and in the same type as the rest.
         logView = TextView(this).apply {
-            typeface = Typeface.MONOSPACE
-            setTextColor(Color.LTGRAY)
-            setPadding(sp(8f), sp(8f), sp(8f), sp(8f))
+            textSize = 12f
+            setTextColor(Checklist.MUTED)
+            setTextIsSelectable(true)
+            setPadding(0, sp(4f), 0, sp(16f))
         }
         // The checklist (title, rows, Details), its output under Details, and its own buttons at the foot.
         heading = TextView(this).apply {
-            textSize = 18f
+            textSize = 24f
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, sp(8f))
+            isAccessibilityHeading = true
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, sp(16f), 0, sp(16f))
         }
         rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         details = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             isAllCaps = false
-            setTextColor(Color.LTGRAY)
+            textSize = 13f
+            setTextColor(Checklist.MUTED)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 0)
             setOnClickListener { showDetails = !showDetails; showChecklist() }
         }
         logScroll = ScrollView(this).apply {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(sp(12f), sp(12f), sp(12f), 0)
+                setPadding(sp(24f), sp(12f), sp(24f), 0)
                 addView(heading)
                 addView(rows)
                 addView(details)
@@ -223,10 +229,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         if (sandbox.ready) return launchClaude(sandbox, app)
         open(checklist("Setting up Cinder Lite", listOf(
             Step.work("Unpack Alpine Linux", done = { sandbox.isUnpacked }) { sandbox.bootstrap(it) },
-            Step.work("Download and install Claude Code", CLAUDE_NOTICE, download = true,
+            Step.work("Get Claude Code", CLAUDE_NOTICE, download = true,
                 done = { sandbox.hasClaude }) { sandbox.installClaude(it) },
             Step.work("Install the base tools", BASE_TOOLS, done = { sandbox.hasBaseTools }) { sandbox.installBaseTools(it) },
-        )) { launchClaude(sandbox, app) })
+        // The phone, the Linux on it, Claude Code fetched into that, and the tools Claude uses.
+        ), diagram = Diagram(listOf(R.drawable.ic_phone, R.drawable.ic_terminal, R.drawable.ic_download, R.drawable.ic_package), listOf(0, 1, 2))) {
+            launchClaude(sandbox, app)
+        })
     }
 
     /** Setup's done: Claude starts. */
@@ -301,8 +310,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     }
 
     /** A checklist that logs to setup's log, and waits while a reset or a delete is under way. */
-    private fun checklist(title: String, steps: List<Step>, module: Module? = null, finished: () -> Unit = {}) =
-        Checklist(title, steps, module, module?.summary, ::log, paused = { busy.get() }, finished = finished)
+    private fun checklist(title: String, steps: List<Step>, module: Module? = null, diagram: Diagram? = module?.diagram, finished: () -> Unit = {}) =
+        Checklist(title, steps, module, module?.summary, diagram, ::log, paused = { busy.get() }, finished = finished)
 
     /** Shows [list] in place of the terminal and gets it going. */
     private fun open(list: Checklist) {
@@ -690,7 +699,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
     companion object {
         private const val TAG = "cinder"
-        private const val BASE_TOOLS = "bash, Python, Node.js, git and the usual command-line tools."
+        private const val BASE_TOOLS = "bash, Python, Node.js, git and more"
         private const val STORAGE = Manifest.permission.WRITE_EXTERNAL_STORAGE
         private const val VOICE = 2   // startActivityForResult codes; modules use 100 and up
         // Claude Code can't verify who owns its default messaging-socket directory under proot (its
@@ -706,15 +715,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private const val SHELL = "exec \$SHELL"
 
         /**
-         * Shown before Claude Code is downloaded; the iOS app says the same. Claude Code isn't Cinder
-         * Lite's to hand out: it's Anthropic's, under its own license. So its download is the user's
-         * call, made by a tap, never automatic.
+         * Shown before Claude Code is downloaded, as the iOS app's longer notice is. Claude Code isn't Cinder
+         * Lite's to hand out: it's Anthropic's (© Anthropic PBC), under its own license. So its download, the
+         * latest from npm, is the user's call, made by a tap, never automatic.
          */
-        private const val CLAUDE_NOTICE = "Cinder Lite runs Claude Code, but doesn't include it. Claude Code is " +
-            "Anthropic's software, distributed separately under its own license (© Anthropic PBC, all rights " +
-            "reserved). Its use is subject to Anthropic's legal agreements: " +
-            "https://code.claude.com/docs/en/legal-and-compliance\n\nTap Download to get the latest " +
-            "version from npm (about 240 MB) and install it here. By downloading it, you accept Anthropic's terms for it."
+        private const val CLAUDE_NOTICE = "Anthropic's software, not part of Cinder Lite. About 240 MB. " +
+            "Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)."
 
         /** The two terminals the app keeps, each with its own session: switching keeps both alive. */
         private enum class Tab(val title: String, val noun: String, val command: String) {

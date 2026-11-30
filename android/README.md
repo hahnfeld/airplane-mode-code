@@ -228,9 +228,10 @@ A module that's off isn't there for Claude: its commands aren't in the sandbox, 
 doesn't mention it (only that it exists and where to turn it on), and its parts of the app are
 switched off in Android too, so its accessibility service doesn't show in Settings.
 
-Turning one on shows its checklist, under a drawing of what it connects, each line lit as its row is done: what Cinder Lite installs, and what only you can grant, one row
-each, ticked as it's done. A row that's yours has its button (Open Settings, Allow…), and the list
-looks again when you come back to the app. Every row is checked against what's really on the phone,
+Turning one on shows its checklist, under a drawing of what it connects, each line lit as its row is done: what Cinder Lite installs, and what only you can grant, one short row
+each, ticked as it's done. Only the current row has a line of text and a button (Open Settings, Allow…);
+what to do if it's stuck shows only once it has failed, or you tapped its button and it still isn't
+done. The list looks again when you come back to the app; Details under it has the raw log. Every row is checked against what's really on the phone,
 so a list that was interrupted or failed (✗, with Retry) picks up at its first unticked row, and
 turning a module on again just ticks what's already there. The module's switch in ⋮ → Settings is
 on once its list is done; until then, tapping it brings the list back. **Done**, like turning
@@ -465,7 +466,8 @@ switch nothing inside can undo.
 ### App Development
 
 Building Android apps on the phone, and taking APKs apart. Turning it on (⋮ → **Settings** → **App
-Development**, then **Download**) installs it in three rows of its checklist, about 450 MB of tools
+Development**, then **Download**) installs it in three rows of its checklist (the phone's libraries,
+the build tools, apktool and jadx), about 450 MB of tools
 plus a ~260 MB copy of the device's own libraries, so allow a few minutes on wifi:
 
 - **The build pipeline** (`android-sdk-install`): Alpine's OpenJDK 17 (`javac`, `keytool`),
@@ -855,8 +857,8 @@ after Claude starts. `claude update` in
 the shell checks right away; ⋮ → Settings → Reinstall sandbox installs the latest release from scratch.
 
 **First run:** allow storage access, and notifications if you want Claude's alerts. Setup is a
-checklist: **Unpack Alpine Linux**; **Download and install Claude Code**, which says that Claude Code
-is Anthropic's software under its own license and waits for you to tap **Download**
+checklist: **Unpack Alpine Linux**; **Get Claude Code**, which says that Claude Code is Anthropic's
+software, not part of Cinder Lite, links Anthropic's terms, and waits for you to tap **Download**
 (~240 MB from npm, wifi recommended); and **Install the base tools** (bash, git, Python, Node.js and
 friends). If it's interrupted or fails, it picks up at the first unticked row. Claude Code then
 starts; type `/login`.
