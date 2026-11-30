@@ -707,18 +707,19 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   to install from, and not Claude Code's own system prompt either: that's some 7,000 characters
   written for Claude (which Claude models there are, a memory of files to keep, what fast mode is),
   which a small model read on every turn and had to weigh against the little that matters to it.
-  `claude-offline` gives it a short one of its own in its place (`offline-brief.md`): what it
-  is (asked, it could only give the session's name for it), where it is, what's installed, that it acts only by calling a tool (small models are given to describing
-  the edit they'd make), and to assume there's no internet and ask before anything that downloads or
-  installs, with whether the phone had a connection when the session started. One sentence of
-  Claude Code's is kept in it, on what a summary is for (that the work goes on from it): without
-  it the model, handed the summary of a task half done, once reported how far it had got and
-  stopped. Modules' own instructions (Phone Use, Network Monitor) aren't passed on, so it doesn't
-  know their commands. Nor is it told to sign its commits "Co-Authored-By: Claude Code", as Claude
-  Code tells a model at the top of every conversation: it isn't. And of Claude Code's note on where it's
-  running, the bridge leaves out the advice on handling downloaded archives and `curl` form values
-  (some 560 characters, written for Claude): this model is offline, and when it isn't you're asked
-  about every network command.
+  `claude-offline` gives it a short one of its own in its place (`offline-brief.md`), in the form
+  Google asks for with this model: sections headed `##`, under 150 words, saying what to do and not
+  what not to. What it is, where it works and what's installed; to act through tools, one a turn, and
+  go on to the next while work remains; to answer in plain text and never through a command; and one
+  line on the network, by whether the phone had a connection when the session started. It was set
+  against a longer one of ours on the phone, task by task (`tools/cinder-lab.py`), and did better: 15
+  of 16 against 7 of 8, in fewer turns, with no call it had no use for. Modules' own instructions
+  (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands. Nor is it told
+  to sign its commits "Co-Authored-By: Claude Code", as Claude Code tells a model at the top of
+  every conversation: it isn't. And of Claude Code's note on where it's running, the bridge leaves
+  out the advice on handling downloaded archives and `curl` form values (some 560 characters,
+  written for Claude): this model is offline, and when it isn't you're asked about every network
+  command.
 - **`/effort` is whether the model thinks first.** For Claude it's how hard to think; AICore's models
   have thinking on or off and nothing between. So of Claude Code's five levels, high and above turn it
   on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away
@@ -757,8 +758,8 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   `offline set tools native|text|auto` picks. Claude Code names no sampling temperature, which
   leaves the model at its own; `offline set temperature 0` (or any number to 1) sets one, and
   `offline check six` sets the model's own, 0.2 and 0 side by side. Google's advice for choosing
-  tools on the phone is 0, and nothing over 0.4. (On the six-file task, the model's own and 0 both
-  finished twice of twice, and 0.2 neither time: after the compaction it stopped a file short.)
+  tools on the phone is 0, and nothing over 0.4. Tried here, 0 did no better than the model's own
+  (7 of 8 tasks each), and 0.2 worse: the default is left alone.
   Claude Code's own notes (where it's running, and the files it re-attaches after a compaction)
   are put ahead of what a turn says, where Claude Code sends them after it: otherwise the result of
   the call the model just made is followed by tens of thousands of characters of files it read

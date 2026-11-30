@@ -39,6 +39,11 @@ class Chat(
     val forcedTool: String?,
     /** Claude Code's effort setting for the request (/effort: low, medium, high, xhigh, max), if it sent one. */
     val effort: String? = null,
+    /**
+     * Wordings of the bridge's own to use for this request in place of its usual ones, by name ("summary_prompt").
+     * Claude Code sends none: it's how tools/cinder-lab.py tries a wording on the phone before it's built in.
+     */
+    val lab: Map<String, String> = emptyMap(),
 ) {
     /** What [fit] has had to leave out of it, which nothing in the conversation shows the user (offline status does). */
     val trimmed = Trimmed()
@@ -99,6 +104,7 @@ class Chat(
                 stream = body.optBoolean("stream"),
                 forcedTool = choice?.takeIf { it.optString("type") == "tool" }?.optString("name"),
                 effort = body.optJSONObject("output_config")?.optString("effort")?.ifBlank { null },
+                lab = body.optJSONObject("cinder")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty(),
             )
         }
 
@@ -302,7 +308,7 @@ private const val RESTORED = 1200
 
 /** A copy whose turns can be added to and put in another order without touching this one's (the pieces are shared). */
 fun Chat.copy() = Chat(model, system, turns.map { Turn(it.user, it.pieces.toMutableList()) }.toMutableList(), tools, maxTokens,
-    temperature, stream, forcedTool, effort)
+    temperature, stream, forcedTool, effort, lab)
 
 /** What Claude Code puts in a turn besides what the turn says: files it had read, its reminders, where it's running. */
 private fun Piece.aside() = this is Piece.Text && (text.startsWith("<system-reminder>") || text.startsWith("# Environment"))
@@ -385,15 +391,18 @@ fun Chat.shape(turns: Int = 3): JSONArray = JSONArray(this.turns.takeLast(turns)
 fun Chat.summarise(words: Int): Boolean {
     val asked = turns.lastOrNull()?.takeIf { it.user }?.pieces?.filterIsInstance<Piece.Text>()
         ?.firstOrNull { "create a detailed summary of the conversation" in it.text } ?: return false
-    asked.text = "Stop here and summarise the conversation above, so that the work can carry on from your summary alone. " +
-        "Write plain text only, and do not call any tool. At most $words words, under these four headings:\n" +
+    asked.text = lab["summary_prompt"]?.replace("{words}", "$words") ?: SUMMARY_PROMPT.replace("{words}", "$words")
+    tools = emptyList()
+    return true
+}
+
+/** What Claude Code's request for a summary is put to this model as ([Chat.summarise]); {words} is the most it may write. */
+const val SUMMARY_PROMPT = "Stop here and summarise the conversation above, so that the work can carry on from your summary alone. " +
+        "Write plain text only, and do not call any tool. At most {words} words, under these four headings:\n" +
         "Goal: what the user asked for.\n" +
         "Done: what has been done so far, with the file paths and commands that mattered.\n" +
         "Facts: decisions made, errors met, and anything learned that still matters.\n" +
         "Next: what remains to do, starting with the user's most recent request."
-    tools = emptyList()
-    return true
-}
 
 /** A summary the model wrote for [Chat.summarise], in the form Claude Code takes one in, owning up to turns it couldn't read. */
 fun Chat.summary(written: String): String = "<summary>\n" +

@@ -425,6 +425,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
             // Those of them that have been set, as against left at their defaults.
             .put("settings_set", JSONArray(SETTINGS.keys.filter { prefs(ctx).contains("offline.$it") }))
+            // The wordings a request may bring its own of ([Chat.lab]), for tools/cinder-lab.py to know what it can try.
+            .put("lab", JSONArray(listOf("summary_prompt")))
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
             .put("summaries", summaries.get()).put("last_summary", lastSummary ?: JSONObject.NULL)

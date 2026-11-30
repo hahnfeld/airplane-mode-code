@@ -149,10 +149,11 @@ export API_TIMEOUT_MS=1800000
 # the size of this, for a small model to weigh against it. Claude Code still says where it's running
 # and what the date is, in the conversation's first message.
 if [ "$(printf %s "$status" | jq -r '.online')" = true ]; then
-  network="When this session started the phone did have an internet connection. It may not last: still ask before using it."
+  network="Online: ask the user before downloading files or installing packages."
 else
-  network="When this session started the phone had NO internet connection: anything that needs the network will fail."
+  network="Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
 fi
+# (The brief ends with the heading the line goes under.)
 brief="$(cat /usr/local/libexec/offline-brief.md)
 $network"
 
