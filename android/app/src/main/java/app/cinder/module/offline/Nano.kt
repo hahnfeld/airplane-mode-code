@@ -358,9 +358,22 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     private fun setting(key: String) = prefs(ctx).getString("offline.$key", null) ?: SETTINGS.getValue(key).first()
 
+    init {
+        // A setting kept at what is its default anyway is no choice: forgotten, so that a later default applies to it.
+        val kept = prefs(ctx)
+        SETTINGS.filter { (key, values) -> kept.getString("offline.$key", null) == values.first() }.keys
+            .takeIf { it.isNotEmpty() }?.let { same -> kept.edit().apply { same.forEach { remove("offline.$it") } }.apply() }
+    }
+
     override fun set(key: String, value: String): String {
         val allowed = SETTINGS[key] ?: return "No such setting. There are: " +
             SETTINGS.entries.joinToString("; ") { "${it.key} (${it.value.joinToString(", ")})" }
+        // Back to whatever the default is, now and in later versions: nothing is kept for it. (Nor for the
+        // default named outright, which offline check used to put back as if it had been chosen.)
+        if (value == "default" || value == allowed.first()) {
+            prefs(ctx).edit().remove("offline.$key").apply()
+            return "$key is back to its default (${setting(key)})"
+        }
         if (value !in allowed && !(key == "limit" && value.toIntOrNull() != null) &&
             !(key == "temperature" && value.toFloatOrNull()?.let { it in 0f..1f } == true))
             return "$key can be: ${allowed.joinToString(", ")}"
@@ -410,6 +423,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("online", online()).put("configured", (preferred ?: Which.default).id)
             .put("environment", JSONArray(environment.get())).put("reporters", JSONArray(reporters())).put("trace", trace ?: JSONObject.NULL)
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
+            // Those of them that have been set, as against left at their defaults.
+            .put("settings_set", JSONArray(SETTINGS.keys.filter { prefs(ctx).contains("offline.$it") }))
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
             .put("summaries", summaries.get()).put("last_summary", lastSummary ?: JSONObject.NULL)
@@ -503,7 +518,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val native = native(model)
         condense(chat)
         val advice = chat.unclutter()
-        if (setting("asides") == "first") chat.asidesFirst()
+        if (setting("notes") == "first") chat.asidesFirst()
         // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
         val received = estimate(chat)
         val turns = chat.turns.size
@@ -1145,9 +1160,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "thinking" to listOf("effort", "on", "off"),
             // Whether AICore keeps its reading of the system prompt and tools between requests, where the model can.
             "caching" to listOf("auto", "off"),
-            // Where Claude Code's asides (its note on where it's running, files re-attached after a compaction) go
-            // in a turn: after what the turn says, as it sends them, or ahead of it ([Chat.asidesFirst]).
-            "asides" to listOf("asis", "first"),
+            // Where Claude Code's own notes (on where it's running, and the files it re-attaches after a compaction)
+            // go in a turn: ahead of what the turn says ([Chat.asidesFirst]), or after it, as Claude Code sends them.
+            // With them after, at temperature 0.2, the six-file task finished one time in five on a Pixel 10 Pro; ahead, three in three.
+            "notes" to listOf("first", "asis"),
             // The model's sampling temperature: its own (auto), or a number from 0 to 1.
             "temperature" to listOf("auto"),
             // Whether pictures in a conversation go to the model, or a line saying one was there.

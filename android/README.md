@@ -752,10 +752,13 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   `offline check six` sets the model's own, 0.2 and 0 side by side. Google's advice for choosing
   tools on the phone is 0, and nothing over 0.4. (On the six-file task, the model's own and 0 both
   finished twice of twice, and 0.2 neither time: after the compaction it stopped a file short.)
-  `offline set asides first` puts Claude Code's own notes and the files it re-attaches after a
-  compaction ahead of what a turn says, where Claude Code sends them after it, so that what the
-  model reads last is the result of the call it just made; `offline check six` sets the two side by
-  side at that temperature. It's shown six of Claude Code's tools (Bash, Read,
+  Claude Code's own notes (where it's running, and the files it re-attaches after a compaction)
+  are put ahead of what a turn says, where Claude Code sends them after it: otherwise the result of
+  the call the model just made is followed by tens of thousands of characters of files it read
+  before, and what it reads last isn't what it's to act on. At temperature 0.2, where the six-file
+  task was going wrong, it finished three times of three with the notes ahead and one of five with
+  them after (`offline set notes asis` is Claude Code's order; `offline check six` sets the two
+  side by side).
   Edit, Write, Glob, Grep), each with a short description and only the arguments a phone has a use
   for: Claude Code's Grep takes fifteen, and its Bash can run in the background or outside the
   sandbox, all of it description the model would read on every turn. `offline set toolset core`

@@ -13,6 +13,7 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
   offline test            tries every ready model: speed, how long a prompt it really takes, tool calls.
                           Takes a few minutes; also saved to /sdcard/Download/cinder-offline-test.txt
   offline download MODEL  has AICore fetch a model it lists as not downloaded, by its name in offline status
+  offline set KEY default puts a setting back to its default
   offline set KEY VALUE   tools auto|native|text  how tools reach the model: AICore's function calling, or
                                                   written into the prompt (auto: function calling if it has it)
                           toolset lean|core|all   which of Claude Code's tools the model is shown: its six everyday ones
@@ -22,8 +23,8 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
                                                   /effort (high and above), always, or never
                           caching auto|off        whether AICore keeps its reading of the system prompt and
                                                   tools between requests, where the model can (not with thinking)
-                          asides asis|first       where Claude Code's own notes and re-attached files go in a turn:
-                                                  after what the turn says, as it sends them, or ahead of it
+                          notes first|asis        where Claude Code's own notes and re-attached files go in a turn:
+                                                  ahead of what the turn says, or after it, as Claude Code sends them
                           temperature auto|0..1   how freely the model picks its words: its own default, or a number
                                                   (0 is the same answer every time; Google suggests 0 to 0.2 for tools)
                           images auto|off         whether pictures in a conversation are given to the model

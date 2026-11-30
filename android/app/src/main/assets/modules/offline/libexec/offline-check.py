@@ -7,7 +7,8 @@ Run it in the Shell tab and stay on Cinder Lite: the model only answers while th
   offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
   offline check six       only Claude Code reading six files across a compaction, six times over, at the
                           temperature it went wrong at (0.2): three with Claude Code's notes and re-attached
-                          files after what a turn says, as it sends them, and three with them ahead of it
+                          files after what a turn says, as it sends them (notes asis), and three with them
+                          ahead of it (notes first, the default)
   offline check empty     only the hunt for a reply of nothing: Claude Code reads six files, up to three
                           times over, and the request the model answers with nothing is given to it again,
                           as it was and changed, to see what makes it answer
@@ -69,6 +70,11 @@ def bridge():
         return env["OFFLINE_URL"], env["OFFLINE_TOKEN"]
     except (OSError, KeyError):
         sys.exit("offline check: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite")
+
+
+def restore(before, key):
+    """Puts a setting back as [before] (an earlier status) had it: to its value if it had been set, and otherwise to no value, its default."""
+    setting(key, before["settings"].get(key, "default") if key in before.get("settings_set", [key]) else "default")
 
 
 def setting(key, value):
@@ -383,10 +389,8 @@ def main():
         # One setting, tried at several values on the same task: what's set side by side changes with what's in question.
         # (At temperature 0.2 the model twice stopped a file short after the compaction, where at its own and at 0 it didn't.)
         fixed = {"temperature": "0.2"}
-        key, ways = "asides", (("asis", "asides after, as Claude Code sends them"), ("first", "asides first"))
+        key, ways = "notes", (("asis", "Claude Code's notes after, as it sends them"), ("first", "its notes first"))
         say(f"\nSix files across a compaction, three times each way, with {', '.join(f'{k} {v}' for k, v in fixed.items())} (a minute or two a time)")
-        was = s0["settings"].get(key, ways[0][0])
-        held = {k: s0["settings"].get(k, "auto") for k in fixed}
         runs = {value: [] for value, _ in ways}
         try:
             for k, v in fixed.items():
@@ -414,11 +418,10 @@ def main():
                         # What the model had to go on after the compaction: the summary it wrote itself.
                         say("      the summary it was working from:")
                         for line in ((after.get("last_summary") or {}).get("text") or "(not kept)").splitlines():
-                            say("        " + line[:200])
+                            say("        " + line[:500])
         finally:
-            setting(key, was)
-            for k, v in held.items():
-                setting(k, v)
+            for k in (key, *fixed):
+                restore(s0, k)
         for value, label in ways:
             done6 = sum(1 for r in runs[value] if r[0] == 6)
             same = len(set(runs[value])) == 1
@@ -624,7 +627,6 @@ def main():
     else:
         # A system prompt and a tool the size of Claude Code's, and a question that changes: what a session's requests share.
         rules = "You are a careful assistant. Keep these notes in mind.\n" + filler(int(5000 * per_token), 41)
-        was = s["settings"].get("caching", "auto")
 
         def ask(n):
             a = Answer(name, [{"role": "user", "content": f"Question {n}: reply with the single word READY."}], system=rules, tools=[BASH], max_tokens=64)
@@ -638,7 +640,7 @@ def main():
             first, made = ask(2)                # makes the cache
             again, used = ask(3)                # and this one can use it
         finally:
-            setting("caching", was)
+            restore(s0, "caching")
         if check("requests are answered with the cache on", not without.refused and not first.refused and not again.refused and has(again.text, "ready"),
                  next((a.why() for a in (without, first, again) if a.refused), f"{sent.get('sent_tokens', 0):,} tokens each")):
             # Less whatever of each was a wait AICore imposed (its quota for the app), which is no part of reading the prompt.
