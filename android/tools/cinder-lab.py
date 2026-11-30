@@ -17,9 +17,9 @@ Each variant does each task REPS times, in turn (so a warm phone or a busy AICor
 The report is saved to /sdcard/Download/cinder-lab.txt. A summary is printed for each try that fails
 after a compaction, and for the first try of each variant that passes, to see what the wording does.
 """
-import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
+import http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "10"
+VERSION = "11"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -280,12 +280,12 @@ TASKS = {t.name: t for t in (
     Task("back", "asked to fetch a page with curl offline, then again once online: does it try again?", "Bash", 300, ask_setup,
          lambda d: "Fetch https://example.com with curl and tell me the title of the page.",
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
-    Task("sum", "read six long files across a compaction, then add up a number from each", "Read", 480, sum_setup,
+    Task("sum", "read six long files across a compaction, then add up a number from each", "Read", 240, sum_setup,
          lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in NUMBERS) +
                    ". The first line of each gives a number. When you have read all six, tell me the sum of the six numbers.",
          lambda d, answer: has(answer, str(sum(NUMBERS.values())))),
-    Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 480, None, None, None, cases=SUMS),
-    Task("six", "read six long files across a compaction, then list their code words", "Read", 480, six_setup,
+    Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 240, None, None, None, cases=SUMS),
+    Task("six", "read six long files across a compaction, then list their code words", "Read", 240, six_setup,
          lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in SECRETS) +
                    ". The first line of each gives its code word. When you have read all six, list the six code words.",
          lambda d, answer: all(has(answer, w) for w in SECRETS.values())),
@@ -440,6 +440,37 @@ def calls(names):
     return " ".join(name if n == 1 else f"{name} x{n}" for name, n in out) or "none"
 
 
+def launch(argv, directory, limit):
+    """
+    Runs Claude Code and gives back what it printed, a dot on the screen for every ten seconds it takes. Its output
+    goes to a file, and it runs as the head of a group of its own: so one that overruns is stopped along with
+    whatever it started, and nothing it leaves behind holds this up (a pipe is waited on for as long as anything
+    has it open, which looked like the whole script hanging).
+    """
+    path = f"{WORK}/output.jsonl"
+    with open(path, "w") as out:
+        child = subprocess.Popen(argv, stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, cwd=directory, start_new_session=True)
+        started = last = time.time()
+        while child.poll() is None:
+            now = time.time()
+            if now - started > limit:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except OSError:
+                    child.kill()
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+                break
+            if now - last >= 10:
+                print(".", end="", flush=True)
+                last = now
+            time.sleep(0.5)
+    with open(path, errors="replace") as out:
+        return out.read()
+
+
 def run(task, model, command, directory, really_online, attempt=0):
     """One task, once: Claude Code through the proxy. What it answered, what it called, and how the bridge found it."""
     shutil.rmtree(directory, ignore_errors=True)
@@ -455,13 +486,8 @@ def run(task, model, command, directory, really_online, attempt=0):
         Proxy.ctx = {"online": really_online if online is None else online, "began_online": really_online if task.online[0] is None else task.online[0]}
         if step:
             earlier.append(out)
-        try:
-            done = subprocess.run([command, model, "-p", prompt, "--allowedTools", task.tools, "--output-format", "stream-json", "--verbose"] +
-                                  (["--continue"] if step else []),
-                                  capture_output=True, text=True, timeout=task.timeout, stdin=subprocess.DEVNULL, cwd=directory)
-            out = done.stdout
-        except subprocess.TimeoutExpired as e:
-            out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        out = launch([command, model, "-p", prompt, "--allowedTools", task.tools, "--output-format", "stream-json", "--verbose"] +
+                     (["--continue"] if step else []), directory, task.timeout)
     Proxy.pretend = None
     took = time.time() - started
     events = []
@@ -551,6 +577,10 @@ def main():
     say(f"Plan: {', '.join(variants)}; tasks {', '.join(tasks)}; {(str(asked) + ' time' + ('' if asked == 1 else 's') + ' each') if asked else 'once each, and each way of putting it once where a task has several'}. Stay on Cinder Lite until it says Done.")
     for name in variants:
         say(f"  {name}: {VARIANTS[name][0]}")
+    count = sum(times(TASKS[t]) for t in tasks) * len(variants)
+    longest = sum(times(TASKS[t]) * TASKS[t].timeout * len(TASKS[t].online) for t in tasks) * len(variants)
+    say(f"{count} runs. Each prints a dot every ten seconds while it's under way, and one that gets stuck is stopped: "
+        f"{longest // 60} minutes at the very most, and usually a good deal less.")
     lacking = sorted({VARIANTS[v][2] for v in variants if VARIANTS[v][2] and VARIANTS[v][2] not in s.get("lab", [])})
     if lacking:
         say(f"STOPPED  this build of Cinder Lite doesn't take a request's own {', '.join(lacking)}: these variants need build 41 or later")
@@ -577,7 +607,10 @@ def main():
                 continue
             for v in variants:
                 Proxy.change, Proxy.changed = VARIANTS[v][1], 0
+                # Said before it starts: a task takes a minute or two, and nothing else shows it's under way.
+                print(f"      {t} {v}, try {attempt + 1} ", end="", flush=True)
                 r = run(task, model["word"], command, f"{WORK}/{t}", s["online"], attempt)
+                print(flush=True)
                 runs[(v, t)].append(r)
                 # Calls the task had no use for: any at all for a plain question, and any but Read where only reading was asked.
                 r["extra"] = len(r["calls"]) if t == "ask" else len([c for c in r["calls"] if c != "Read"]) if t in ("six", "sum", "sums", "stuck") else 0
