@@ -535,7 +535,8 @@ What's different in a session on the phone's model:
   folders are copied in once; your Claude permissions, CLAUDE.md and hooks aren't used, and modules'
   own commands (Phone Use, App Development) aren't known to it.
 - **`/model`** lists the phone's models that are ready, and a pick is kept for the next start.
-- **`/effort`** is whether the model thinks first: high and above, it does. It starts at medium.
+- **`/effort`** is whether the model thinks first: high and above, it does, and it starts at high.
+  `/effort medium` is quicker: no thinking, a few seconds less a step.
 - **Compaction** happens much sooner (the context is small), takes some 15 seconds, and is shown as
   usual: *Compacting conversation…*
 - **Offline, a command that needs the internet isn't run** (`curl`, `apk add`, `pip install`…): the
@@ -737,8 +738,9 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   Thinking is written at the model's writing speed, so it costs seconds a step.
 - **What a session's requests share is read once.** Where the model has AICore's prefix cache (the
   stable one, on a Pixel 10 Pro), AICore is asked to keep its reading of the instructions and tools:
-  there, 1.6 s to the first word down to 0.3 s for a 5,000-token prefix. Not with thinking on, or a
-  picture in the request, which the cache doesn't do. The model is also loaded as Claude Code starts
+  there, 1.6 s to the first word down to 0.3 s for a 5,000-token prefix. Not with thinking on (so not
+  at `/effort` high, where a session starts: `/effort medium` gets it back), or with a picture in the
+  request, which the cache doesn't do. The model is also loaded as Claude Code starts
   up, so the first request doesn't wait for it.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply. Either

@@ -178,11 +178,11 @@ keep() {   # keep FILTER [jq's arguments…]: changes the session's own settings
 # The pick /model saved, written back as the model it meant in place of the entry's name.
 [ -z "$was" ] || keep '.model = $m' --arg m "$was"
 # /effort, which Claude Code keeps for each model, is whether this model thinks before it answers: high
-# and above, it does. Claude Code's own default is high, so the first time a model is used here it's
-# set to medium: as quick as before, with thinking a step up the slider. After that it's the user's.
-if [ ! -e "$CLAUDE_CONFIG_DIR/offline-effort-$model" ]; then
-  keep 'if .modelSettings[$m].effortLevel then . else .modelSettings[$m].effortLevel = "medium" end' --arg m "$model" &&
-    : > "$CLAUDE_CONFIG_DIR/offline-effort-$model"
+# and above, it does. A small model does better for thinking first, at a few seconds a step, so the first
+# time a model is used here it's set to high (said outright, not left to Claude Code's own default, which
+# has changed before). After that it's the user's: /effort medium is the quick one.
+if [ ! -e "$CLAUDE_CONFIG_DIR/offline-thinks-$model" ]; then
+  keep '.modelSettings[$m].effortLevel = "high"' --arg m "$model" && : > "$CLAUDE_CONFIG_DIR/offline-thinks-$model"
 fi
 # What the entries mean this time, for the next start to read a saved pick by. Not from a start that
 # only answers a prompt (-p: offline check's, say): it can't save a pick, and would change what the
