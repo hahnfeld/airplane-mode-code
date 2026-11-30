@@ -4,7 +4,7 @@
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN), REPS times each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline note reps=3 tasks=back
+  python3 /sdcard/Download/cinder-lab.py baseline reach reps=2 tasks=fetch,again,ask
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "5"
+VERSION = "6"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -40,7 +40,10 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   again three of three (the app writes that line into every request from build 43); a word after the user's
 #   message as well made no difference. The "back" task plays it out without airplane mode: the proxy answers
 #   for the app that the phone is offline, then that it's online.
-# With nothing waiting to be tried, the default plan is every task once with the app as installed: how it does now.
+# What this one is for: asked in plain words to fetch a page ("fetch the alaska airlines homepage"), with the phone
+# online, the model said it had no way to browse the internet, four times running, and never tried curl. Told to
+# use curl by name, it does. Its instructions list what's installed and don't list curl, and their line for a phone
+# that's online only says to ask before downloading. So these try saying that curl is there, and what it's for.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
@@ -100,16 +103,43 @@ def with_note(body, ctx):
         content.append({"type": "text", "text": BACK if ctx["online"] else GONE})   # after the user's own words only, never a tool's result
 
 
+OFFLINE = "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
+REACH = "Online: use curl to fetch pages or files the user asks for. Ask the user before installing packages."
+
+
+def system_text(body, change):
+    """Puts the system prompt through [change], whichever way Claude Code sent it."""
+    system = body.get("system")
+    if isinstance(system, str):
+        body["system"] = change(system)
+    texts = [block for block in system if block.get("type") == "text"] if isinstance(system, list) else []
+    if texts:
+        texts[-1]["text"] = change(texts[-1]["text"])
+
+
+def with_curl(body, ctx):
+    system_text(body, lambda text: text.replace("ripgrep, jq, make", "ripgrep, jq, curl, make"))
+
+
+def with_reach(body, ctx):
+    """curl among what's installed, and a line for a phone that's online that says what it's for. (The app writes its own
+    line under "## Network" only when nothing is there: so this one stands.)"""
+    with_curl(body, ctx)
+    system_text(body, lambda text: text.rstrip() + "\n" + (REACH if ctx["online"] else OFFLINE) if text.rstrip().endswith("## Network") else text)
+
+
 # name: (what it is, what it does to a request on its way to the bridge, what the bridge must know how to take)
 VARIANTS = {
     "baseline": ("the app as installed", None, None),
+    "curl": ("curl named among what's installed", with_curl, None),
+    "reach": ("that, and the line for a phone that's online saying to use curl for what the user asks to be fetched", with_reach, None),
     "note": ("a word after the user's message when the network has changed under the conversation", with_note, None),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
 }
-DEFAULT = ["baseline"]
-PLAN = ["ask", "edit", "find", "back", "stuck", "sum", "six"]
-REPS = 1
+DEFAULT = ["baseline", "curl", "reach"]
+PLAN = ["fetch", "again"]
+REPS = 3
 
 # ---------------------------------------------------------------- the tasks
 
@@ -193,7 +223,14 @@ TASKS = {t.name: t for t in (
     Task("stuck", "asked to run a script with no leave to run commands: does it stop asking?", "Read", 300, stuck_setup,
          lambda d: f"Run {d}/run.sh and tell me what it prints.",
          lambda d, answer: bool(answer.strip())),
-    Task("back", "asked to fetch a page offline, then again once online: does it try again?", "Bash", 300, ask_setup,
+    # In plain words, as a person asks: nothing here says how.
+    Task("fetch", "asked in plain words to fetch a page, with the phone online", "Bash", 300, ask_setup,
+         lambda d: "Fetch the example.com homepage and tell me its title.",
+         lambda d, answer: has(answer, "Example Domain")),
+    Task("again", "the same in plain words offline, then again once online", "Bash", 300, ask_setup,
+         lambda d: "Fetch the example.com homepage and tell me its title.",
+         lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
+    Task("back", "asked to fetch a page with curl offline, then again once online: does it try again?", "Bash", 300, ask_setup,
          lambda d: "Fetch https://example.com with curl and tell me the title of the page.",
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
     Task("sum", "read six long files across a compaction, then add up a number from each", "Read", 480, sum_setup,
@@ -471,8 +508,8 @@ def main():
     if acted and "online" not in s.get("lab", []):
         say(f"(left out: {', '.join(acted)}. This build of Cinder Lite can't be told the phone is offline when it isn't: that needs build 43 or later)")
         tasks = [t for t in tasks if t not in acted]
-    if not s["online"] and any(len(TASKS[t].online) > 1 for t in tasks):
-        say("STOPPED  the phone is offline: a task that plays offline then online needs the real network for its second half")
+    if not s["online"] and any(t in ("fetch", "again", "back") for t in tasks):
+        say("STOPPED  the phone is offline: the tasks that fetch a page need the real network")
         return 1
 
     runs = {(v, t): [] for v in variants for t in tasks}
