@@ -1,0 +1,173 @@
+#!/bin/sh
+# claude-offline: Claude Code on the phone's own model (Gemini Nano, through Android's AICore). No
+# network and no Claude account: Cinder Lite answers Anthropic's API on this phone (the Offline Model
+# module's bridge) and this points Claude Code at it, the way it's pointed at any gateway.
+#   claude-offline [model] [claude's own arguments…]
+# A first word that names one of AICore's models picks it (offline status lists them: full,
+# fast-preview…); otherwise it's the one /model last saved. /model switches between them once it's running.
+# The Claude tab runs this by itself when Claude can't work: no internet, or no login (⋮ → Offline
+# Model says when). Your Claude login isn't used or changed: plain claude is as before.
+me=claude-offline
+bridge=/usr/local/libexec/offline-bridge
+# How "couldn't start" is told from Claude Code's own exit: the Claude tab then leaves the reason on screen.
+could_not_start=78
+case "$1" in
+  -h|--help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0 ;;
+esac
+if [ ! -r "$bridge" ]; then
+  echo "$me: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite" >&2
+  exit $could_not_start
+fi
+. "$bridge"
+
+# The model has to be on the phone, and its context is what Claude Code is told to work within.
+status=$(curl -s -m 60 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/status")
+if [ -z "$status" ]; then
+  echo "$me: the bridge didn't answer: restart Cinder Lite (⋮ → Stop, then open it again)" >&2
+  exit $could_not_start
+fi
+# Settings and history of its own, apart from Claude's. /model saves a pick as "opus", "sonnet" or
+# "fable" (the entry it was listed under) in the user's settings: kept here, it means one of the
+# phone's models the next time this starts; in Claude's own settings it would quietly change which of
+# Claude's models the user's account runs on.
+export CLAUDE_CONFIG_DIR=/root/.claude-offline
+mkdir -p "$CLAUDE_CONFIG_DIR"
+if [ ! -e "$CLAUDE_CONFIG_DIR/.claude.json" ] && [ -r /root/.claude.json ]; then
+  # The first time, what the user has already answered for Claude Code in this sandbox comes along: its
+  # first-run screens, the theme, and which folders they said they trust. Otherwise Claude Code asks afresh.
+  jq '{hasCompletedOnboarding, lastOnboardingVersion, theme,
+       projects: ((.projects // {}) | map_values({hasTrustDialogAccepted} | select(.hasTrustDialogAccepted == true)))}
+      | with_entries(select(.value != null))' /root/.claude.json > "$CLAUDE_CONFIG_DIR/.claude.json" 2>/dev/null ||
+    rm -f "$CLAUDE_CONFIG_DIR/.claude.json"
+fi
+# Which models there are, what they're called and which are ready all come from the bridge, which
+# has them from Google's library and from AICore: nothing below names one.
+ready=$(printf %s "$status" | jq -r '.models[] | select(.status == "ready") | .id')
+# A first word that is one of them (as offline status lists it, or as Claude Code calls it) picks it.
+model=
+if [ -n "$1" ]; then
+  model=$(printf %s "$status" | jq -r --arg w "$1" '.models[] | select(.word == $w or .id == $w) | .id')
+  [ -z "$model" ] || shift
+fi
+# /model saves a pick as the entry it was listed under ("fable"). Which model that was is in the
+# record the last start left of its entries, and is written back in place of the entry's name:
+# the entries are dealt out afresh each start, to whatever is ready then.
+entries="$CLAUDE_CONFIG_DIR/offline-entries.json"
+saved=$(jq -r '.model // empty' "$CLAUDE_CONFIG_DIR/settings.json" 2>/dev/null | sed 's/\[.*//')
+was=$(jq -r --arg s "$saved" '.[$s] // empty' "$entries" 2>/dev/null)
+if [ -n "$was" ]; then
+  saved=$was
+  jq --arg m "$saved" '.model = $m' "$CLAUDE_CONFIG_DIR/settings.json" > "$CLAUDE_CONFIG_DIR/settings.json.new" &&
+    mv "$CLAUDE_CONFIG_DIR/settings.json.new" "$CLAUDE_CONFIG_DIR/settings.json"
+fi
+if [ -z "$model" ]; then
+  # What /model last saved, if AICore has it ready; otherwise the one the bridge would start on.
+  model=$(printf %s "$status" | jq -r --arg saved "$saved" '[.models[] | select(.status == "ready") | .id] as $ready
+    | if ($ready | index($saved)) then $saved else .configured end')
+fi
+# /effort, which Claude Code keeps for each model, is whether this model thinks before it answers: high
+# and above, it does. Claude Code's own default is high, so the first time a model is used here it's
+# set to medium: as quick as before, with thinking a step up the slider. After that it's the user's.
+if [ -n "$model" ] && [ ! -e "$CLAUDE_CONFIG_DIR/offline-effort-$model" ]; then
+  [ -s "$CLAUDE_CONFIG_DIR/settings.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/settings.json"
+  jq --arg m "$model" 'if .modelSettings[$m].effortLevel then . else .modelSettings[$m].effortLevel = "medium" end' \
+    "$CLAUDE_CONFIG_DIR/settings.json" > "$CLAUDE_CONFIG_DIR/settings.json.new" &&
+    mv "$CLAUDE_CONFIG_DIR/settings.json.new" "$CLAUDE_CONFIG_DIR/settings.json" && : > "$CLAUDE_CONFIG_DIR/offline-effort-$model"
+fi
+state=$(printf %s "$status" | jq -r --arg m "$model" '.models[] | select(.id == $m) | .status')
+if [ "$state" != ready ]; then
+  echo "$me: $model is ${state:-unknown} on this phone. Ready:" \
+    "$(printf %s "$status" | jq -r '[.models[] | select(.status == "ready") | .word] | join(", ") | if . == "" then "none (download one in the AICore app)" else . end')" >&2
+  printf %s "$status" | jq -r '.models[] | select(.problem != null) | "  \(.id): \(.problem)"' >&2
+  [ "$state" = "not downloaded" ] && echo "To have AICore fetch it: offline download $(printf %s "$status" | jq -r --arg m "$model" '.models[] | select(.id == $m) | .word')" >&2
+  exit $could_not_start
+fi
+
+export ANTHROPIC_BASE_URL="$OFFLINE_URL" ANTHROPIC_AUTH_TOKEN="$OFFLINE_TOKEN"
+unset ANTHROPIC_API_KEY
+# One model for everything, background requests and subagents included: AICore keeps one loaded. Those
+# are sent under a name of their own, which the bridge answers with whichever model the session last
+# used, so they follow /model; and not being one of the models, it isn't listed there.
+export ANTHROPIC_MODEL="$model" ANTHROPIC_DEFAULT_HAIKU_MODEL=nano-background CLAUDE_CODE_SUBAGENT_MODEL=nano-background
+# Claude Code offers its default entry in a "[1m]" form, for Claude's million-token context. These models have 32,768.
+export CLAUDE_CODE_DISABLE_1M_CONTEXT=1
+# /model lists the models AICore has ready for this app on this phone, each as AICore describes it:
+# its own name for the model, its stage and its context. Claude Code has three named entries and one
+# spare to list them under, dealt out in the bridge's order (the one a session starts on first, which
+# makes it /model's "default"); availableModels keeps the list to them.
+# (AICore's API has no list of models, only "is this one there": the bridge asks about each. Claude
+# Code can ask a gateway for its models too, but only lists ones named like Claude's.)
+dealt='{}'
+n=0
+unset ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_CUSTOM_MODEL_OPTION
+for id in $ready; do
+  n=$((n + 1))
+  case $n in 1) slot=OPUS ;; 2) slot=SONNET ;; 3) slot=FABLE ;; 4) slot=CUSTOM ;; *) break ;; esac
+  name=$(printf %s "$status" | jq -r --arg m "$id" '.models[] | select(.id == $m) | .label')
+  about=$(printf %s "$status" | jq -r --arg m "$id" '.models[] | select(.id == $m) | "\(.name // "on this phone") (\(.stage)) · \(.token_limit // "?") tokens"')
+  if [ "$slot" = CUSTOM ]; then
+    export ANTHROPIC_CUSTOM_MODEL_OPTION="$id" ANTHROPIC_CUSTOM_MODEL_OPTION_NAME="$name" ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION="$about"
+  else
+    export "ANTHROPIC_DEFAULT_${slot}_MODEL=$id" "ANTHROPIC_DEFAULT_${slot}_MODEL_NAME=$name" "ANTHROPIC_DEFAULT_${slot}_MODEL_DESCRIPTION=$about"
+    dealt=$(printf %s "$dealt" | jq -c --arg k "$(printf %s "$slot" | tr A-Z a-z)" --arg v "$id" '. + {($k): $v}')
+  fi
+done
+# A named entry left over is pointed at no model, which availableModels then leaves out: unset, it
+# would show as one of Claude's own.
+[ $n -ge 1 ] || export ANTHROPIC_DEFAULT_OPUS_MODEL=nano-none
+[ $n -ge 2 ] || export ANTHROPIC_DEFAULT_SONNET_MODEL=nano-none
+[ $n -ge 3 ] || export ANTHROPIC_DEFAULT_FABLE_MODEL=nano-none
+printf '%s\n' "$dealt" > "$entries"
+# The Claude tab's own settings (its notification hooks), plus that list, and the guard that refuses a
+# command needing the internet while the phone has none (offline-guard). And no attribution: Claude Code
+# otherwise opens every conversation with a note telling the model to sign its commits "Co-Authored-By:
+# Claude Code", which this model isn't, and which it would read again on every turn.
+settings=/tmp/claude-offline-settings.json
+jq --argjson ready "$(printf %s "$status" | jq -c '[.models[] | select(.status == "ready") | .id]')" \
+  '. + {availableModels: $ready, attribution: {commit: "", pr: ""}} | .hooks.PreToolUse = ((.hooks.PreToolUse // []) +
+     [{matcher: "Bash", hooks: [{type: "command", command: "sh /usr/local/libexec/offline-guard"}]}])' \
+  /usr/local/libexec/cinder-settings.json > "$settings"
+# The context Claude Code works within is the model's own, so that what it shows of it is true, and it
+# compacts the conversation into a summary (which the user sees happen) before the model would be
+# sent more than it takes. The bridge makes that summary a short job for this model, and refuses a
+# request that doesn't fit, where it once dropped the oldest turns without a word.
+# Told of a small context (8,000 tokens, tried) Claude Code compacts after every turn; told of
+# 32,000 it doesn't. So it's never told of less.
+limit=$(printf %s "$status" | jq -r --arg m "$model" '(.settings.limit | tonumber? // null) // (.models[] | select(.id == $m) | .token_limit) // empty')
+[ -n "$limit" ] && [ "$limit" -gt 32000 ] || limit=32000
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$limit" CLAUDE_CODE_MAX_OUTPUT_TOKENS=2048 MAX_THINKING_TOKENS=0
+# Nothing but the bridge: no update check, telemetry or feature flags (there's no network to reach them),
+# and none of Anthropic's experimental extras, which the bridge would only drop.
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1
+# A long prompt takes the phone a while to read, and the model waits while Cinder Lite is off screen.
+export API_TIMEOUT_MS=1800000
+
+# What the model is told of where it is. Not the Claude tab's brief: that one is written for Claude, with
+# a network to install from, and every line of it is prompt this model reads again on every turn. And
+# in place of Claude Code's own system prompt, not after it: that one is some 7,000 characters written
+# for Claude (which Claude models there are, a memory of files to keep, what fast mode is), five times
+# the size of this, for a small model to weigh against it. Claude Code still says where it's running
+# and what the date is, in the conversation's first message.
+# (It ends with the heading "## Network", and nothing under it: the app writes that line, into every request, by
+# whether the phone has a connection then. Written here once, a session that began offline went on saying so
+# after the phone was back online, and wouldn't try the network again until asked whether it had one.)
+brief="$(cat /usr/local/libexec/offline-brief.md)"
+
+# offline check asks what a session would be started with, without starting one.
+if [ -n "$CLAUDE_OFFLINE_DRY" ]; then
+  jq -n --arg model "$model" --slurpfile settings "$settings" '{model: $model, settings: $settings[0], env: (env | with_entries(select(
+    .key | test("^(ANTHROPIC_(MODEL|DEFAULT_|CUSTOM_)|CLAUDE_CODE_(MAX_|DISABLE_|SUBAGENT)|CLAUDE_CONFIG_DIR|DISABLE_|MAX_THINKING|API_TIMEOUT)"))))}'
+  exit 0
+fi
+# The model is loaded while Claude Code starts up, not on the first request.
+(curl -s -m 90 -X POST -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/warm?$model" >/dev/null 2>&1 &)
+
+echo "Claude Code on $model, on this phone. It only answers while Cinder Lite is on screen."
+mkdir -p -m 700 /tmp/cc-socks
+# As the Claude tab starts it (MainActivity.CLAUDE), with only the tools that work offline and that a
+# small model can keep straight, and no MCP servers: each tool's description is prompt the model has to
+# read. Permission prompts are the plain kind: auto mode would ask the model to judge every command.
+exec /root/.local/bin/claude --messaging-socket-path "/tmp/cc-socks/$$.sock" \
+  --settings "$settings" \
+  --system-prompt "$brief" \
+  --tools "Bash,Read,Edit,Write,Glob,Grep" --strict-mcp-config --permission-mode default "$@"

@@ -196,7 +196,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         thread {
             try {
                 sandbox.bootstrap(::log)
-                launch(sandbox, Tab.Claude)
+                launch(sandbox, Tab.Claude, app)
             } catch (e: Exception) {
                 Log.e(TAG, "setup failed", e)
                 log("failed: ${e.message}")
@@ -213,7 +213,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         if (working || settingUp) return
         checklist = null   // a module's list: as if Later
         val sandbox = sandbox
-        thread { launch(sandbox, tab) }
+        val app = applicationContext
+        thread { launch(sandbox, tab, app) }
     }
 
     /** Switches the screen to [tab], starting its session the first time. The other keeps running. */
@@ -363,6 +364,16 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             modules.add(module.title).setCheckable(true).setChecked(ready)
                 .setOnMenuItemClickListener { if (ready) turnOff(module) else turnOn(module); true }
         }
+        // A module's own alternatives (Offline Model: when Claude runs on the phone's model), under its name.
+        for (module in on) {
+            val choices = module.choices(this@MainActivity).ifEmpty { continue }
+            val sub = menu.addSubMenu(module.title)
+            for (choice in choices) sub.add(choice.title).setCheckable(choice.restart).setChecked(choice.chosen)
+                .setOnMenuItemClickListener {
+                    if (!choice.chosen) { choice.choose(); if (choice.restart) offerRestart(module, choice.title) }
+                    true
+                }
+        }
         menu.add("Reinstall sandbox").setOnMenuItemClickListener { confirmReinstall(); true }
     }.show()
 
@@ -415,9 +426,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
      * Claude reads its brief when it starts, so it learns of a module turned on (its list done) or off
      * then. The same question either way, as on iOS.
      */
-    private fun offerRestart(module: Module) {
+    private fun offerRestart(module: Module, chosen: String? = null) {
         AlertDialog.Builder(this)
-            .setTitle("${module.title} is ${if (Modules.isOn(this, module)) "on" else "off"}")
+            .setTitle(chosen?.let { "${module.title}: $it" } ?: "${module.title} is ${if (Modules.isOn(this, module)) "on" else "off"}")
             .setMessage("Claude finds out when it next starts. Restart Claude now? That ends this conversation; " +
                 "claude --continue picks it up again.")
             .setPositiveButton("Restart Claude") { _, _ -> restart(Tab.Claude) }
@@ -695,10 +706,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         fun recheck() = main.post { checklist?.advance() }
 
         /** Starts [tab] in a fresh session (replacing its old one, if any) and shows it. Call off main. */
-        private fun launch(sandbox: Sandbox, tab: Tab) {
+        private fun launch(sandbox: Sandbox, tab: Tab, ctx: Context) {
             // Touches files and runs getprop, hence off the main thread.
             val argv = try {
-                sandbox.prootCommand(tab.command)
+                // A module may have Claude start another way (Offline Model, on the phone's own model).
+                val command = if (tab == Tab.Claude) runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command else tab.command
+                sandbox.prootCommand(command)
             } catch (e: Exception) {
                 log("can't start: ${e.message} — try ⋮ → Reinstall sandbox")
                 main.post { ui?.showLog() }

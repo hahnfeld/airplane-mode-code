@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""offline: the phone's own model (Gemini Nano, through Android's AICore), as Cinder Lite's bridge serves it.
+
+It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite is on screen.
+  offline [status]        the models AICore has, which are ready, and each one's context limit
+  offline check [MODEL]   proves the whole thing on this phone, pass or fail: the bridge, tool calls, that
+                          nothing is dropped without a word, quick compaction, and Claude Code itself
+                          end to end. Several minutes; saved to /sdcard/Download/cinder-offline-check.txt
+  offline check six       only Claude Code reading six files across a compaction, three times each with
+                          the model told what a summary is for and not: several minutes
+  offline check empty     only looks for a request the model answers with nothing, and gives it again,
+                          as it was and changed, to find what makes it answer
+  offline test            tries every ready model: speed, how long a prompt it really takes, tool calls.
+                          Takes a few minutes; also saved to /sdcard/Download/cinder-offline-test.txt
+  offline download MODEL  has AICore fetch a model it lists as not downloaded, by its name in offline status
+  offline set KEY default puts a setting back to its default
+  offline set KEY VALUE   tools auto|native|text  how tools reach the model: AICore's function calling, or
+                                                  written into the prompt (auto: function calling if it has it)
+                          toolset lean|core|all   which of Claude Code's tools the model is shown: its six everyday ones
+                                                  with only the arguments a phone needs, those six whole, or all
+                          limit auto|TOKENS       the context to work within, if AICore's own figure is wrong
+                          thinking effort|on|off  whether the model thinks before it answers: by Claude Code's
+                                                  /effort (high and above), always, or never
+                          caching auto|off        whether AICore keeps its reading of the system prompt and
+                                                  tools between requests, where the model can (not with thinking)
+                          notes first|asis        where Claude Code's own notes and re-attached files go in a turn:
+                                                  ahead of what the turn says, or after it, as Claude Code sends them
+                          temperature auto|0..1   how freely the model picks its words: its own default, or a number
+                                                  (0 is the same answer every time; Google suggests 0 to 0.2 for tools)
+                          images auto|off         whether pictures in a conversation are given to the model
+                          model auto|MODEL        the model Claude starts on when /model has saved none
+                                                  (auto: Google's default if it has room, else the roomiest)
+claude-offline starts Claude Code on it; the Claude tab does by itself when there's no internet or no
+Claude login (⋮ → Offline Model says when).
+"""
+import json, os, sys, urllib.error, urllib.parse, urllib.request
+
+BRIDGE = "/usr/local/libexec/offline-bridge"
+REPORT = "/sdcard/Download/cinder-offline-test.txt"
+
+
+def bridge():
+    try:
+        with open(BRIDGE) as f:
+            env = dict(line.strip().split("=", 1) for line in f if "=" in line)
+        return env["OFFLINE_URL"], env["OFFLINE_TOKEN"]
+    except (OSError, KeyError):
+        sys.exit("offline: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite")
+
+
+def call(method, path, timeout):
+    url, token = bridge()
+    request = urllib.request.Request(url + path, method=method, headers={"Authorization": "Bearer " + token})
+    try:
+        return urllib.request.urlopen(request, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        sys.exit("offline: the bridge said: " + e.read().decode(errors="replace"))
+    except OSError as e:
+        sys.exit(f"offline: the bridge didn't answer ({e}): restart Cinder Lite (⋮ → Stop, then open it again)")
+
+
+def status():
+    s = json.load(call("GET", "/cinder/status", 60))
+    for m in s["models"]:
+        line = f"{m.get('word', m['id']):<18} {m['status']}"
+        if m["status"] == "ready":
+            limit = m["token_limit"]
+            line += f"  {m.get('label', '')}: {m['name'] or 'unnamed'}, {str(limit) + ' tokens' if limit else 'limit not reported'}"
+            line += "; " + (", ".join(m["features"]) or "no features reported")
+        if m.get("problem"):
+            line += "  (" + m["problem"] + ")"
+        print(line)
+        if m.get("note"):
+            print(" " * 19 + m["note"])
+    for line in s.get("environment", []):
+        print(line)
+    if s.get("trace"):
+        print("where the last lookup failed:\n" + s["trace"])
+    print("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
+    # What the model was really given. Claude Code's own /context counts what it sent: when a
+    # conversation outgrows the model, the bridge leaves out the rest without a word to either.
+    doing = s.get("in_progress")
+    if doing:
+        # A long prompt is most of a minute's reading before the first word: this is how to tell that from stuck.
+        line = f"in progress:    {doing['model']}, {doing['seconds']} s so far: {doing['doing']}"
+        if doing.get("tokens"):
+            line += f" ({doing['tokens']:,} tokens"
+            line += f", {doing['reading_seconds']} s into it)" if doing.get("reading_seconds") is not None else ")"
+        if doing.get("first_word_ms") is not None:
+            line += f"; first word after {doing['first_word_ms'] / 1000:.1f} s, {doing['written_chars']:,} characters written"
+        if doing.get("tries"):
+            line += f"; attempt {doing['tries'] + 1}"
+        print(line)
+        if s.get("queued"):
+            print(f"                and {s['queued']} more waiting their turn")
+    last, trimmed = s.get("last_request"), s.get("last_trimmed")
+    if last:
+        print("last request:   " + request(last))
+        if trimmed and trimmed != last:
+            print("last cut down:  " + request(trimmed))
+        print(f"since Cinder Lite started: {s['requests']} requests, {s['requests_trimmed']} cut down to fit" +
+              (f", {s['empty_replies']} times the model answered nothing and was asked again" if s.get("empty_replies") else ""))
+        if s.get("busy_replies"):
+            print(f"AICore said it was busy {s['busy_replies']} times and was asked again after a wait: its quota for this app, "
+                  "most likely (the AICore app's Settings has Bypass quota limits, for testing)")
+    if not s["on_screen"]:
+        print("Cinder Lite isn't on screen: the model won't answer until it is.")
+
+
+def download(model):
+    for raw in call("POST", "/cinder/download?" + urllib.parse.quote(model), 6 * 3600):
+        sys.stdout.write(raw.decode(errors="replace"))
+        sys.stdout.flush()
+
+
+def request(r):
+    """One request as the bridge noted it: what was sent of what came, and what was left out."""
+    text = f"{r['at']}  {r['model']}: "
+    if not r["trimmed"]:
+        text += f"all of it sent, {r['sent_tokens']:,} tokens (limit {r['limit']:,})"
+    else:
+        left = []
+        if r["turns_dropped"]:
+            left.append(f"the oldest {r['turns_dropped']} of {r['turns']} turns dropped")
+        if r["results_cut"]:
+            left.append(f"{r['results_cut']} long tool results (files read, command output) cut to their start and end")
+        if r.get("restored_cut"):
+            left.append(f"{r['restored_cut']} files Claude Code put back after compacting cut to their start and end")
+        if r["messages_cut"]:
+            left.append(f"{r['messages_cut']} long messages cut short")
+        if r["system_cut"]:
+            left.append("the system prompt cut short")
+        text += f"{r['sent_tokens']:,} tokens sent of about {r['received_tokens']:,} (limit {r['limit']:,}): " + "; ".join(left)
+    if r.get("asked_again"):
+        text += "; the model answered nothing the first time, and was asked again"
+    if r.get("thinking"):
+        text += f"; it thought first ({r.get('thought_chars', 0):,} characters, effort {r.get('effort') or 'unset'})"
+    return text + f"; first word after {r['first_word_ms'] / 1000:.1f} s"
+
+
+def test():
+    try:
+        report = open(REPORT, "w")
+    except OSError:
+        report = None
+    # Each line as it's found: the long prompts take a while.
+    for raw in call("POST", "/cinder/test", 3600):
+        line = raw.decode(errors="replace")
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        if report:
+            report.write(line)
+    if report:
+        report.close()
+        print("Saved to " + REPORT)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args == ["status"]:
+        status()
+    elif args == ["test"]:
+        test()
+    elif args[:1] == ["check"]:
+        os.execvp("python3", ["python3", "/usr/local/libexec/offline-check.py"] + args[1:])
+    elif len(args) == 2 and args[0] == "download":
+        download(args[1])
+    elif len(args) == 3 and args[0] == "set":
+        path = "/cinder/set?" + urllib.parse.quote(args[1]) + "=" + urllib.parse.quote(args[2])
+        print(json.load(call("POST", path, 60))["message"])
+    else:
+        print(__doc__.strip())
+        return 0 if args in (["help"], ["-h"], ["--help"]) else 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

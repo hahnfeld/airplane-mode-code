@@ -1,0 +1,271 @@
+package app.cinder.module.offline
+
+import android.app.Activity
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
+import app.cinder.MainActivity
+import app.cinder.Sandbox
+import app.cinder.Step
+import app.cinder.module.Choice
+import app.cinder.module.Module
+import app.cinder.prefs
+import app.cinder.readSandboxFile
+import com.google.mlkit.genai.common.FeatureStatus
+import java.io.File
+import kotlin.concurrent.thread
+
+/**
+ * Offline Model: Claude Code on the phone's own model, for when there's no network. Gemini Nano,
+ * which Android's AICore runs on the phone's AI chip ([Nano]), answers Anthropic's API on a
+ * loopback port ([Bridge]), and `claude-offline` in the sandbox starts Claude Code pointed at it
+ * with ANTHROPIC_BASE_URL, the setting Claude Code has for gateways. Claude Code itself is the same
+ * unmodified binary, and the user's Claude login is neither used nor touched.
+ *
+ * Nothing to download into the sandbox: the model is AICore's, kept and updated by Android. Its
+ * checklist only checks that AICore has one for this app, and has AICore fetch it if not.
+ */
+object OfflineModel : Module {
+    override val id = "offline"
+    override val title = "Offline Model"
+    override val blurb = "run Claude Code on the phone's own model (Gemini Nano), with no network"
+
+    private const val TAG = "cinder-offline"
+    private const val STATUS = "offline.status"
+    private const val NO_MODEL = "AICore has no Gemini Nano for Cinder Lite. It needs a phone with AICore (Pixel 9 and later, " +
+        "and some others), with its bootloader locked. For Claude Code's long prompts it also needs the Developer Preview's " +
+        "models: Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview, then download " +
+        "one of its models in the AICore app and tap Retry."
+
+    private var nano: Nano? = null
+    private var bridge: Bridge? = null
+    /** The best any model is at, as AICore last said (a [FeatureStatus]); null until it's been asked this run. */
+    @Volatile private var best: Int? = null
+
+    // Short lines: it's read on a phone, under the checklist.
+    override val summary = "Claude now starts on this phone's own model whenever Claude itself can't work: no internet, " +
+        "or not signed in here.\n\n" +
+        "• ⋮ → Offline Model: use it always, or never.\n" +
+        "• /model switches between the phone's models.\n" +
+        "• It only answers while Cinder Lite is on screen.\n" +
+        "• It's far weaker than Claude: best for small, plain tasks.\n\n" +
+        "In the Shell: offline status, offline test, claude-offline."
+
+    /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet, or no login), [ALWAYS] or [NEVER]. */
+    private const val USE = "offline.use"
+    /** Set for a model that asking AICore for turned out to mean a real download: asked for only on the user's tap. */
+    private const val BIG = "offline.big."
+    /** The most [prepare] lets AICore fetch unasked: room for a model's settings, not for a model. */
+    private const val PREPARE_BYTES = 32L shl 20
+    private const val AUTO = "auto"
+    private const val ALWAYS = "always"
+    private const val NEVER = "never"
+    /** claude-offline's exit status for "couldn't start" (no bridge, no model): then its message stays up, and Enter tries again. */
+    private const val COULD_NOT_START = 78
+    // Not exec: when claude-offline can't start, the app's own "exited" notice would wipe what it said was wrong.
+    private const val CLAUDE = "while :; do claude-offline; s=\$?; [ \$s = $COULD_NOT_START ] || exit \$s; " +
+        "printf '\\nPress Enter to try again. The menu (⋮ → Offline Model) chooses when this model is used.\\n'; " +
+        "read -r _ || exit \$s; done"
+
+    private fun use(ctx: Context) = prefs(ctx).getString(USE, AUTO) ?: AUTO
+
+    override fun choices(ctx: Context) = listOf(
+        "Use when offline or not signed in" to AUTO, "Always use" to ALWAYS, "Never use" to NEVER,
+    ).map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
+        // A model AICore offers this app but hasn't fetched for it: an app has to ask (Google's own
+        // sample calls download() on this state), and the checklist only asks when no model is ready.
+        states.filterValues { it == FeatureStatus.DOWNLOADABLE || it == FeatureStatus.DOWNLOADING }.keys.map { which ->
+            Choice("Get ${which.label} (not downloaded)", chosen = false, restart = false) { fetch(ctx.applicationContext, which) }
+        }
+
+    /** What AICore last said of each model; [choices] is asked on the main thread, which can't ask AICore. */
+    @Volatile private var states: Map<Nano.Which, Int> = emptyMap()
+
+    /** Has AICore fetch [which], saying how it went: how much there was to fetch isn't known until it's asked. */
+    private fun fetch(app: Context, which: Nano.Which) {
+        val main = Handler(Looper.getMainLooper())
+        fun say(text: String) = main.post { Toast.makeText(app, text, Toast.LENGTH_LONG).show() }
+        say("Asking AICore for ${which.label}…")
+        thread(name = "offline-download") {
+            var last = ""
+            var size = ""
+            runCatching {
+                engine(app).download(which.id) { line ->
+                    Log.i(TAG, line)
+                    last = line.trim()
+                    // The one line worth interrupting for on the way: that it's a real download, and how big.
+                    if (last.startsWith("downloading") && size.isEmpty()) { size = last; say("${which.label}: $last Keep Cinder Lite open.") }
+                }
+                refresh(app)
+            }.onFailure { last = "couldn't fetch it: ${it.message ?: it}" }
+            say(last)
+        }
+    }
+
+    /**
+     * Claude on the phone's model, when the user's choice says so. [AUTO] goes by whether Claude
+     * itself could work as it starts: the phone needs a working connection, and Claude Code a login
+     * (without one it would only ask for it, which is no use to someone here for the phone's model).
+     * A session that's running keeps the side it started on, and ⋮ → Restart Claude looks again.
+     */
+    override fun claude(ctx: Context): String? {
+        val why = when (use(ctx)) {
+            NEVER -> return null
+            ALWAYS -> ""
+            else -> when {
+                !online(ctx) -> "No internet: "
+                !signedIn(ctx) -> "Not signed in to Claude (⋮ → Offline Model → Never use, to sign in): "
+                else -> return null
+            }
+        }
+        // claude-offline reads the bridge's address at once, so the bridge is up before it starts.
+        runCatching { bridge(ctx.applicationContext) }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(ctx, "${why}Claude Code is running on this phone's model", Toast.LENGTH_LONG).show()
+        }
+        return CLAUDE
+    }
+
+    /**
+     * Whether Claude Code in the sandbox has something to sign in with: a Claude login or Console key
+     * (its credentials file, or the account it records in ~/.claude.json), or settings that point it
+     * at another provider or key. When that can't be told (a file too big to read), it's taken as yes:
+     * the user's own Claude is never set aside on a guess.
+     */
+    private fun signedIn(ctx: Context): Boolean {
+        val home = File(ctx.filesDir, "home")
+        if (File(home, ".claude/.credentials.json").length() > 0) return true
+        val config = File(home, ".claude.json")
+        if (config.exists()) {
+            val text = readSandboxFile(config, 8 shl 20) ?: return true
+            if ("\"oauthAccount\"" in text || "\"primaryApiKey\"" in text) return true
+        }
+        for (name in listOf(".claude/settings.json", ".claude/settings.local.json")) {
+            val file = File(home, name).takeIf { it.exists() } ?: continue
+            val text = readSandboxFile(file, 1 shl 20) ?: return true
+            if (listOf("apiKeyHelper", "ANTHROPIC_", "CLAUDE_CODE_USE_", "AWS_").any { it in text }) return true
+        }
+        return false
+    }
+
+    /** Whether the phone has a connection that Android has seen reach the internet (not just a Wi-Fi it's joined). */
+    private fun online(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    override fun steps(ctx: Context, sandbox: Sandbox) = listOf(
+        Step.work("Find Gemini Nano on this phone", "Through AICore, Android's own service for on-device models.",
+            done = { status(ctx) != FeatureStatus.UNAVAILABLE }) { log ->
+            if (refresh(ctx) != FeatureStatus.UNAVAILABLE) return@work
+            // What AICore actually said, model by model: under Details, and the first of it in the row itself.
+            val nano = engine(ctx)
+            val said = Nano.Which.all.map { "${it.id}: ${nano.problem(it) ?: "AICore says it's unavailable to this app"}" } + nano.environment()
+            said.forEach(log)
+            nano.trace?.let { trace ->
+                // Where it failed, for a bug report: in Downloads if storage is allowed, and under Details either way.
+                val saved = runCatching {
+                    File(android.os.Environment.getExternalStorageDirectory(), "Download/cinder-offline-error.txt")
+                        .also { it.writeText((said + "" + trace).joinToString("\n") + "\n") }
+                }.getOrNull()
+                log(if (saved != null) "Saved with the trace below to Download/${saved.name}:" else "Where it failed:")
+                trace.lines().forEach(log)
+            }
+            error("$NO_MODEL\n\n${said.joinToString("\n")}")
+        },
+        // Usually nothing to fetch: a phone with AICore has its models already, and the row is just ticked.
+        Step.work("Make sure a model is ready", "None is on the phone yet. AICore can download one: a few GB, kept by " +
+            "AICore, not Cinder Lite. Wi-Fi recommended.",
+            download = true, done = { status(ctx) == FeatureStatus.AVAILABLE }) { log ->
+            val nano = engine(ctx)
+            // The first that can be had, the Developer Preview's full model before the others.
+            val which = Nano.Which.all.firstOrNull { nano.availability(it) != FeatureStatus.UNAVAILABLE } ?: error(NO_MODEL)
+            log("asking AICore for ${which.label}…")
+            nano.download(which, log)
+            refresh(ctx)
+        },
+    )
+
+    /** What [best] was when last known, across restarts: the checklist's rows are asked on the main thread, which can't ask AICore. */
+    private fun status(ctx: Context) = best ?: prefs(ctx).getInt(STATUS, FeatureStatus.UNAVAILABLE)
+
+    /** Asks AICore about every model; the best answer is the module's. Off the main thread. */
+    private fun refresh(ctx: Context): Int {
+        val nano = engine(ctx)
+        states = nano.survey()
+        val status = states.values.max()
+        best = status
+        prefs(ctx).edit().putInt(STATUS, status).apply()
+        return status
+    }
+
+    @Synchronized private fun engine(ctx: Context) =
+        nano ?: Nano(ctx.applicationContext, { MainActivity.visible }, { online(ctx.applicationContext) }).also { nano = it }
+
+    /** Where claude-offline and offline find the bridge: its address and this run's token, readable only by this app's uid. */
+    private fun address(ctx: Context) = File(ctx.filesDir, "libexec/offline-bridge")
+
+    /** The bridge, started if it isn't running, with its address where the helpers look. Off the main thread. */
+    @Synchronized private fun bridge(app: Context): Bridge = bridge ?: Bridge(engine(app)) { Log.w(TAG, it) }.also { started ->
+        started.start()
+        bridge = started
+        // Written whole, then renamed: a helper never reads half of it, or the last run's.
+        val file = address(app)
+        file.parentFile?.mkdirs()
+        val part = File(file.path + ".part")
+        part.writeText("OFFLINE_URL=http://127.0.0.1:${started.port}\nOFFLINE_TOKEN=${started.token}\n")
+        check(part.renameTo(file)) { "couldn't write ${file.name}" }
+    }
+
+    /** Starts the bridge, looks at what AICore has, and has it make ready what's on the phone already. */
+    override fun start(ctx: Context) {
+        val app = ctx.applicationContext
+        thread(name = "offline-start") {
+            runCatching {
+                bridge(app)
+                refresh(app)
+                prepare(app)
+            }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
+        }
+    }
+
+    /**
+     * A model AICore lists as "not downloaded" may be on the phone all the same, waiting only for
+     * this app to ask ([Nano.prepare]): asked here, so it's simply there. One that turns out to be a
+     * real download is let go of and not tried again; ⋮ → Offline Model → Get… is the user's to tap.
+     */
+    private fun prepare(app: Context) {
+        val nano = engine(app)
+        var changed = false
+        for ((which, state) in states) {
+            if (state != FeatureStatus.DOWNLOADABLE || prefs(app).getBoolean(BIG + which.id, false)) continue
+            when (nano.prepare(which, PREPARE_BYTES)) {
+                Nano.Prepared.READY -> changed = true
+                Nano.Prepared.TOO_BIG -> prefs(app).edit().putBoolean(BIG + which.id, true).apply()
+                Nano.Prepared.FAILED -> {}   // no network, perhaps: asked again the next time the module starts
+            }
+        }
+        if (changed) refresh(app)
+    }
+
+    @Synchronized override fun stop(ctx: Context) {
+        bridge?.stop()
+        bridge = null
+        address(ctx).delete()
+    }
+
+    /** Back from the AICore app or Settings, where a model may have been downloaded or the preview turned on. */
+    override fun onResume(activity: Activity) {
+        val app = activity.applicationContext
+        thread(name = "offline-refresh") {
+            val before = best
+            if (runCatching { refresh(app) }.getOrNull() != before) MainActivity.recheck()
+        }
+    }
+}

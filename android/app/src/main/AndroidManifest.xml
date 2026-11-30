@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -13,7 +14,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Cinder Lite"
+        android:label="${appName}"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Cinder">
@@ -104,5 +105,18 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!--
+             ML Kit (the Offline Model module's way to the phone's model) reports its use to Google
+             through Google's datatransport library, which sends with whatever uploaders this service
+             lists: one, "cct", from the library's own manifest. Taken out, the library has none: it
+             drops each report as it's made ("Transport backend 'cct' is not registered"), stores
+             nothing and sends nothing, and the code that would is never loaded. The library's
+             scheduling service is left in, so that reports an earlier build stored are thrown away
+             (it deletes what it has no uploader for). `offline status` says what the installed app has.
+        -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
     </application>
 </manifest>

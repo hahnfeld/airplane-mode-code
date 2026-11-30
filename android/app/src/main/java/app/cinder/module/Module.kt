@@ -8,12 +8,13 @@ import app.cinder.Sandbox
 import app.cinder.Step
 import app.cinder.prefs
 import app.cinder.module.dev.AppDevelopment
+import app.cinder.module.offline.OfflineModel
 import app.cinder.module.phone.PhoneUse
 import app.cinder.module.traffic.NetworkMonitor
 
 /**
  * An optional part of Cinder Lite, off until the user turns it on in ⋮ → Modules. The base app runs
- * Claude Code; a module adds one kind of reach on top: Phone Use, Network Monitor, App Development.
+ * Claude Code; a module adds one kind of reach on top: Phone Use, Network Monitor, App Development, Offline Model.
  *
  * Each one is a package under app/cinder/module/ plus a folder under assets/modules/<id>/:
  *   bin/        helpers, in /usr/local/bin (on PATH) only while it's on
@@ -86,12 +87,32 @@ interface Module {
 
     /** The app is back on screen (from Settings, say): anything it should look at again. */
     fun onResume(activity: Activity) {}
+
+    /**
+     * What the Claude tab runs in place of Claude Code's own start (a /bin/sh command line), or null
+     * for the usual. Asked each time Claude starts, off the main thread. Offline Model answers when
+     * Claude should run on the phone's model.
+     */
+    fun claude(ctx: Context): String? = null
+
+    /**
+     * Its own entries, listed under its name in the ⋮ menu while it's on. Asked on the main thread.
+     * Mostly alternatives, one of them in force, which take effect when Claude next starts: the app
+     * offers to restart it. One with [Choice.restart] false is something to do, there and then.
+     */
+    fun choices(ctx: Context): List<Choice> = emptyList()
 }
+
+/**
+ * One of a module's entries in the ⋮ menu: its label, whether it's the alternative in force, and
+ * choosing it. [restart] says the choice only counts once Claude starts again; false for an action.
+ */
+class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true, val choose: () -> Unit)
 
 /** The modules, which are on, and switching them. */
 object Modules {
     /** In the order ⋮ → Modules lists them. */
-    val all: List<Module> = listOf(PhoneUse, NetworkMonitor, AppDevelopment)
+    val all: List<Module> = listOf(PhoneUse, NetworkMonitor, AppDevelopment, OfflineModel)
 
     private const val KEY = "modules"
 
@@ -101,6 +122,9 @@ object Modules {
     }
 
     fun isOn(ctx: Context, module: Module) = module in enabled(ctx)
+
+    /** What the Claude tab should run in place of Claude Code's own start, if a module that's on says so. */
+    fun claude(ctx: Context) = enabled(ctx).firstNotNullOfOrNull { it.claude(ctx) }
 
     /** The module that answers request file [name], if one is on. */
     fun answering(ctx: Context, name: String) = enabled(ctx).find { name in it.requests }

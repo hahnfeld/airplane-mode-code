@@ -1,0 +1,18 @@
+#!/bin/sh
+# offline-guard: stops a command that needs the internet when the phone has none. Claude Code runs it
+# before each Bash command of a claude-offline session (a PreToolUse hook), with the command on stdin.
+#
+# The model is told to assume it's offline and to ask before using the network, and a small model
+# doesn't always do as it's told: asked to look something up, it reached for curl. Offline, that can
+# only fail, and failing teaches it to try another way. So here it's refused before it runs, with the
+# reason, and the model is left to tell the user. With a connection this does nothing: Claude Code
+# asks the user about the command as it would any other.
+command=$(jq -r '.tool_input.command // empty')
+# A network command where a command goes (first, or after ; & | ( or sudo and the like), not the same word as an argument.
+printf %s "$command" | grep -Eq '(^|[;&|(]|(^|[[:space:];&|(])(sudo|exec|time|then|do|else|xargs)[[:space:]])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?(curl|wget|ping|ssh|scp|sftp|rsync|nc|telnet|ftp|apk[[:space:]]+(add|update|upgrade|fetch)|(pip|pip3|pipx)[[:space:]]+(install|download)|python3?[[:space:]]+-m[[:space:]]+pip[[:space:]]+install|npm[[:space:]]+(install|i|ci|update|add)|npx|yarn[[:space:]]+(add|install)|git[[:space:]]+(clone|pull|push|fetch)|cargo[[:space:]]+install|go[[:space:]]+(get|install)|gem[[:space:]]+install)([[:space:]]|$)' || exit 0
+. /usr/local/libexec/offline-bridge 2>/dev/null || exit 0
+online=$(curl -s -m 5 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/online" | jq -r '.online' 2>/dev/null)
+# Only a plain "no" from the app refuses anything: if it can't be asked, the command is Claude Code's to ask about.
+[ "$online" = false ] || exit 0
+jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason:
+  "The phone has no internet connection right now, so this command cannot work, and it was not run. Do not try another way to reach the network. Tell the user what you wanted to fetch or install, and why, and ask them to tell you when the phone is online again."}}'

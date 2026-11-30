@@ -45,6 +45,7 @@ Everything beyond running Claude Code is an optional module, off until you check
 | **Phone Use** | Use apps on the phone: open, read, tap, type, scroll | Through [Shizuku](https://shizuku.rikka.app) on a separate screen in a floating window, plus adb-shell commands | Through [iCTRL](https://github.com/OpenMinis/iCTRL), on your real screen |
 | **Network Monitor** | See what the phone's apps send and receive | A VPN into mitmproxy; captures start and stop with `traffic start` / `traffic stop` | — |
 | **App Development** | Build Android apps and take APKs apart | JDK, aapt2, d8, apksigner, apktool, jadx | — |
+| **Offline Model** (experimental) | Stand in for Claude with no network: Claude Code runs on the phone's own model | Gemini Nano through Android's AICore, on phones that have it | — |
 
 Each module adds and removes cleanly:
 
