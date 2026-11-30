@@ -635,6 +635,13 @@ nothing to fetch, so for a model the phone has, the asking is no download and ne
 (it's ready a few seconds after, not at once). The preview full model, which that phone no longer
 had, was 3.0 GB to fetch.
 
+`tools/cinder-lab.py` is for trying a change to what the model is given before it's built into the
+app: copied to the phone and run in the Shell (`python3 /sdcard/Download/cinder-lab.py`), it starts
+Claude Code as `claude-offline` does but through a small proxy of its own, which rewrites each
+request the way a variant says (the system prompt, a tool's description, the message after a
+compaction, the temperature) and passes it to the bridge. Each variant does a handful of tasks in
+turn with the app as installed, and the report says which did better. Nothing on the phone changes.
+
 `offline check` proves the module on the phone it's run on, with the phone's model and the real
 Claude Code, a line of ok or FAIL for each thing: a streamed reply and a tool call there and back;
 that a whole conversation reaches the model, that one too long for it is refused in so many words and
