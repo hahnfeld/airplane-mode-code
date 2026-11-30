@@ -6,8 +6,8 @@
 # A first word that names one of AICore's models picks it (offline status lists them: full,
 # fast-preview…). Otherwise it's the one /model last saved; failing that the one offline set model
 # names, or Google's default if it has room. /model switches between them once it's running.
-# The Claude tab runs this by itself when Claude can't work: no internet, or no login (⋮ → Offline
-# Model says when). Your Claude login isn't used or changed: plain claude is as before.
+# The Claude tab runs this by itself when the phone has no internet (or always: ⋮ → Offline Model).
+# Your Claude login isn't used or changed: plain claude is as before.
 me=claude-offline
 bridge=/usr/local/libexec/offline-bridge
 claude=/root/.local/bin/claude
@@ -194,7 +194,7 @@ esac
 # The model is loaded while Claude Code starts up, not on the first request.
 (curl -s -m 90 -X POST -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/warm?$model" >/dev/null 2>&1 &)
 
-# (The Claude tab says why it's this and not Claude, CLAUDE_OFFLINE_WHY: no internet, or no login.)
+# (The Claude tab says why it's this and not Claude, CLAUDE_OFFLINE_WHY: no internet, or the user's choice.)
 echo "Claude Code on $label: the phone's own model, not Claude. It only answers while Cinder Lite is on screen."
 [ -z "$CLAUDE_OFFLINE_WHY" ] || echo "$CLAUDE_OFFLINE_WHY"
 mkdir -p -m 700 /tmp/cc-socks

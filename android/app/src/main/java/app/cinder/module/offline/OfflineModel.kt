@@ -14,7 +14,6 @@ import app.cinder.Step
 import app.cinder.module.Choice
 import app.cinder.module.Module
 import app.cinder.prefs
-import app.cinder.readSandboxFile
 import com.google.mlkit.genai.common.FeatureStatus
 import java.io.File
 import kotlin.concurrent.thread
@@ -49,9 +48,8 @@ object OfflineModel : Module {
     @Volatile private var best: Int? = null
 
     // Short lines: it's read on a phone, under the checklist.
-    override val summary = "Claude now starts on this phone's own model whenever Claude itself can't work: no internet, " +
-        "or not signed in here.\n\n" +
-        "• To try it now: ⋮ → Offline Model → Always, even online.\n" +
+    override val summary = "Claude now starts on this phone's own model when the phone has no internet.\n\n" +
+        "• To try it now: ⋮ → Offline Model → Always.\n" +
         "• It's not Claude, and far weaker: best for small, plain tasks.\n" +
         "• It only answers while Cinder Lite is open and on screen.\n" +
         "• /model switches between the phone's models.\n\n" +
@@ -60,7 +58,7 @@ object OfflineModel : Module {
     override val restart = "This conversation stays with the side it's on: one on the phone's model is picked up with " +
         "claude-offline --continue in the Shell, and Claude itself keeps its own."
 
-    /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet, or no login), [ALWAYS] or [NEVER]. */
+    /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet) or [ALWAYS]. */
     private const val USE = "offline.use"
     /** Set for a model that asking AICore for turned out to mean a real download: asked for only on the user's tap. */
     private const val BIG = "offline.big."
@@ -68,7 +66,6 @@ object OfflineModel : Module {
     private const val PREPARE_BYTES = 32L shl 20
     private const val AUTO = "auto"
     private const val ALWAYS = "always"
-    private const val NEVER = "never"
     /** claude-offline's exit status for "couldn't start" (no bridge, no model): then its message stays up, and Enter tries again. */
     private const val COULD_NOT_START = 78
     // Not exec: when claude-offline can't start, the app's own "exited" notice would wipe what it said was wrong.
@@ -76,23 +73,16 @@ object OfflineModel : Module {
         "printf '\\nPress Enter to try again. The menu (⋮ → Offline Model) chooses when this model is used.\\n'; " +
         "read -r _ || exit \$s; done"
 
-    private fun use(ctx: Context) = prefs(ctx).getString(USE, AUTO) ?: AUTO
+    private fun use(ctx: Context) = if (prefs(ctx).getString(USE, AUTO) == ALWAYS) ALWAYS else AUTO
 
-    override fun choices(ctx: Context) = listOf(
-        "Automatic (offline or signed out)" to AUTO, "Always, even online" to ALWAYS, "Only from the Shell" to NEVER,
-    ).map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
-        // Signed out, Claude's own sign-in is never reached while this module stands in for it: this lets it through, once.
-        listOfNotNull(Choice("Sign in to Claude…", chosen = false) { claudeOnce = true }.takeIf { signedOut && use(ctx) != NEVER }) +
+    override fun choices(ctx: Context) = listOf("When offline" to AUTO, "Always" to ALWAYS)
+        .map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
         // A model AICore offers this app but hasn't fetched for it: an app has to ask (Google's own
         // sample calls download() on this state), and the checklist only asks when no model is ready.
         states.filterValues { it == FeatureStatus.DOWNLOADABLE || it == FeatureStatus.DOWNLOADING }.keys.map { which ->
             Choice("Get ${which.label} (not downloaded)", chosen = false, restart = false) { confirmFetch(ctx, which) }
         }
 
-    /** The next start of Claude is Claude itself, whatever the choice says: the user asked to sign in. */
-    @Volatile private var claudeOnce = false
-    /** Whether Claude Code had no login when that was last looked at (off the main thread, which the menu isn't). */
-    @Volatile private var signedOut = false
     /** A model being fetched, as a line for under the terminal ([status]). */
     @Volatile private var fetching: String? = null
 
@@ -138,23 +128,17 @@ object OfflineModel : Module {
     }
 
     /**
-     * Claude on the phone's model, when the user's choice says so. [AUTO] goes by whether Claude
-     * itself could work as it starts: the phone needs a working connection, and Claude Code a login
-     * (without one it would only ask for it, which is no use to someone here for the phone's model).
-     * A session that's running keeps the side it started on, and ⋮ → Restart Claude looks again.
+     * Claude on the phone's model: when the phone has no working connection as Claude starts, or always, if
+     * that's the user's choice. A session that's running keeps the side it started on, and ⋮ → Restart Claude
+     * looks again. (It once also stood in when Claude Code had no login. That sent someone who had only just
+     * turned the module on, online, straight to the phone's model, with their way to Claude's sign-in hidden.)
      */
     override fun claude(ctx: Context): String? {
         // Why it's the phone's model and not Claude: in a toast, and (since a toast is gone in seconds) for claude-offline to say as it starts.
-        signedOut = !signedIn(ctx)
-        if (claudeOnce) { claudeOnce = false; return null }
-        val (why, more) = when (use(ctx)) {
-            NEVER -> return null
-            ALWAYS -> "" to "⋮ → Offline Model chooses when this model is used."
-            else -> when {
-                !online(ctx) -> "No internet: " to "No internet, so Claude itself can not work. ⋮ → Restart Claude goes back to it once the phone is online."
-                signedOut -> "Not signed in to Claude: " to "Not signed in to Claude here. To sign in: ⋮ → Offline Model → Sign in to Claude…"
-                else -> return null
-            }
+        val (why, more) = when {
+            use(ctx) == ALWAYS -> "" to "⋮ → Offline Model chooses when this model is used."
+            !online(ctx) -> "No internet: " to "No internet, so Claude itself can not work. ⋮ → Restart Claude goes back to it once the phone is online."
+            else -> return null
         }
         // claude-offline reads the bridge's address at once, so the bridge is up before it starts.
         runCatching { bridge(ctx.applicationContext) }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
@@ -162,28 +146,6 @@ object OfflineModel : Module {
             Toast.makeText(ctx, "${why}Claude Code is starting on this phone's model", Toast.LENGTH_LONG).show()
         }
         return "export CLAUDE_OFFLINE_WHY=\"$more\"; $CLAUDE"
-    }
-
-    /**
-     * Whether Claude Code in the sandbox has something to sign in with: a Claude login or Console key
-     * (its credentials file, or the account it records in ~/.claude.json), or settings that point it
-     * at another provider or key. When that can't be told (a file too big to read), it's taken as yes:
-     * the user's own Claude is never set aside on a guess.
-     */
-    private fun signedIn(ctx: Context): Boolean {
-        val home = File(ctx.filesDir, "home")
-        if (File(home, ".claude/.credentials.json").length() > 0) return true
-        val config = File(home, ".claude.json")
-        if (config.exists()) {
-            val text = readSandboxFile(config, 8 shl 20) ?: return true
-            if ("\"oauthAccount\"" in text || "\"primaryApiKey\"" in text) return true
-        }
-        for (name in listOf(".claude/settings.json", ".claude/settings.local.json")) {
-            val file = File(home, name).takeIf { it.exists() } ?: continue
-            val text = readSandboxFile(file, 1 shl 20) ?: return true
-            if (listOf("apiKeyHelper", "ANTHROPIC_", "CLAUDE_CODE_USE_", "AWS_").any { it in text }) return true
-        }
-        return false
     }
 
     /** Whether the phone has a connection that Android has seen reach the internet (not just a Wi-Fi it's joined). */
@@ -329,7 +291,6 @@ object OfflineModel : Module {
         val app = activity.applicationContext
         thread(name = "offline-refresh") {
             val before = best to prefs(app).getBoolean(ROOMY, true)
-            signedOut = !signedIn(app)
             if (runCatching { refresh(app) }.getOrNull() to prefs(app).getBoolean(ROOMY, true) != before) MainActivity.recheck()
         }
     }

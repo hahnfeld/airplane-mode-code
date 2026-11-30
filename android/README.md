@@ -485,7 +485,7 @@ the commands from Claude's sight; you can keep the downloads, or delete them.
 
 ### Offline Model (experimental)
 
-Claude Code on the phone's own model, for when there's no network or no Claude login. Android's
+Claude Code on the phone's own model, for when there's no network. Android's
 AICore runs Gemini Nano on the phone's AI chip; with this module on, Cinder Lite serves it to Claude
 Code in place of Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the
 phone with `ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or
@@ -516,16 +516,13 @@ real download (a few GB) it leaves it for you to start, with ⋮ → Offline Mod
 downloaded)** or `offline download full`. How a download is going shows under the terminal.
 
 **Using it.** With the module on, the Claude tab looks each time Claude starts: if the phone has no
-working internet connection, or Claude Code isn't signed in here, it starts on the phone's model and
-says so. With a connection and a login it starts as usual, on your Claude account. ⋮ → **Offline
-Model** changes that:
+working internet connection, it starts on the phone's model and says so. With a connection it starts
+as usual, on your Claude account. ⋮ → **Offline Model** has the one choice:
 
 | ⋮ → Offline Model | The Claude tab runs on the phone's model |
 |---|---|
-| Automatic (offline or signed out), the default | when Claude starts without a working connection or a login |
-| Always, even online | every time, connection or not (the way to try it) |
-| Only from the Shell | only by hand, with `claude-offline` |
-| Sign in to Claude… (shown while signed out) | not the next time: Claude itself starts once, to sign in |
+| When offline (the default) | when Claude starts without a working connection |
+| Always | every time, connection or not (the way to try it, or to use it without a Claude account) |
 
 A session keeps the side it started on. If the connection goes or comes back while Claude is
 running, ⋮ → Restart Claude looks again. The two sides keep separate conversations: one begun on the

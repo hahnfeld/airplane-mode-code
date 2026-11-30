@@ -12,8 +12,8 @@ It answers while Offline Model is on (⋮ → Modules) and Cinder Lite is on scr
   offline check quick     the same without Claude Code: a minute or two
   offline test            measures every ready model: speed, and how long a prompt it really takes.
                           A few minutes; saved to /sdcard/Download/cinder-offline-test.txt
-claude-offline starts Claude Code on the model; the Claude tab does by itself when there's no internet
-or no Claude login (⋮ → Offline Model says when).
+claude-offline starts Claude Code on the model; the Claude tab does by itself when the phone has no
+internet (or always: ⋮ → Offline Model).
 """
 import json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
