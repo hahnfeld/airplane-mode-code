@@ -19,29 +19,31 @@ object PhoneUse : Module {
     override val title = "Phone Use"
     override val blurb = "use apps on the phone, and adb-shell commands through Shizuku"
     override val icon = R.drawable.ic_phone_use
-    // Claude, through Shizuku once it's allowed, to the phone once its screen is.
-    override val diagram = Diagram(listOf(R.drawable.ic_terminal, R.drawable.ic_key, R.drawable.ic_phone), listOf(2, 3))
+    // Claude to Shizuku once it's running, and on to the phone once its screen is on.
+    override val diagram = Diagram(listOf(R.drawable.ic_terminal, R.drawable.ic_key, R.drawable.ic_phone), listOf(1, 3))
     override val components = listOf(PhoneScreenActivity::class.java, PhoneAccessibility::class.java)
+
+    override val summary = "Claude can now use apps on a screen of its own, in a small window, while you use yours."
 
     /** Shizuku, its permission, then the accessibility service: the things only the user can do. */
     override fun steps(ctx: Context, sandbox: Sandbox) = listOf(
-        Step.ask("Install Shizuku", "Open download page", "Phone Use reaches the phone through Shizuku, a free app.",
+        Step.ask("Install Shizuku", "Get Shizuku", "A free app Phone Use works through",
             done = { ShizukuBridge.isInstalled(ctx) }) { ShizukuBridge.open(it) },
-        Step.ask("Start Shizuku", "Open Shizuku", "Start it in its app (it walks you through Wireless debugging), " +
-            "then come back here. Starting it also replaces a Shizuku left running from before a reinstall.",
+        // Starting it again also replaces a Shizuku left running from before a reinstall.
+        Step.ask("Start Shizuku", "Open Shizuku", "Its app walks you through it. Then come back.",
+            help = "Says it's running already? Start it again anyway.",
             done = { ShizukuBridge.isInstalled(ctx) && ShizukuBridge.isRunning() }) { ShizukuBridge.open(it) },
-        Step.ask("Allow Cinder Lite in Shizuku", "Allow", "If Shizuku closes without asking, tap Allow again: it " +
-            "opens Shizuku, to start it again. If you told Shizuku not to ask again, allow Cinder Lite there.",
+        Step.ask("Allow Cinder Lite in Shizuku", "Allow",
+            help = "Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Cinder Lite in Shizuku.",
             done = { ShizukuBridge.hasPermission() }) {
             if (ShizukuBridge.unanswered()) {
                 ShizukuBridge.open(it)
-                error("Shizuku didn't ask. In Shizuku, start it again (stop it first if it says it's running), then come back.")
+                error("Shizuku didn't ask. Start it again in Shizuku, then come back.")
             }
             if (ShizukuBridge.askable()) ShizukuBridge.requestPermission { MainActivity.recheck() } else ShizukuBridge.open(it)
         },
-        Step.ask("Turn on phone screen access", "Open Settings", "Claude uses apps on a separate phone screen, in a " +
-            "small floating window, while you keep using yours. Turn on \"Cinder Lite phone screen\". If Android says " +
-            "it's a restricted setting: Settings → Apps → Cinder Lite → ⋮ → Allow restricted settings, then try again.",
+        Step.ask("Turn on phone screen access", "Open Settings", "Turn on \"Cinder Lite phone screen\"",
+            help = "\"Restricted setting\"? Settings → Apps → Cinder Lite → ⋮ → Allow restricted settings.",
             done = { PhoneAccessibility.instance != null }) { PhoneAccessibility.openSettings(it) },
     )
 

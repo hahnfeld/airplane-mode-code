@@ -42,23 +42,19 @@ object OfflineModel : Module {
     private const val STATUS = "offline.status"
     /** Whether the model a session would start on has the context Claude Code needs, as last found. */
     private const val ROOMY = "offline.roomy"
-    private const val NO_MODEL = "AICore has no Gemini Nano for Cinder Lite. It needs a phone with AICore (Pixel 9 and later, " +
-        "and some others), with its bootloader locked. If the phone has AICore and still offers nothing, its Developer " +
-        "Preview has models of its own: Settings → System → Developer options → AICore Settings → Enable AICore Developer " +
-        "Preview, then download one of its models in the AICore app and tap Retry."
+    private const val NO_MODEL = "AICore has no model for Cinder Lite."
+    /** Where more models are, for a phone with none, or none big enough: AICore's Developer Preview. */
+    private const val PREVIEW = "More models: Developer options → AICore Settings → Developer Preview."
 
     private var nano: Nano? = null
     private var bridge: Bridge? = null
     /** The best any model is at, as AICore last said (a [FeatureStatus]); null until it's been asked this run. */
     @Volatile private var best: Int? = null
 
-    // Short lines: it's read on a phone, under the checklist.
-    override val summary = "Claude now starts on this phone's own model when the phone has no internet.\n\n" +
-        "• To try it now: ⋮ → Settings → Always.\n" +
-        "• It's not Claude, and far weaker: best for small, plain tasks.\n" +
-        "• It only answers while Cinder Lite is open and on screen.\n" +
-        "• /model switches between the phone's models.\n\n" +
-        "In the Shell: offline check proves it works on this phone (several minutes); offline status says what it's doing."
+    override val summary = "Claude now starts on the phone's own model when there's no internet.\n" +
+        "It's not Claude, and far weaker: keep tasks small.\n" +
+        "It only works while Cinder Lite is on screen.\n" +
+        "To try it now: ⋮ → Settings → Always."
 
     /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet) or [ALWAYS]. */
     private const val USE = "offline.use"
@@ -166,10 +162,10 @@ object OfflineModel : Module {
     }
 
     override fun steps(ctx: Context, sandbox: Sandbox) = listOf(
-        Step.work("Find Gemini Nano on this phone", "Through AICore, Android's own service for on-device models.",
+        Step.work("Find Gemini Nano", help = "Needs AICore (Pixel 9+) and a locked bootloader.\n$PREVIEW",
             done = { state(ctx) != FeatureStatus.UNAVAILABLE }) { log ->
             if (refresh(ctx) != FeatureStatus.UNAVAILABLE) return@work
-            // What AICore actually said, model by model: under Details, and the first of it in the row itself.
+            // What AICore actually said, model by model: under Details.
             val nano = engine(ctx)
             val said = Nano.Which.all.map { "${it.id}: ${nano.problem(it) ?: "AICore says it's unavailable to this app"}" } + nano.environment()
             said.forEach(log)
@@ -182,11 +178,11 @@ object OfflineModel : Module {
                 log(if (saved != null) "Saved with the trace below to Download/${saved.name}:" else "Where it failed:")
                 trace.lines().forEach(log)
             }
-            error("$NO_MODEL\n\n${said.joinToString("\n")}")
+            error(NO_MODEL)
         },
-        // Usually nothing to fetch: a phone with AICore has its models already, and the row is just ticked.
-        Step.work("Make sure a model is ready", "One with room for Claude Code (8,000 tokens of context). If none is on the " +
-            "phone yet, AICore can download one: a few GB, kept by AICore, not Cinder Lite. Wi-Fi recommended.",
+        // Usually nothing to fetch: a phone with AICore has its models already, and the row is just ticked. If not,
+        // AICore downloads one (it keeps it, not Cinder Lite), with room for Claude Code: 8,000 tokens of context.
+        Step.work("Get a model ready", "AICore downloads one: a few GB. Wi-Fi is best.", help = PREVIEW,
             download = true, done = { state(ctx) == FeatureStatus.AVAILABLE && prefs(ctx).getBoolean(ROOMY, true) }) { log ->
             val nano = engine(ctx)
             // A model that isn't here yet, in AICore's own order: the one an app gets by default, then the others.
@@ -221,10 +217,8 @@ object OfflineModel : Module {
     }
 
     private fun tooSmall(nano: Nano): String {
-        val ready = states.filterValues { it == FeatureStatus.AVAILABLE }.keys.joinToString(", ") { "${it.label} (${nano.context(it)?.let { n -> "%,d".format(n) } ?: "?"} tokens)" }
-        return "The model on this phone is too small for Claude Code, which needs 8,000 tokens of context: $ready. The AICore " +
-            "Developer Preview has bigger ones: Settings → System → Developer options → AICore Settings → Enable AICore " +
-            "Developer Preview, then download one of its models in the AICore app and tap Retry."
+        val ready = states.filterValues { it == FeatureStatus.AVAILABLE }.keys.joinToString(", ") { "${it.label} (${nano.context(it)?.let { n -> "%,d".format(n) } ?: "?"})" }
+        return "Too small: $ready. Claude Code needs 8,000 tokens."
     }
 
     @Synchronized private fun engine(ctx: Context) =
