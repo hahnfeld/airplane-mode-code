@@ -419,9 +419,29 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     override fun online() = online.invoke()
 
     /** [chat]'s size as the model it would go to counts it, without running the model; the estimate if AICore won't say. */
+    /** Claude Code's tools as this model is shown them, by `offline set toolset`. */
+    private fun condense(chat: Chat) = when (setting("toolset")) {
+        "all" -> chat.condense(null, DESCRIPTION)
+        "core" -> chat.condense(CORE_TOOLS, DESCRIPTION)
+        else -> chat.condense(CORE_TOOLS, DESCRIPTION, LEAN_ARGUMENTS)
+    }
+
+    /** What a set of tools costs a request, in tokens, by the model's count of a request with them and without: asked once for each set. */
+    private val toolCosts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private fun toolTokens(model: Model, tools: List<Tool>, native: Boolean): Int? {
+        if (tools.isEmpty()) return 0
+        val key = "${model.which.id}/$native/" + tools.joinToString("/") { "${it.name}:${it.description.length}:${it.schema.toString().length}" }
+        toolCosts[key]?.let { return it }
+        fun size(tools: List<Tool>) = count(model, request(Chat(model.which.id, "", mutableListOf(Turn(true, mutableListOf(Piece.Text("Hello.")))),
+            tools, 256, null, false, null), model, native, 256))
+        val with = size(tools) ?: return null
+        val without = size(emptyList()) ?: return null
+        return (with - without).also { toolCosts[key] = it }
+    }
+
     override fun count(chat: Chat): Int {
         val model = (Which.named(chat.model) ?: latest ?: preferred())?.let { model(it) } ?: return estimate(chat)
-        chat.condense(if (setting("toolset") == "all") null else CORE_TOOLS, DESCRIPTION)
+        condense(chat)
         return count(model, request(chat, model, native(model), 256)) ?: estimate(chat)
     }
 
@@ -475,7 +495,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         // Claude Code compacting the conversation: a job cut down to this model's size ([Chat.summarise]).
         val summarising = chat.summarise(SUMMARY_WORDS)
         val native = native(model)
-        chat.condense(if (setting("toolset") == "all") null else CORE_TOOLS, DESCRIPTION)
+        condense(chat)
         // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
         val received = estimate(chat)
         val turns = chat.turns.size
@@ -714,6 +734,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
             .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length)
+            .put("tools_tokens", models[which]?.let { toolTokens(it, chat.tools, native(it)) } ?: JSONObject.NULL)
             .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
             .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })
             .put("system_cut", chat.trimmed.system).put("restored_cut", chat.trimmed.restored)
@@ -1100,7 +1121,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val CORE_TOOLS = setOf("Bash", "Read", "Edit", "Write", "Glob", "Grep")
         val SETTINGS = mapOf(
             "tools" to listOf("auto", "native", "text"),
-            "toolset" to listOf("core", "all"),
+            // Which of Claude Code's tools the model is shown: its six everyday ones with only the arguments a phone
+            // has a use for, the six with every argument, or every tool Claude Code offers.
+            "toolset" to listOf("lean", "core", "all"),
             "limit" to listOf("auto"),
             // The model Claude starts on when none is named; /model changes it for a session.
             "model" to listOf("auto") + Which.all.map { it.word },

@@ -6,7 +6,8 @@ Run it in the Shell tab and stay on Cinder Lite: the model only answers while th
   offline check MODEL     on another model, by its name in offline status (fast-preview…)
   offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
   offline check six       only Claude Code reading six files across a compaction, six times over: three with
-                          the model told what a summary is for and three without, to see what that's worth
+                          the tools cut down to the arguments a phone needs (toolset lean) and three with
+                          every argument (toolset core), to see what the cut costs and saves
   offline check empty     only the hunt for a reply of nothing: Claude Code reads six files, up to three
                           times over, and the request the model answers with nothing is given to it again,
                           as it was and changed, to see what makes it answer
@@ -235,7 +236,7 @@ def main():
     except OSError:
         report = None
 
-    s = status()
+    s = s0 = status()
     ready = [m for m in s["models"] if m["status"] == "ready"]
     model = next((m for m in ready if wanted in (m["word"], m["id"])), None) if wanted else next((m for m in ready if m["id"] == s["configured"]), None)
     say("Cinder Lite offline check, " + time.strftime("%Y-%m-%d %H:%M"))
@@ -253,12 +254,11 @@ def main():
     name = model["id"]
     word = model["word"]
 
-    def claude(prompt, tools, timeout, told=None):
+    def claude(prompt, tools, timeout):
         started = time.time()
         try:
             run = subprocess.run(["claude-offline", word, "-p", prompt, "--allowedTools", tools, "--output-format", "stream-json", "--verbose"],
-                                 capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK,
-                                 env=dict(os.environ, CLAUDE_OFFLINE_PROMPT=told) if told else None)
+                                 capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK)
         except subprocess.TimeoutExpired:
             return None, [], time.time() - started
         events = []
@@ -272,7 +272,7 @@ def main():
 
     secrets = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
 
-    def six(told=None):
+    def six():
         """Claude Code reading six files of 3,000 tokens one after another, which takes the conversation past where it compacts."""
         os.makedirs(WORK, exist_ok=True)
         for i, (file, secret) in enumerate(secrets.items()):
@@ -281,7 +281,7 @@ def main():
         before = status()
         result, events, took = claude(
             "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{WORK}/{f}.txt" for f in secrets) +
-            ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800, told)
+            ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800)
         return before, status(), result, events, took
 
     def experiment(before, after):
@@ -370,24 +370,31 @@ def main():
     say(f"(this text is {per_token:.1f} characters to a token, as the model counts)")
 
     if sixes:
-        say("\nSix files across a compaction, three times each way (about a minute a time)")
-        ways = (("told what a summary is for", None), ("not told", "plain"))
-        found = {label: [] for label, _ in ways}
-        for attempt in range(3):
-            for label, told in ways:
-                before, after, result, events, took = six(told)
-                answer = str((result or {}).get("result"))
-                words = [w for w in secrets.values() if has(answer, w)]
-                compactions = len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"])
-                empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
-                found[label].append(len(words))
-                mark("note", f"{label}, try {attempt + 1}", ("it didn't finish in 30 minutes" if result is None else
-                     f"{len(words)} of 6 code words, {result.get('num_turns')} turns in {took:.0f} s, {compactions} compaction{'' if compactions == 1 else 's'}, "
-                     f"a system prompt of {(after.get('last_request') or {}).get('system_chars', 0):,} characters") +
-                     (f", answered nothing {empty} time{'' if empty == 1 else 's'}" if empty else "") +
-                     ("" if len(words) == 6 else f": \"{' '.join(answer.split())[:110]}\""))
-        for label, _ in ways:
-            mark("note", f"{label}: all six code words", f"{sum(1 for n in found[label] if n == 6)} of {len(found[label])} times")
+        say("\nSix files across a compaction, three times each way (a minute or two a time)")
+        ways = (("lean", "the arguments a phone needs"), ("core", "every argument"))
+        was = s0["settings"].get("toolset", "lean")
+        found = {toolset: [] for toolset, _ in ways}
+        cost = {}
+        try:
+            for attempt in range(3):
+                for toolset, label in ways:
+                    setting("toolset", toolset)
+                    before, after, result, events, took = six()
+                    answer = str((result or {}).get("result"))
+                    words = [w for w in secrets.values() if has(answer, w)]
+                    compactions = len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"])
+                    empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
+                    found[toolset].append(len(words))
+                    cost[toolset] = (after.get("last_request") or {}).get("tools_tokens") or cost.get(toolset)
+                    mark("note", f"{label}, try {attempt + 1}", ("it didn't finish in 30 minutes" if result is None else
+                         f"{len(words)} of 6 code words, {result.get('num_turns')} turns in {took:.0f} s, {compactions} compaction{'' if compactions == 1 else 's'}") +
+                         (f", answered nothing {empty} time{'' if empty == 1 else 's'}" if empty else "") +
+                         ("" if len(words) == 6 else f": \"{' '.join(answer.split())[:110]}\""))
+        finally:
+            setting("toolset", was)
+        for toolset, label in ways:
+            mark("note", f"{label} (toolset {toolset})", f"all six code words {sum(1 for n in found[toolset] if n == 6)} of {len(found[toolset])} times; " +
+                 (f"the tools cost {cost[toolset]:,} tokens of every request" if cost.get(toolset) else "what the tools cost wasn't counted"))
         return done()
 
     if hunt:
@@ -517,7 +524,10 @@ def main():
     check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "cinder-check-works"),
           "it didn't finish in ten minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s: \"{str(result.get('result')).strip()[:80]}\"")
     # Claude Code's own system prompt, written for Claude and five times the size, is left out: the model gets the module's.
-    told_chars = (status().get("last_request") or {}).get("system_chars")
+    ran = status().get("last_request") or {}
+    told_chars = ran.get("system_chars")
+    if ran.get("tools_tokens"):
+        mark("note", "what the tools cost the model, of every request", f"{ran['tools_tokens']:,} tokens for Claude Code's six, with toolset {status()['settings'].get('toolset', 'lean')}")
     if told_chars is not None:
         check("the model is given the module's instructions and not Claude Code's as well", 0 < told_chars < 3000, f"a system prompt of {told_chars:,} characters")
     if not quick:

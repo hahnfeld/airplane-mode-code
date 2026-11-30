@@ -703,8 +703,11 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   `claude-offline` gives it a short one of its own in its place (`offline-brief.md`): where it
   is, what's installed, that it acts only by calling a tool (small models are given to describing
   the edit they'd make), and to assume there's no internet and ask before anything that downloads or
-  installs, with whether the phone had a connection when the session started. Modules' own
-  instructions (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands.
+  installs, with whether the phone had a connection when the session started. One sentence of
+  Claude Code's is kept in it, on what a summary is for (that the work goes on from it): without
+  it the model, handed the summary of a task half done, once reported how far it had got and
+  stopped. Modules' own instructions (Phone Use, Network Monitor) aren't passed on, so it doesn't
+  know their commands.
 - **`/effort` is whether the model thinks first.** For Claude it's how hard to think; AICore's models
   have thinking on or off and nothing between. So of Claude Code's five levels, high and above turn it
   on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away
@@ -740,7 +743,12 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   request is kept, and `offline check empty` gives it to the model again, as it was and changed.
 - **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
   described in the prompt, with the model's `<tool_call>` blocks read back out of its reply.
-  `offline set tools native|text|auto` picks.
+  `offline set tools native|text|auto` picks. It's shown six of Claude Code's tools (Bash, Read,
+  Edit, Write, Glob, Grep), each with a short description and only the arguments a phone has a use
+  for: Claude Code's Grep takes fifteen, and its Bash can run in the background or outside the
+  sandbox, all of it description the model would read on every turn. `offline set toolset core`
+  shows the six whole, and `all` every tool Claude Code has; `offline check six` sets lean and core
+  side by side.
 
 #### Limits
 

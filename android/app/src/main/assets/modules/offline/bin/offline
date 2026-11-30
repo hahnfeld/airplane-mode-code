@@ -15,7 +15,8 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
   offline download MODEL  has AICore fetch a model it lists as not downloaded, by its name in offline status
   offline set KEY VALUE   tools auto|native|text  how tools reach the model: AICore's function calling, or
                                                   written into the prompt (auto: function calling if it has it)
-                          toolset core|all        which of Claude Code's tools the model is shown
+                          toolset lean|core|all   which of Claude Code's tools the model is shown: its six everyday ones
+                                                  with only the arguments a phone needs, those six whole, or all
                           limit auto|TOKENS       the context to work within, if AICore's own figure is wrong
                           thinking effort|on|off  whether the model thinks before it answers: by Claude Code's
                                                   /effort (high and above), always, or never

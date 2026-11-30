@@ -155,12 +155,36 @@ internal fun JSONArray?.objects(): List<JSONObject> =
  * Claude Code describes its tools for a model with room to spare: several thousand tokens each for
  * Bash and a few others. [keep] (when any of them is offered) leaves only those tools, and each
  * description is cut to its opening [maxDescription] characters, with the arguments' own notes cut
- * shorter. A tool the request forces is always kept.
+ * shorter. A tool the request forces is always kept. And a tool named in [arguments] is left only those
+ * of its arguments, besides the ones it requires: Claude Code's Grep takes fifteen, and Bash can be run
+ * in the background or outside the sandbox, all of it description the model reads on every turn.
  */
-fun Chat.condense(keep: Set<String>?, maxDescription: Int) {
+fun Chat.condense(keep: Set<String>?, maxDescription: Int, arguments: Map<String, Set<String>> = emptyMap()) {
     val kept = tools.filter { keep == null || it.name in keep || it.name == forcedTool }.ifEmpty { tools }
-    tools = kept.map { Tool(it.name, opening(it.description, maxDescription), slim(it.schema, maxDescription / 3) as JSONObject) }
+    tools = kept.map { tool ->
+        val schema = slim(tool.schema, maxDescription / 3) as JSONObject
+        val wanted = arguments[tool.name]
+        val properties = schema.optJSONObject("properties")
+        if (wanted != null && properties != null) {
+            val required = schema.optJSONArray("required")?.let { r -> (0 until r.length()).map { r.optString(it) } }.orEmpty()
+            properties.keys().asSequence().toList().filterNot { it in wanted || it in required }.forEach { properties.remove(it) }
+        }
+        Tool(tool.name, opening(tool.description, maxDescription), schema)
+    }
 }
+
+/**
+ * The arguments of Claude Code's six everyday tools that a small model on a phone has a use for ([Chat.condense]);
+ * what a tool requires is kept whatever this says, and a tool not named here keeps all of its own.
+ */
+val LEAN_ARGUMENTS: Map<String, Set<String>> = mapOf(
+    "Bash" to setOf("command", "timeout"),
+    "Read" to setOf("file_path", "offset", "limit"),
+    "Edit" to setOf("file_path", "old_string", "new_string", "replace_all"),
+    "Write" to setOf("file_path", "content"),
+    "Glob" to setOf("pattern", "path"),
+    "Grep" to setOf("pattern", "path", "glob", "output_mode", "-i"),
+)
 
 /** The start of [text], up to [max] characters, ending at a paragraph or sentence where one is near. */
 private fun opening(text: String, max: Int): String {
