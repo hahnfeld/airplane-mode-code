@@ -28,7 +28,7 @@ interface Module {
     val id: String
     /** Its name in ⋮ → Settings. */
     val title: String
-    /** What it lets Claude do, in a few words, for Claude's brief while it's off, and under its name in Settings. */
+    /** What it lets Claude do, in a few words, for Claude's brief while it's off. */
     val blurb: String
     /** Its glyph in Settings (a res/drawable). */
     val icon: Int
@@ -75,9 +75,6 @@ interface Module {
      */
     fun status(ctx: Context): String? = null
 
-    /** What restarting Claude does to the conversation it's in, where that isn't "claude --continue picks it up again"; null if it is. */
-    val restart: String? get() = null
-
     /** Whether its checklist has nothing left but optional rows. */
     fun isReady(ctx: Context, sandbox: Sandbox) = steps(ctx, sandbox).all { it.optional || it.done() }
 
@@ -95,7 +92,7 @@ interface Module {
     /** SessionService has started, or it was just turned on: anything that should run while sessions do. */
     fun start(ctx: Context) {}
 
-    /** ⋮ → Stop: end anything it's running. Asked of every module, on or off. */
+    /** ⋮ → Quit: end anything it's running. Asked of every module, on or off. */
     fun stop(ctx: Context) {}
 
     /** The app is back on screen (from Settings, say): anything it should look at again. */

@@ -60,9 +60,6 @@ object OfflineModel : Module {
         "• /model switches between the phone's models.\n\n" +
         "In the Shell: offline check proves it works on this phone (several minutes); offline status says what it's doing."
 
-    override val restart = "This conversation stays with the side it's on: one on the phone's model is picked up with " +
-        "claude-offline --continue in the Shell, and Claude itself keeps its own."
-
     /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet) or [ALWAYS]. */
     private const val USE = "offline.use"
     /** Set for a model that asking AICore for turned out to mean a real download: asked for only on the user's tap. */
@@ -90,7 +87,7 @@ object OfflineModel : Module {
         // A model AICore offers this app but hasn't fetched for it: an app has to ask (Google's own
         // sample calls download() on this state), and the checklist only asks when no model is ready.
         states.filterValues { it == FeatureStatus.DOWNLOADABLE || it == FeatureStatus.DOWNLOADING }.keys.map { which ->
-            Choice("Get ${which.label} (not downloaded)", R.drawable.ic_download, chosen = false, restart = false) { confirmFetch(ctx, which) }
+            Choice("Get ${which.label}",R.drawable.ic_download, chosen = false, restart = false) { confirmFetch(ctx, which) }
         }
 
     /** A model being fetched, as a line for under the terminal ([status]). */
