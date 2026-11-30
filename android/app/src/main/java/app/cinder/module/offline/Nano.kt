@@ -60,6 +60,8 @@ class Nano(
     private val online: () -> Boolean,
     /** Told when the model starts on a request and when it's done: the screen is kept on between, since AICore stops when it goes off. */
     private val busy: (Boolean) -> Unit = {},
+    /** Told when a request has had to stop and wait because the app left the screen. */
+    private val away: () -> Unit = {},
 ) : Engine {
 
     /**
@@ -518,6 +520,26 @@ class Nano(
     @Volatile private var now: Progress? = null
     private val queued: MutableSet<Progress> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /**
+     * What the model is doing with a request, in a line, once that has gone on for a couple of seconds: every
+     * wait looks the same in Claude Code (its spinner), whether the model is reading a long prompt, waiting for
+     * the app to be on screen, or being held back by Android's quota. Null when there's nothing to say. Asks AICore nothing.
+     */
+    fun progress(): String? {
+        val p = now ?: return null
+        val seconds = (System.currentTimeMillis() - p.since) / 1000
+        if (seconds < 2) return null
+        val doing = p.doing.removePrefix("the model is ").let { if (it == "reading the prompt" && p.tokens > 0) "reading ${"%,d".format(p.tokens)} tokens" else it }
+        val waiting = queued.size.let { if (it == 0) "" else " · $it waiting" }
+        return "Phone's model: $doing · $seconds s$waiting"
+    }
+
+    /** Whether [which] is ready and has the context Claude Code needs ([ROOM]). Asks AICore: off the main thread. */
+    fun roomy(which: Which): Boolean = model(which)?.let { limit(it) >= ROOM } == true
+
+    /** [which]'s context in tokens, if it's ready. */
+    fun context(which: Which): Int? = model(which)?.let { limit(it) }
+
     private fun answerNow(chat: Chat, reply: Reply) {
         // A request that names one of AICore's models gets it. Any other name (nano-background, which is
         // what Claude Code's background requests are given, so they follow /model) gets the model the
@@ -649,8 +671,11 @@ class Nano(
     /** AICore refuses an app that isn't on screen, so wait for Cinder Lite to be. False if the client gave up first. */
     private fun awaitScreen(reply: Reply): Boolean {
         val until = System.currentTimeMillis() + OFF_SCREEN_MS
+        var told = false
         while (!visible()) {
             if (reply.gone) return false
+            // Long enough off screen that it wasn't a glance at another app: the user is told the work has stopped.
+            if (!told && System.currentTimeMillis() > until - OFF_SCREEN_MS + AWAY_MS) { told = true; runCatching { away() } }
             if (System.currentTimeMillis() > until) {
                 reply.error("api_error", "Waited ${OFF_SCREEN_MS / 60_000} minutes for Cinder Lite to be on screen, then gave up: the phone's model " +
                     "only works while the app is open. Nothing was lost: send your message again, and keep Cinder Lite open until it answers.")
@@ -1191,6 +1216,8 @@ class Nano(
          * and between one word and the next, which it has never been seen to take a second over.
          */
         const val FIRST_WORD_MS = 10 * 60_000L
+        /** How long a request waits off screen before the user is told it has stopped. */
+        const val AWAY_MS = 3_000L
         const val STALL_MS = 3 * 60_000L
         const val RETRIES = 5
         /**
@@ -1210,7 +1237,7 @@ class Nano(
         val CORE_TOOLS = setOf("Bash", "Read", "Edit", "Write", "Glob", "Grep")
         /** What `offline set` changes; the first of each is what it is when nothing is set. */
         val SETTINGS = mapOf(
-            // The model Claude starts on when none is named and /model has saved no choice.
+            // The model Claude starts on when none is named, until /model picks another (offline set model forgets the pick /model had saved).
             "model" to listOf("auto") + Which.all.map { it.word },
             // The context a request may fill, in tokens: what AICore reports (auto), or a number.
             "limit" to listOf("auto"),

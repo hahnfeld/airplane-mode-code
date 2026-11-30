@@ -67,6 +67,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     private lateinit var rows: LinearLayout
     private lateinit var details: Button
     private lateinit var footer: LinearLayout
+    private lateinit var strip: TextView
     private lateinit var ctrlKey: Button
     private var ctrl = false
     private var fontSize = 0
@@ -124,9 +125,19 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             addView(terminal)
             addView(setupPane)
         }
+        // One line from a module that has something to say about what the terminal is waiting on ([Module.status]).
+        strip = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setBackgroundColor(Color.rgb(32, 32, 32))
+            setPadding(sp(8f), sp(3f), sp(8f), sp(3f))
+            maxLines = 2
+            visibility = View.GONE
+        }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(strip, LinearLayout.LayoutParams(-1, -2))
             addView(keysRow(), LinearLayout.LayoutParams(-1, -2))
         })
 
@@ -149,13 +160,26 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         super.onResume()
         visible = true
         if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        main.removeCallbacks(tick)
+        tick.run()
         // Back in the app: Claude's alert has done its job.
         SessionService.clearAlert(this)
         checklist?.advance()   // back from Settings or another app, where a step may have been done
         Modules.enabled(this).forEach { it.onResume(this) }
     }
 
+    /** While the app is on screen, once a second: what the modules have to say under the terminal. */
+    private val tick = object : Runnable {
+        override fun run() {
+            val line = runCatching { Modules.status(this@MainActivity) }.getOrNull()
+            if (line != strip.text.toString()) strip.text = line.orEmpty()
+            strip.visibility = if (line == null) View.GONE else View.VISIBLE
+            main.postDelayed(this, 1000)
+        }
+    }
+
     override fun onPause() {
+        main.removeCallbacks(tick)
         visible = false
         super.onPause()
     }

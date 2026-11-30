@@ -36,6 +36,8 @@ object OfflineModel : Module {
 
     private const val TAG = "cinder-offline"
     private const val STATUS = "offline.status"
+    /** Whether the model a session would start on has the context Claude Code needs, as last found. */
+    private const val ROOMY = "offline.roomy"
     private const val NO_MODEL = "AICore has no Gemini Nano for Cinder Lite. It needs a phone with AICore (Pixel 9 and later, " +
         "and some others), with its bootloader locked. If the phone has AICore and still offers nothing, its Developer " +
         "Preview has models of its own: Settings → System → Developer options → AICore Settings → Enable AICore Developer " +
@@ -49,7 +51,7 @@ object OfflineModel : Module {
     // Short lines: it's read on a phone, under the checklist.
     override val summary = "Claude now starts on this phone's own model whenever Claude itself can't work: no internet, " +
         "or not signed in here.\n\n" +
-        "• To try it now: ⋮ → Offline Model → Always use.\n" +
+        "• To try it now: ⋮ → Offline Model → Always, even online.\n" +
         "• It's not Claude, and far weaker: best for small, plain tasks.\n" +
         "• It only answers while Cinder Lite is open and on screen.\n" +
         "• /model switches between the phone's models.\n\n" +
@@ -77,13 +79,36 @@ object OfflineModel : Module {
     private fun use(ctx: Context) = prefs(ctx).getString(USE, AUTO) ?: AUTO
 
     override fun choices(ctx: Context) = listOf(
-        "Use when offline or not signed in" to AUTO, "Always use" to ALWAYS, "Never use" to NEVER,
+        "Automatic (offline or signed out)" to AUTO, "Always, even online" to ALWAYS, "Only from the Shell" to NEVER,
     ).map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
+        // Signed out, Claude's own sign-in is never reached while this module stands in for it: this lets it through, once.
+        listOfNotNull(Choice("Sign in to Claude…", chosen = false) { claudeOnce = true }.takeIf { signedOut && use(ctx) != NEVER }) +
         // A model AICore offers this app but hasn't fetched for it: an app has to ask (Google's own
         // sample calls download() on this state), and the checklist only asks when no model is ready.
         states.filterValues { it == FeatureStatus.DOWNLOADABLE || it == FeatureStatus.DOWNLOADING }.keys.map { which ->
-            Choice("Get ${which.label} (not downloaded)", chosen = false, restart = false) { fetch(ctx.applicationContext, which) }
+            Choice("Get ${which.label} (not downloaded)", chosen = false, restart = false) { confirmFetch(ctx, which) }
         }
+
+    /** The next start of Claude is Claude itself, whatever the choice says: the user asked to sign in. */
+    @Volatile private var claudeOnce = false
+    /** Whether Claude Code had no login when that was last looked at (off the main thread, which the menu isn't). */
+    @Volatile private var signedOut = false
+    /** A model being fetched, as a line for under the terminal ([status]). */
+    @Volatile private var fetching: String? = null
+
+    override fun status(ctx: Context) = fetching ?: nano?.progress()
+
+    /** How big a model is can't be known before AICore is asked for it, so the user is told what it may come to first. */
+    private fun confirmFetch(ctx: Context, which: Nano.Which) {
+        if (ctx !is Activity) return fetch(ctx.applicationContext, which)
+        android.app.AlertDialog.Builder(ctx)
+            .setTitle("Get ${which.label}?")
+            .setMessage("If the phone has it already, it's ready in a few seconds. If not, AICore downloads it: a few GB, " +
+                "so Wi-Fi is best. How it's going shows under the terminal, and the model is kept by AICore, not Cinder Lite.")
+            .setPositiveButton("Get it") { _, _ -> fetch(ctx.applicationContext, which) }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
 
     /** What AICore last said of each model; [choices] is asked on the main thread, which can't ask AICore. */
     @Volatile private var states: Map<Nano.Which, Int> = emptyMap()
@@ -96,15 +121,18 @@ object OfflineModel : Module {
         thread(name = "offline-download") {
             var last = ""
             var size = ""
+            fetching = "Getting ${which.label}…"
             runCatching {
                 engine(app).download(which.id) { line ->
                     Log.i(TAG, line)
                     last = line.trim()
+                    if (last.endsWith("MB") || last.endsWith("MB…")) fetching = "Getting ${which.label}: ${last.removePrefix("downloading ")}"
                     // The one line worth interrupting for on the way: that it's a real download, and how big.
                     if (last.startsWith("downloading") && size.isEmpty()) { size = last; say("${which.label}: $last Keep Cinder Lite open.") }
                 }
                 refresh(app)
             }.onFailure { last = "couldn't fetch it: ${it.message ?: it}" }
+            fetching = null
             say(last)
         }
     }
@@ -117,12 +145,14 @@ object OfflineModel : Module {
      */
     override fun claude(ctx: Context): String? {
         // Why it's the phone's model and not Claude: in a toast, and (since a toast is gone in seconds) for claude-offline to say as it starts.
+        signedOut = !signedIn(ctx)
+        if (claudeOnce) { claudeOnce = false; return null }
         val (why, more) = when (use(ctx)) {
             NEVER -> return null
             ALWAYS -> "" to "⋮ → Offline Model chooses when this model is used."
             else -> when {
                 !online(ctx) -> "No internet: " to "No internet, so Claude itself can not work. ⋮ → Restart Claude goes back to it once the phone is online."
-                !signedIn(ctx) -> "Not signed in to Claude: " to "Not signed in to Claude here. To sign in: ⋮ → Offline Model → Never use."
+                signedOut -> "Not signed in to Claude: " to "Not signed in to Claude here. To sign in: ⋮ → Offline Model → Sign in to Claude…"
                 else -> return null
             }
         }
@@ -166,7 +196,7 @@ object OfflineModel : Module {
 
     override fun steps(ctx: Context, sandbox: Sandbox) = listOf(
         Step.work("Find Gemini Nano on this phone", "Through AICore, Android's own service for on-device models.",
-            done = { status(ctx) != FeatureStatus.UNAVAILABLE }) { log ->
+            done = { state(ctx) != FeatureStatus.UNAVAILABLE }) { log ->
             if (refresh(ctx) != FeatureStatus.UNAVAILABLE) return@work
             // What AICore actually said, model by model: under Details, and the first of it in the row itself.
             val nano = engine(ctx)
@@ -184,22 +214,27 @@ object OfflineModel : Module {
             error("$NO_MODEL\n\n${said.joinToString("\n")}")
         },
         // Usually nothing to fetch: a phone with AICore has its models already, and the row is just ticked.
-        Step.work("Make sure a model is ready", "None is on the phone yet. AICore can download one: a few GB, kept by " +
-            "AICore, not Cinder Lite. Wi-Fi recommended.",
-            download = true, done = { status(ctx) == FeatureStatus.AVAILABLE }) { log ->
+        Step.work("Make sure a model is ready", "One with room for Claude Code (8,000 tokens of context). If none is on the " +
+            "phone yet, AICore can download one: a few GB, kept by AICore, not Cinder Lite. Wi-Fi recommended.",
+            download = true, done = { state(ctx) == FeatureStatus.AVAILABLE && prefs(ctx).getBoolean(ROOMY, true) }) { log ->
             val nano = engine(ctx)
-            // The first that can be had, in AICore's own order: the model an app gets by default, then the others.
-            // (Which of them has room for Claude Code isn't known until it's on the phone: [Nano.preferred] then
-            // picks among what's ready, and ⋮ → Offline Model → Get… fetches another.)
-            val which = Nano.Which.all.firstOrNull { nano.availability(it) != FeatureStatus.UNAVAILABLE } ?: error(NO_MODEL)
-            log("asking AICore for ${which.label}…")
-            nano.download(which, log)
-            refresh(ctx)
+            // A model that isn't here yet, in AICore's own order: the one an app gets by default, then the others.
+            // (Which of them has room for Claude Code isn't known until it's on the phone.) One after another,
+            // until what a session would start on has room.
+            for (which in Nano.Which.all) {
+                val state = nano.availability(which)
+                if (state != FeatureStatus.DOWNLOADABLE && state != FeatureStatus.DOWNLOADING) continue
+                log("asking AICore for ${which.label}…")
+                nano.download(which, log)
+                if (refresh(ctx) == FeatureStatus.AVAILABLE && prefs(ctx).getBoolean(ROOMY, true)) return@work
+            }
+            if (refresh(ctx) != FeatureStatus.AVAILABLE) error(NO_MODEL)
+            if (!prefs(ctx).getBoolean(ROOMY, true)) error(tooSmall(nano))
         },
     )
 
     /** What [best] was when last known, across restarts: the checklist's rows are asked on the main thread, which can't ask AICore. */
-    private fun status(ctx: Context) = best ?: prefs(ctx).getInt(STATUS, FeatureStatus.UNAVAILABLE)
+    private fun state(ctx: Context) = best ?: prefs(ctx).getInt(STATUS, FeatureStatus.UNAVAILABLE)
 
     /** Asks AICore about every model; the best answer is the module's. Off the main thread. */
     private fun refresh(ctx: Context): Int {
@@ -207,12 +242,24 @@ object OfflineModel : Module {
         states = nano.survey()
         val status = states.values.max()
         best = status
-        prefs(ctx).edit().putInt(STATUS, status).apply()
+        // A model that's ready but too small for Claude Code is no use to it: the checklist says so, where
+        // otherwise every request of a session would be turned away as too long.
+        val roomy = status != FeatureStatus.AVAILABLE || nano.preferred(states)?.let { nano.roomy(it) } == true
+        prefs(ctx).edit().putInt(STATUS, status).putBoolean(ROOMY, roomy).apply()
         return status
     }
 
+    private fun tooSmall(nano: Nano): String {
+        val ready = states.filterValues { it == FeatureStatus.AVAILABLE }.keys.joinToString(", ") { "${it.label} (${nano.context(it)?.let { n -> "%,d".format(n) } ?: "?"} tokens)" }
+        return "The model on this phone is too small for Claude Code, which needs 8,000 tokens of context: $ready. The AICore " +
+            "Developer Preview has bigger ones: Settings → System → Developer options → AICore Settings → Enable AICore " +
+            "Developer Preview, then download one of its models in the AICore app and tap Retry."
+    }
+
     @Synchronized private fun engine(ctx: Context) =
-        nano ?: Nano(ctx.applicationContext, { MainActivity.visible }, { online(ctx.applicationContext) }, MainActivity::keepAwake).also { nano = it }
+        nano ?: Nano(ctx.applicationContext, { MainActivity.visible }, { online(ctx.applicationContext) }, MainActivity::keepAwake) {
+            app.cinder.SessionService.alert(ctx.applicationContext, "Paused: the phone's model only works while Cinder Lite is open. Tap to carry on.")
+        }.also { nano = it }
 
     /** Where claude-offline and offline find the bridge: its address and this run's token, readable only by this app's uid. */
     private fun address(ctx: Context) = File(ctx.filesDir, "libexec/offline-bridge")
@@ -281,8 +328,9 @@ object OfflineModel : Module {
     override fun onResume(activity: Activity) {
         val app = activity.applicationContext
         thread(name = "offline-refresh") {
-            val before = best
-            if (runCatching { refresh(app) }.getOrNull() != before) MainActivity.recheck()
+            val before = best to prefs(app).getBoolean(ROOMY, true)
+            signedOut = !signedIn(app)
+            if (runCatching { refresh(app) }.getOrNull() to prefs(app).getBoolean(ROOMY, true) != before) MainActivity.recheck()
         }
     }
 }

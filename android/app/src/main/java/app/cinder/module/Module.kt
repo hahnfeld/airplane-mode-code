@@ -63,6 +63,12 @@ interface Module {
     /** How to use it, shown once its checklist is done; null if there's nothing to say. */
     val summary: String? get() = null
 
+    /**
+     * A line for under the terminal while it has something worth saying (Offline Model: what the phone's model
+     * is doing with a request); null when not. Asked on the main thread about once a second: no waiting in it.
+     */
+    fun status(ctx: Context): String? = null
+
     /** What restarting Claude does to the conversation it's in, where that isn't "claude --continue picks it up again"; null if it is. */
     val restart: String? get() = null
 
@@ -115,18 +121,6 @@ object Modules {
     /** In the order ⋮ → Modules lists them. */
     val all: List<Module> = listOf(PhoneUse, AppDevelopment, OfflineModel)
 
-    /**
-     * Network Monitor, which the app had up to 2.6.0: what a phone that used it still holds. Its commands (they'd
-     * be on PATH and answered by nothing), what it captured, and the key of the certificate it had the user
-     * trust: with the key gone, that certificate can sign nothing, whether or not it's ever taken out of Settings.
-     * The commands are looked for at every start; the rest is cleared once ([RETIRED_CLEARED]), since mitmproxy
-     * run by hand afterwards keeps its own key in the same folder.
-     */
-    val retired = listOf("bin/traffic", "libexec/cinder-traffic.py")
-    val retiredHome = listOf(".mitmproxy")
-    val retiredTmp = listOf("cinder-traffic")
-    const val RETIRED_CLEARED = "retired.traffic.cleared"
-
     private const val KEY = "modules"
 
     fun enabled(ctx: Context): List<Module> {
@@ -138,6 +132,9 @@ object Modules {
 
     /** What the Claude tab should run in place of Claude Code's own start, if a module that's on says so. */
     fun claude(ctx: Context) = enabled(ctx).firstNotNullOfOrNull { it.claude(ctx) }
+
+    /** What the modules that are on have to say under the terminal ([Module.status]). */
+    fun status(ctx: Context) = enabled(ctx).firstNotNullOfOrNull { it.status(ctx) }
 
     /** The module that answers request file [name], if one is on. */
     fun answering(ctx: Context, name: String) = enabled(ctx).find { name in it.requests }

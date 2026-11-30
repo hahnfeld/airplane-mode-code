@@ -12,7 +12,10 @@
 # (localhost, a file, a folder) is let through, and so is anything this doesn't know. A wrong refusal
 # can't be overruled by the user, where a command let through only fails as it would have.
 # (tools/guard-test.sh has what's refused and what isn't, case by case.)
-command=$(jq -r '.tool_input.command // empty')
+input=$(cat)
+command=$(printf %s "$input" | jq -r '.tool_input.command // empty')
+# Where this session's last refusal is kept, to know a command that's being tried over and over (below).
+last=/tmp/offline-guard-$(printf %s "$input" | jq -r '.session_id // "none"' | tr -cd 'A-Za-z0-9_-')
 # On one line, as the shell would take it: a new line ends a command as ; does, what's inside quotes
 # is one word whatever it holds, and a here-document's text (everything from its <<) isn't commands.
 flat=$(printf %s "$command" | awk 'BEGIN { RS = "\001" } {
@@ -46,13 +49,28 @@ needs_internet() {
   uses 'git[[:space:]]+(fetch|pull|push)' | grep -Eqv -- "$path" && return 0
   return 1
 }
-needs_internet || exit 0
+needs_internet || { rm -f "$last"; exit 0; }
 # (Read only if it's there: a file that can't be read ends a shell that tries, with a status Claude Code takes for a refusal.)
 bridge=/usr/local/libexec/offline-bridge
 [ -r "$bridge" ] || exit 0
 . "$bridge"
 online=$(curl -s -m 5 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/online" | jq -r '.online' 2>/dev/null)
 # Only a plain "no" from the app refuses anything: if it can't be asked, the command is Claude Code's to ask about.
-[ "$online" = false ] || exit 0
+[ "$online" = false ] || { rm -f "$last"; exit 0; }
+# The same command refused for the third time running: the model isn't taking no for an answer (it has been
+# seen to try one command dozens of times), so the turn is stopped and the user is told, where a refusal
+# would only be read and tried again.
+sum=$(printf %s "$command" | cksum)
+times=1
+[ "$(sed -n 1p "$last" 2>/dev/null)" = "$sum" ] && times=$(($(sed -n 2p "$last" 2>/dev/null || echo 0) + 1))
+printf '%s\n%s\n' "$sum" "$times" > "$last" 2>/dev/null
+if [ "$times" -ge 3 ]; then
+  rm -f "$last"
+  # (Both: refused, so that it isn't run this time either, and the turn ended.)
+  jq -n --arg c "$(printf %s "$command" | head -c 120)" '{continue: false, stopReason:
+    ("Stopped: the phone has no internet connection, and the model kept trying a command that needs one (" + $c + "). Ask for something that needs no network, or reconnect and ask again."),
+    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The phone has no internet connection, and this command was not run."}}'
+  exit 0
+fi
 jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason:
   "The phone has no internet connection right now, so this command cannot work, and it was not run. Do not try another way to reach the network. Tell the user what you wanted to fetch or install, and why, and ask them to tell you when the phone is online again."}}'

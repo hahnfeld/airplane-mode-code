@@ -84,4 +84,16 @@ try pass 'man curl'
 try pass 'which curl wget'
 try pass 'apk info'
 try pass 'pip list'
+# A command refused three times running stops the turn, and a command let through between starts the count again.
+rm -f /tmp/offline-guard-none
+try refuse 'curl -s https://example.org/again'
+try refuse 'curl -s https://example.org/again'
+out=$(jq -n '{tool_input: {command: "curl -s https://example.org/again"}}' | PATH="$dir:$PATH" "${GUARD_SHELL:-sh}" "$dir/guard")
+case "$out" in *'"continue": false'*|*'"continue":false'*) ;; *) failed=$((failed + 1)); echo "FAIL  wanted the turn stopped at the third refusal, got: $out" ;; esac
+try refuse 'curl -s https://example.org/again'
+try pass 'ls'
+try refuse 'curl -s https://example.org/again'
+try refuse 'curl -s https://example.org/again'
+try pass 'ls'
+rm -f /tmp/offline-guard-none
 if [ $failed -eq 0 ]; then echo "guard: all cases as expected"; else echo "guard: $failed case(s) wrong"; exit 1; fi

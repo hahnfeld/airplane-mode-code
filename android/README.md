@@ -236,15 +236,6 @@ checked once its list is done; until then, tapping it brings the list back. **Do
 one off, asks whether to restart Claude, which learns of modules when it starts. Turning one off asks whether to delete its downloads too. ⋮ → Reinstall sandbox
 deletes them and turns every module off, for a clean start.
 
-**If you used Network Monitor.** Versions up to and including 2.6.0 had a fourth module, Network
-Monitor (a VPN into mitmproxy, to see what the phone's apps send). It's gone: too far from what the
-app is for. The first start after updating removes its commands, what it had captured in the
-sandbox, and the key of the certificate it made, so that certificate can no longer sign anything.
-Three things are left for you: if you had Android trust the certificate, take it out (in Settings,
-search for **Trusted credentials** → User → Cinder Lite → Uninstall); captures you saved with
-`traffic save`, and "Cinder Lite certificate.crt", are still in Downloads; and mitmproxy itself
-stays in the sandbox until you remove it (`apk del mitmproxy`, about 50 MB).
-
 ### Phone Use
 
 adb-shell access for the sandbox through Shizuku, and a phone screen Claude operates apps on.
@@ -517,11 +508,12 @@ as taking under 4,000, which is too little; there it needs the **AICore Develope
 (Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview, then
 download one in the AICore app). `offline status` lists each model with its limit.
 
-**Turning it on.** ⋮ → **Modules** → **Offline Model**. Its checklist finds a model through AICore.
-Usually one is on the phone already. A model AICore lists as "not downloaded" has to be asked for
-once, even one the phone has: the module asks by itself, and if that turns out to be a real
-download (a few GB) it leaves it for you to start, with ⋮ → Offline Model → **Get … (not
-downloaded)** or `offline download full`.
+**Turning it on.** ⋮ → **Modules** → **Offline Model**. Its checklist finds a model through AICore,
+and is ticked once one with room for Claude Code is ready; if the phone's is too small it says so,
+and what to do. Usually one is on the phone already. A model AICore lists as "not downloaded" has to
+be asked for once, even one the phone has: the module asks by itself, and if that turns out to be a
+real download (a few GB) it leaves it for you to start, with ⋮ → Offline Model → **Get … (not
+downloaded)** or `offline download full`. How a download is going shows under the terminal.
 
 **Using it.** With the module on, the Claude tab looks each time Claude starts: if the phone has no
 working internet connection, or Claude Code isn't signed in here, it starts on the phone's model and
@@ -530,9 +522,10 @@ Model** changes that:
 
 | ⋮ → Offline Model | The Claude tab runs on the phone's model |
 |---|---|
-| Use when offline or not signed in (the default) | when Claude starts without a working connection or a login |
-| Always use | every time, connection or not (the way to try it) |
-| Never use | only by hand, from the Shell (and the way to reach Claude's own sign-in) |
+| Automatic (offline or signed out), the default | when Claude starts without a working connection or a login |
+| Always, even online | every time, connection or not (the way to try it) |
+| Only from the Shell | only by hand, with `claude-offline` |
+| Sign in to Claude… (shown while signed out) | not the next time: Claude itself starts once, to sign in |
 
 A session keeps the side it started on. If the connection goes or comes back while Claude is
 running, ⋮ → Restart Claude looks again. The two sides keep separate conversations: one begun on the
@@ -551,8 +544,11 @@ What's different in a session on the phone's model:
 - **Offline, a command that needs the internet isn't run** (`curl`, `apk add`, `pip install`…): the
   model is told why, and should tell you what it wanted.
 - **Pictures** are passed to the model; documents (PDFs) aren't.
+- **A line under the terminal says what the model is doing** once a request has taken a couple of
+  seconds: reading so many tokens, writing, waiting its turn behind another request, or held back
+  by Android's quota. Claude Code's own spinner looks the same for all of them.
 - **The screen stays on** while the model is working on a request, since AICore stops it the moment
-  the app leaves the screen.
+  the app leaves the screen. If you do leave, a notification says the work is paused until you're back.
 
 #### Commands and settings
 
@@ -565,7 +561,7 @@ claude-offline --continue      # …or the last conversation it had
 offline status                 # the models AICore has, which are ready, and what the bridge last did
 offline download full          # has AICore fetch one it lists as "not downloaded"
 offline set                    # the settings, and what each is now
-offline set model fast-preview # the model Claude starts on when /model hasn't saved a pick
+offline set model fast-preview # the model Claude starts on, until /model picks another
 offline check                  # proves the whole module on this phone, pass or fail (several minutes)
 offline check fast-preview     # …on another model
 offline check quick            # …without Claude Code: a minute or two
@@ -574,7 +570,7 @@ offline test                   # measures every ready model: speed, and how long
 
 | `offline set` | Values (the first is the default) | What it does |
 |---|---|---|
-| `model` | `auto`, or a model's name | The model Claude starts on when `/model` has saved no pick. `auto`: Google's default if it has room, else the ready model with the most context |
+| `model` | `auto`, or a model's name | The model Claude starts on. Whichever was chosen last wins, here or in `/model`. `auto`: Google's default if it has room, else the ready model with the most context |
 | `limit` | `auto`, or tokens (8000 or more) | The context to work within, if AICore's own figure is wrong |
 | `tools` | `auto`, `native`, `text` | For testing: tools as AICore's function calling, or written into the prompt |
 | `caching` | `auto`, `off` | For testing: whether AICore keeps its reading of the instructions and tools between requests |
@@ -626,7 +622,8 @@ few seconds after the asking. The preview full model, which that phone no longer
   tasks, lost on long ones. Exact figures don't come through a compaction reliably: asked to read six
   long files and add up a number from each, put five ways, it got the total right once or twice in
   five. It sometimes stops without a word (the bridge asks once more), and can go round in circles
-  on a command that keeps failing: Esc stops it.
+  on a command that keeps failing: Esc stops it. (A command refused for want of a connection is
+  stopped for you at the third try.)
 - **AICore's quotas.** AICore limits how much each app may ask. Over the limit it says it's busy,
   and the bridge asks again after 2 seconds, then 4, 6, 8 and 10, before telling you to wait a
   minute: a request that took seconds longer and nothing else to show for it, so `offline status`
@@ -757,8 +754,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   without one refuses what can only mean the internet (`curl` or `wget` of something that isn't
   this phone, `apk add`, `pip install`, `npm install`, `git clone` of a URL, a `git pull` or `push`)
   before it runs, with the reason, leaving the model to tell you what it wanted. A command aimed at
-  the phone itself is let through, and so is anything it doesn't know. With a connection it does
-  nothing, and Claude Code asks you about the command as it would any other.
+  the phone itself is let through, and so is anything it doesn't know. The same command refused
+  three times running ends the turn and tells you, since the model has been seen to try one dozens
+  of times. With a connection the hook does nothing, and Claude Code asks you about the command as
+  it would any other.
 - **A reply of nothing is asked for again**, once, with a line telling the model what happened.
 - **A request can always be given up on.** When Claude Code hangs up (Esc, or it has quit) the
   bridge sees the connection close and stops the model, whether the request was waiting its turn,

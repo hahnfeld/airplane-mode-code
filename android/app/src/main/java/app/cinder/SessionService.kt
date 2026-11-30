@@ -148,21 +148,10 @@ class SessionService : Service() {
                 event.optString("message").ifBlank { return }
             }
         }
-        if (MainActivity.visible) return
-        val nm = alerts(this) ?: return
-        nm.notify(
-            ALERT_ID, Notification.Builder(this, ALERT_CHANNEL)
-                .setContentTitle("Claude Code")   // fixed: the sandbox writes these events, and could pose as another app
-                .setContentText(message.take(200))
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
-                .setContentIntent(openApp())
-                .setAutoCancel(true)
-                .build()
-        )
+        alert(this, message)
     }
 
-    private fun openApp() =
-        PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    private fun openApp() = openApp(this)
 
     private fun build(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
@@ -208,6 +197,28 @@ class SessionService : Service() {
 
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, SessionService::class.java))
+        }
+
+        private fun openApp(ctx: Context) =
+            PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+        /**
+         * Tells the user something while the app is off screen (on screen, nothing: they can see for themselves).
+         * Claude's own alerts come this way, and a module's (Offline Model: the phone's model has stopped until
+         * the app is back). A tap opens the app, and coming back clears it ([clearAlert]).
+         */
+        fun alert(ctx: Context, message: String) {
+            if (MainActivity.visible) return
+            val nm = alerts(ctx) ?: return
+            nm.notify(
+                ALERT_ID, Notification.Builder(ctx, ALERT_CHANNEL)
+                    .setContentTitle("Claude Code")   // fixed: the sandbox writes Claude's events, and could pose as another app
+                    .setContentText(message.take(200))
+                    .setSmallIcon(android.R.drawable.stat_notify_chat)
+                    .setContentIntent(openApp(ctx))
+                    .setAutoCancel(true)
+                    .build()
+            )
         }
 
         fun clearAlert(ctx: Context) {
