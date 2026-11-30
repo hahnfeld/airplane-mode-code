@@ -34,7 +34,9 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   The summary asked for in words that keep hold of what the user is still owed: 6 of 6 tasks across a compaction
 #   against 3 of 6 (in the app from build 42).
 # What showed in that last run: refused a tool it wasn't allowed (Bash, to add six numbers), the model asked for it
-# again some ninety times, until the task ran out of time. So this tries a way out of that.
+# again some ninety times, until the task ran out of time. "unstick" is a way out of that, and is untried: in twelve
+# runs on build 42 the model never failed three calls in a row (refused once, it said so and stopped), so the line
+# was never said. Left here for when the loop is seen again.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
