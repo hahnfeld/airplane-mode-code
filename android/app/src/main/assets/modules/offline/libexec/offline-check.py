@@ -530,6 +530,9 @@ def main():
     told_chars = ran.get("system_chars")
     if ran.get("sent_tokens"):
         mark("note", "what that short exchange was to read, all told", f"{ran['sent_tokens']:,} tokens: the instructions, the tools, and two turns")
+    if "advice_chars" in ran:
+        mark("ok" if ran["advice_chars"] else "note", "Claude Code's advice on downloads, written for Claude, is left out of what the model reads",
+             f"{ran['advice_chars']:,} characters" if ran["advice_chars"] else "none found: Claude Code may word it differently now")
     if ran.get("tools_tokens"):
         mark("note", "what the tools cost the model, of every request", f"{ran['tools_tokens']:,} tokens for Claude Code's six, with toolset {status()['settings'].get('toolset', 'lean')}")
     if told_chars is not None:

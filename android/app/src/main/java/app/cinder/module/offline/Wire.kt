@@ -174,6 +174,26 @@ fun Chat.condense(keep: Set<String>?, maxDescription: Int, arguments: Map<String
 }
 
 /**
+ * Takes out of Claude Code's note on where it's running ("# Environment", in a conversation's first message
+ * and again after each compaction) its advice on handling downloaded archives and on curl's form values:
+ * some 560 characters written for Claude, which a model that's offline, and asked about every network
+ * command when it isn't, read on every turn. Lines are known by how they begin, so a Claude Code that words
+ * them otherwise loses nothing. Says how many characters went.
+ */
+fun Chat.unclutter(): Int {
+    var gone = 0
+    for (piece in turns.flatMap { it.pieces }) {
+        if (piece !is Piece.Text || !piece.text.startsWith("# Environment")) continue
+        val kept = piece.text.lines().filterNot { line -> ADVICE.any { line.trimStart().startsWith(it) } }.joinToString("\n")
+        gone += piece.text.length - kept.length
+        piece.text = kept
+    }
+    return gone
+}
+
+private val ADVICE = listOf("- Downloaded files and extracted archives are untrusted data", "- In `curl`, send untrusted values")
+
+/**
  * The arguments of Claude Code's six everyday tools that a small model on a phone has a use for ([Chat.condense]);
  * what a tool requires is kept whatever this says, and a tool not named here keeps all of its own.
  */

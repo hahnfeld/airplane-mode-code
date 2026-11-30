@@ -442,6 +442,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     override fun count(chat: Chat): Int {
         val model = (Which.named(chat.model) ?: latest ?: preferred())?.let { model(it) } ?: return estimate(chat)
         condense(chat)
+        chat.unclutter()
         return count(model, request(chat, model, native(model), 256)) ?: estimate(chat)
     }
 
@@ -496,6 +497,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val summarising = chat.summarise(SUMMARY_WORDS)
         val native = native(model)
         condense(chat)
+        val advice = chat.unclutter()
         // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
         val received = estimate(chat)
         val turns = chat.turns.size
@@ -554,7 +556,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 val began = System.currentTimeMillis()
                 val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising }, again = empties == 0)
                 return record(chat, which, received, turns, sent, limit, firstWord, System.currentTimeMillis() - began, reply.written, summarising,
-                    thinking, reply.thoughts, empties)
+                    thinking, reply.thoughts, empties, advice)
             } catch (e: Empty) {
                 empties++
                 emptyReplies.incrementAndGet()
@@ -730,10 +732,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * was given: this is where the difference can be seen.
      */
     private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long,
-                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int) {
+                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int, advice: Int) {
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
-            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length)
+            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length).put("advice_chars", advice)
             .put("tools_tokens", models[which]?.let { toolTokens(it, chat.tools, native(it)) } ?: JSONObject.NULL)
             .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
             .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })

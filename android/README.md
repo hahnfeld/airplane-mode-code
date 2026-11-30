@@ -708,7 +708,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   it the model, handed the summary of a task half done, once reported how far it had got and
   stopped. Modules' own instructions (Phone Use, Network Monitor) aren't passed on, so it doesn't
   know their commands. Nor is it told to sign its commits "Co-Authored-By: Claude Code", as Claude
-  Code tells a model at the top of every conversation: it isn't.
+  Code tells a model at the top of every conversation: it isn't. And of Claude Code's note on where it's
+  running, the bridge leaves out the advice on handling downloaded archives and `curl` form values
+  (some 560 characters, written for Claude): this model is offline, and when it isn't you're asked
+  about every network command.
 - **`/effort` is whether the model thinks first.** For Claude it's how hard to think; AICore's models
   have thinking on or off and nothing between. So of Claude Code's five levels, high and above turn it
   on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away
