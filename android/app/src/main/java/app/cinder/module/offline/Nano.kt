@@ -335,6 +335,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     private class Kept(val chat: Chat, val model: Model, val native: Boolean, val maxOutput: Int, val thinking: Boolean, val tokens: Int, val about: JSONObject)
     @Volatile private var lastEmpty: Kept? = null
     private val emptyReplies = java.util.concurrent.atomic.AtomicInteger()
+    /** How often AICore has said it was busy (its quota for the app) and been asked again, since the app started. */
+    private val busyReplies = java.util.concurrent.atomic.AtomicInteger()
 
     /**
      * Has AICore load [model] now, so that a session's first request isn't the one that waits for it
@@ -409,7 +411,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
             .put("summaries", summaries.get()).put("last_summary", lastSummary ?: JSONObject.NULL)
-            .put("empty_replies", emptyReplies.get()).put("last_empty", lastEmpty?.about ?: JSONObject.NULL)
+            .put("empty_replies", emptyReplies.get()).put("busy_replies", busyReplies.get()).put("last_empty", lastEmpty?.about ?: JSONObject.NULL)
             .put("in_progress", now?.json() ?: JSONObject.NULL).put("queued", queued.size)
     }
 
@@ -516,6 +518,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         var budget = limit - maxOutput - MARGIN
         var tries = 0
         var empties = 0
+        var busies = 0
         while (true) {
             // By the model's own count, before anything is cut: characters to a token run from under three
             // (JSON, code) to over five (plain prose), and going by a guess cut tool results that would
@@ -557,7 +560,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 val began = System.currentTimeMillis()
                 val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising }, again = empties == 0)
                 return record(chat, which, received, turns, sent, limit, firstWord, System.currentTimeMillis() - began, reply.written, summarising,
-                    thinking, reply.thoughts, empties, advice)
+                    thinking, reply.thoughts, empties, advice, busies)
             } catch (e: Empty) {
                 empties++
                 emptyReplies.incrementAndGet()
@@ -587,7 +590,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             val again = !reply.answered && ++tries <= RETRIES
             when (code) {
                 GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> if (again) { Thread.sleep(1000); continue }
-                GenAiException.ErrorCode.BUSY -> if (again) { Thread.sleep(2000L * tries); continue }
+                // AICore's quota for the app, mostly: it's asked again after a wait, and that it happened is kept
+                // (offline status, offline check), since from outside it's only a request that took seconds longer.
+                GenAiException.ErrorCode.BUSY -> if (again) { busies++; busyReplies.incrementAndGet(); Thread.sleep(2000L * tries); continue }
                 // The limit AICore reported (or we assumed) was too generous for this request. Past its limit
                 // the preview answers with a plain compute error (seen at 46,847 tokens against 32,768).
                 GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> if (again) { budget = budget * 3 / 4; continue }
@@ -733,10 +738,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * was given: this is where the difference can be seen.
      */
     private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long,
-                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int, advice: Int) {
+                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int, advice: Int, busies: Int) {
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
-            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length).put("advice_chars", advice)
+            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length).put("advice_chars", advice).put("busy_retries", busies)
             .put("tools_tokens", models[which]?.let { toolTokens(it, chat.tools, native(it)) } ?: JSONObject.NULL)
             .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
             .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })

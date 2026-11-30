@@ -318,7 +318,17 @@ def main():
                  (f"; an answer: \"{answers[0]}\"" if answers else ""))
         return True
 
+    def busy_note(entry):
+        """A note for a timing, if the request it timed (its entry in offline status) was one AICore put off first."""
+        n = (entry or {}).get("busy_retries", 0)
+        return f" (AICore said busy {n} time{'' if n == 1 else 's'} first: {sum(2 * i for i in range(1, n + 1))} s of that was waiting)" if n else ""
+
     def done():
+        # AICore's quota for the app shows only as requests that took seconds longer: said here, so the timings above can be read.
+        busy = status().get("busy_replies", 0) - s0.get("busy_replies", 0)
+        if busy:
+            mark("note", "AICore said it was busy, and was asked again after a wait", f"{busy} time{'' if busy == 1 else 's'} during this check: "
+                 "its quota for this app, most likely. Each adds 2 s or more to a timing above; the AICore app's Settings has Bypass quota limits, for testing")
         say(f"\nDone: {counts['ok']} ok, {counts['FAIL']} failed, {counts['note']} to note.")
         if report:
             report.close()
@@ -581,11 +591,11 @@ def main():
         plain = Answer(name, riddle, max_tokens=2048, effort="medium")
         off = status().get("last_request") or {}
         check("at /effort medium the model answers straight away", not plain.refused and not off.get("thinking", True) and not plain.thinking,
-              plain.why() if plain.refused else f"\"{plain.text.strip()[:40]}\" in {plain.seconds:.1f} s")
+              plain.why() if plain.refused else f"\"{plain.text.strip()[:40]}\" in {plain.seconds:.1f} s" + busy_note(off))
         deep = Answer(name, riddle, max_tokens=2048, effort="high")
         on = status().get("last_request") or {}
         check("at /effort high it thinks first, and Claude Code is given its thinking", not deep.refused and on.get("thinking") and len(deep.thinking) > 0,
-              deep.why() if deep.refused else f"{len(deep.thinking):,} characters of thinking, then \"{deep.text.strip()[:40]}\", in {deep.seconds:.1f} s")
+              deep.why() if deep.refused else f"{len(deep.thinking):,} characters of thinking, then \"{deep.text.strip()[:40]}\", in {deep.seconds:.1f} s" + busy_note(on))
         if not plain.refused and not deep.refused:
             right = [has(a.text, "9") and not has(a.text, "8") for a in (plain, deep)]
             mark("note", "what thinking cost, and whether it helped here", f"{deep.seconds - plain.seconds:+.1f} s; the answer is 9: without thinking "
@@ -613,16 +623,21 @@ def main():
             ask(0)                              # so that loading the model isn't in what's timed
             without, sent = ask(1)
             setting("caching", "auto")
-            first, _ = ask(2)                   # makes the cache
+            first, made = ask(2)                # makes the cache
             again, used = ask(3)                # and this one can use it
         finally:
             setting("caching", was)
         if check("requests are answered with the cache on", not without.refused and not first.refused and not again.refused and has(again.text, "ready"),
                  next((a.why() for a in (without, first, again) if a.refused), f"{sent.get('sent_tokens', 0):,} tokens each")):
-            saved = (without.first or 0) - (again.first or 0)
+            # Less whatever of each was a wait AICore imposed (its quota for the app), which is no part of reading the prompt.
+            def net(answer, entry):
+                return max(0.0, (answer.first or 0) - sum(2 * i for i in range(1, (entry or {}).get("busy_retries", 0) + 1)))
+            saved = net(without, sent) - net(again, used)
+            put_off = sum((e or {}).get("busy_retries", 0) for e in (sent, made, used))
             mark("ok" if saved > 0.3 else "note", "what the cache saves, to the first word",
-                 f"without it {without.first or 0:.1f} s; the request that makes it {first.first or 0:.1f} s; the next {again.first or 0:.1f} s"
-                 f" ({saved:+.1f} s saved)" + ("" if used.get("prefix_cache") else "; the bridge didn't ask for it"))
+                 f"without it {net(without, sent):.1f} s; the request that makes it {net(first, made):.1f} s; the next {net(again, used):.1f} s"
+                 f" ({saved:+.1f} s saved)" + ("" if used.get("prefix_cache") else "; the bridge didn't ask for it") +
+                 (f"; not counting the waits AICore imposed, having said it was busy {put_off} time{'' if put_off == 1 else 's'}" if put_off else ""))
 
     # ---------------- G: pictures
     say("\nG. Pictures")

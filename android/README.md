@@ -769,8 +769,11 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   as fast as the preview one.
 - **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
   tasks, lost on long ones. It sees text and pictures; documents (PDFs) aren't passed on.
-- **AICore's quotas.** It limits how much each app may ask. For testing, the AICore app's Settings
-  has *Bypass quota limits* (it applies to every app, so turn it off afterwards).
+- **AICore's quotas.** It limits how much each app may ask. Over the limit it says it's busy, and the
+  bridge asks again after two seconds, then four: a request that took seconds longer, and nothing
+  else to show for it, so `offline status` and `offline check` count the times. For testing, the
+  AICore app's Settings has *Bypass quota limits* (it applies to every app, so turn it off
+  afterwards).
 - **Not on iOS.**
 
 #### What it adds to the app

@@ -97,6 +97,9 @@ def status():
             print("last cut down:  " + request(trimmed))
         print(f"since Cinder Lite started: {s['requests']} requests, {s['requests_trimmed']} cut down to fit" +
               (f", {s['empty_replies']} times the model answered nothing and was asked again" if s.get("empty_replies") else ""))
+        if s.get("busy_replies"):
+            print(f"AICore said it was busy {s['busy_replies']} times and was asked again after a wait: its quota for this app, "
+                  "most likely (the AICore app's Settings has Bypass quota limits, for testing)")
     if not s["on_screen"]:
         print("Cinder Lite isn't on screen: the model won't answer until it is.")
 
