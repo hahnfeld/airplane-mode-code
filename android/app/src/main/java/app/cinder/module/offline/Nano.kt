@@ -31,7 +31,6 @@ import com.google.mlkit.genai.schema.tools.FunctionDeclaration
 import com.google.mlkit.genai.schema.tools.FunctionSchema
 import com.google.mlkit.genai.schema.tools.FunctionType
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -49,12 +48,19 @@ import java.util.concurrent.locks.ReentrantLock
  *
  * Two of AICore's rules shape this. It answers only while the app is the one on screen, so a
  * request that arrives while Cinder Lite is in the background waits until it's back ([visible]).
- * And its context is small next to what Claude Code sends, so tool descriptions are cut down and a
- * conversation that outgrows the model's limit loses its oldest turns ([Chat.fit]).
+ * And its context is small next to what Claude Code sends, so tool descriptions are cut down, a long
+ * tool result is cut to its ends, and a conversation that still outgrows the model's limit is refused,
+ * for Claude Code to compact ([Chat.fit]).
  *
  * Everything here blocks (on AICore, over binder): never call it on the main thread.
  */
-class Nano(private val ctx: Context, private val visible: () -> Boolean, private val online: () -> Boolean) : Engine {
+class Nano(
+    private val ctx: Context,
+    private val visible: () -> Boolean,
+    private val online: () -> Boolean,
+    /** Told when the model starts on a request and when it's done: the screen is kept on between, since AICore stops when it goes off. */
+    private val busy: (Boolean) -> Unit = {},
+) : Engine {
 
     /**
      * One of AICore's models, by the two things the API lets an app choose: a size ([preference]: full,
@@ -111,6 +117,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     private val queue = ReentrantLock(true)   // AICore runs one request at a time; ours wait their turn, in order
     private val models = java.util.concurrent.ConcurrentHashMap<Which, Model>()
+    /** One connection to AICore for each model, kept for as long as the app runs. */
+    private val clients = java.util.concurrent.ConcurrentHashMap<Which, GenerativeModel>()
+    private fun kept(which: Which): GenerativeModel = clients.computeIfAbsent(which) { client(it) }
     /** The model the last request named: what a request that names none is answered by. */
     @Volatile private var latest: Which? = null
     /** Characters per token, as the model last counted them: turns a size in characters into an estimate. */
@@ -128,9 +137,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     /** AICore's word on [which]: a [FeatureStatus], or UNAVAILABLE if it can't be asked ([problem] then says why). */
     fun availability(which: Which): Int = try {
-        val c = models[which]?.client ?: client(which)
-        val status = try { ask { c.checkStatus() } } finally { if (models[which] == null) c.close() }
+        val status = ask { kept(which).checkStatus() }
         problems.remove(which)
+        // A model that has gone (removed in the AICore app) is asked about afresh when it's back.
+        if (status != FeatureStatus.AVAILABLE) models.remove(which)
         status
     } catch (e: Throwable) {   // a missing class or a refused binding is as much "unavailable" as an exception
         Log.w(TAG, "checkStatus(${which.id}) failed", e)
@@ -203,13 +213,16 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     @Synchronized fun model(which: Which): Model? {
         models[which]?.let { return it }
         if (availability(which) != FeatureStatus.AVAILABLE) return null
-        val c = client(which)
-        return Model(
-            which, c,
-            name = runCatching { ask { c.getBaseModelName() } }.getOrNull(),
-            limit = runCatching { ask { c.getTokenLimit() } }.getOrNull()?.takeIf { it > 0 },
-            features = runCatching { ask { c.getAvailableFeatures() } }.getOrNull().orEmpty().toSet(),
-        ).also { models[which] = it }
+        val c = kept(which)
+        val name = runCatching { ask { c.getBaseModelName() } }
+        val limit = runCatching { ask { c.getTokenLimit() } }
+        val features = runCatching { ask { c.getAvailableFeatures() } }
+        val model = Model(which, c, name.getOrNull(), limit.getOrNull()?.takeIf { it > 0 }, features.getOrNull().orEmpty().toSet())
+        // Kept only when AICore answered all three: one that timed out as the app started would otherwise leave
+        // the model with a guessed limit and no features until the app was stopped. It's asked again next time.
+        if (name.isSuccess && limit.isSuccess && features.isSuccess) models[which] = model
+        else Log.w(TAG, "AICore didn't say everything about ${which.id}: asking again at the next request")
+        return model
     }
 
     /** Downloads [which] through AICore (a few GB), reporting progress to [log]. */
@@ -308,7 +321,6 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         } catch (e: Throwable) {
             val why = if (e is java.util.concurrent.TimeoutException) "AICore didn't answer in ${PREPARE_MS / 1000} s" else describe(e)
             Log.w(TAG, "couldn't prepare ${which.id}: $why")
-            problems[which] = "asking AICore to make it ready failed: $why"
             Prepared.FAILED
         } finally {
             runCatching { c.close() }
@@ -317,7 +329,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val at = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
         prefs(ctx).edit().putString("offline.note.${which.id}", when (result) {
             Prepared.READY -> "made ready on asking at $at, with the phone ${if (wasOnline) "online" else "OFFLINE"}: $fetched"
-            Prepared.TOO_BIG -> "a real download ($fetched, asked at $at): ⋮ → Offline Model → Get… starts it"
+            // (Whether AICore goes on fetching a download this let go of, only its own word afterwards can show.)
+            Prepared.TOO_BIG -> "a real download ($fetched, asked at $at, and let go of; AICore then said " +
+                "\"${STATUS[availability(which)]}\"): ⋮ → Offline Model → Get… starts it"
             Prepared.FAILED -> "asking at $at didn't make it ready, with the phone ${if (wasOnline) "online" else "offline"}: $fetched"
         }).apply()
         return result
@@ -331,9 +345,6 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     /** The model stopped without writing anything or calling a tool; the message is AICore's reason. */
     private class Empty(val why: String, val raw: Int, val head: String) : Exception(why)
 
-    /** The last request the model answered with nothing, as it was given, to look at and to try again ([replay]). */
-    private class Kept(val chat: Chat, val model: Model, val native: Boolean, val maxOutput: Int, val thinking: Boolean, val tokens: Int, val about: JSONObject)
-    @Volatile private var lastEmpty: Kept? = null
     private val emptyReplies = java.util.concurrent.atomic.AtomicInteger()
     /** How often AICore has said it was busy (its quota for the app) and been asked again, since the app started. */
     private val busyReplies = java.util.concurrent.atomic.AtomicInteger()
@@ -341,7 +352,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     private val networkTold = object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 32
     }
-    /** The last summary the model wrote for Claude Code, as it wrote it: what `offline check six` shows of a task that then went wrong. */
+    /** The last summary the model wrote for Claude Code, as it wrote it (offline status has it). */
     @Volatile private var lastSummaryText = ""
 
     /**
@@ -365,8 +376,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     init {
         // A setting kept at what is its default anyway is no choice: forgotten, so that a later default applies to it.
         val kept = prefs(ctx)
-        SETTINGS.filter { (key, values) -> kept.getString("offline.$key", null) == values.first() }.keys
-            .takeIf { it.isNotEmpty() }?.let { same -> kept.edit().apply { same.forEach { remove("offline.$it") } }.apply() }
+        // Nor is one for a setting there no longer is (notes, toolset and thinking were tried, and settled).
+        (SETTINGS.filter { (key, values) -> kept.getString("offline.$key", null) == values.first() }.keys +
+            listOf("notes", "toolset", "thinking").filter { kept.contains("offline.$it") })
+            .takeIf { it.isNotEmpty() }?.let { gone -> kept.edit().apply { gone.forEach { remove("offline.$it") } }.apply() }
     }
 
     override fun set(key: String, value: String): String {
@@ -378,15 +391,22 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             prefs(ctx).edit().remove("offline.$key").apply()
             return "$key is back to its default (${setting(key)})"
         }
-        if (value !in allowed && !(key == "limit" && value.toIntOrNull() != null) &&
-            !(key == "temperature" && value.toFloatOrNull()?.let { it in 0f..1f } == true))
-            return "$key can be: ${allowed.joinToString(", ")}"
+        val fine = when (key) {
+            "limit" -> value.toIntOrNull()?.let { it in ROOM..MOST_LIMIT } == true
+            "temperature" -> value.toFloatOrNull()?.let { it in 0f..1f } == true
+            else -> value in allowed
+        }
+        if (!fine) return when (key) {
+            "limit" -> "limit can be auto, or a number of tokens from $ROOM (the least Claude Code works in) to $MOST_LIMIT"
+            "temperature" -> "temperature can be auto, or a number from 0 to 1"
+            else -> "$key can be: ${allowed.joinToString(", ")}"
+        }
         prefs(ctx).edit().putString("offline.$key", value).apply()
         return "$key is now $value"
     }
 
     /** The context a request to [model] may fill, in tokens: what AICore reports, unless `offline set limit` says otherwise. */
-    private fun limit(model: Model) = setting("limit").toIntOrNull() ?: model.limit
+    private fun limit(model: Model) = setting("limit").toIntOrNull()?.takeIf { it in ROOM..MOST_LIMIT } ?: model.limit
         ?: if (model.which.usual) UNKNOWN_LIMIT else UNKNOWN_PREVIEW_LIMIT
 
     /** Whether tools go to [model] as AICore's own function calling, or written into the prompt ([TextTools]). */
@@ -399,7 +419,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     /**
      * The model a session starts on when none is named: the one `offline set model` names, if it's
      * ready. Otherwise Google's default, if that has room for Claude Code (its documented stable
-     * models don't; a Pixel 10's does), and failing that the ready model with the most context.
+     * models don't; a Pixel 10 Pro's does), and failing that the ready model with the most context.
      */
     fun preferred(states: Map<Which, Int> = survey()): Which? {
         val ready = states.filterValues { it == FeatureStatus.AVAILABLE }.keys.mapNotNull { model(it) }
@@ -429,12 +449,12 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("settings", JSONObject(SETTINGS.keys.associateWith { setting(it) }))
             // Those of them that have been set, as against left at their defaults.
             .put("settings_set", JSONArray(SETTINGS.keys.filter { prefs(ctx).contains("offline.$it") }))
-            // The wordings a request may bring its own of ([Chat.lab]), for tools/cinder-lab.py to know what it can try.
-            .put("lab", JSONArray(listOf("summary_prompt", "online")))
+            // What a test may ask for with a request ([Chat.lab]), for tools/cinder-lab.py to know what it can try.
+            .put("lab", JSONArray(listOf("online", "caching")))
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
             .put("summaries", summaries.get()).put("last_summary", lastSummary ?: JSONObject.NULL)
-            .put("empty_replies", emptyReplies.get()).put("busy_replies", busyReplies.get()).put("last_empty", lastEmpty?.about ?: JSONObject.NULL)
+            .put("empty_replies", emptyReplies.get()).put("busy_replies", busyReplies.get())
             .put("in_progress", now?.json() ?: JSONObject.NULL).put("queued", queued.size)
     }
 
@@ -444,27 +464,14 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
 
     override fun online() = online.invoke()
 
+    /**
+     * Claude Code's tools as this model is shown them: its six everyday ones, each with a short description and only
+     * the arguments a phone has a use for. (claude-offline offers Claude Code no others; this is for a request that
+     * comes with more all the same.)
+     */
+    private fun condense(chat: Chat) = chat.condense(CORE_TOOLS, DESCRIPTION, LEAN_ARGUMENTS)
+
     /** [chat]'s size as the model it would go to counts it, without running the model; the estimate if AICore won't say. */
-    /** Claude Code's tools as this model is shown them, by `offline set toolset`. */
-    private fun condense(chat: Chat) = when (setting("toolset")) {
-        "all" -> chat.condense(null, DESCRIPTION)
-        "core" -> chat.condense(CORE_TOOLS, DESCRIPTION)
-        else -> chat.condense(CORE_TOOLS, DESCRIPTION, LEAN_ARGUMENTS)
-    }
-
-    /** What a set of tools costs a request, in tokens, by the model's count of a request with them and without: asked once for each set. */
-    private val toolCosts = java.util.concurrent.ConcurrentHashMap<String, Int>()
-    private fun toolTokens(model: Model, tools: List<Tool>, native: Boolean): Int? {
-        if (tools.isEmpty()) return 0
-        val key = "${model.which.id}/$native/" + tools.joinToString("/") { "${it.name}:${it.description.length}:${it.schema.toString().length}" }
-        toolCosts[key]?.let { return it }
-        fun size(tools: List<Tool>) = count(model, request(Chat(model.which.id, "", mutableListOf(Turn(true, mutableListOf(Piece.Text("Hello.")))),
-            tools, 256, null, false, null), model, native, 256))
-        val with = size(tools) ?: return null
-        val without = size(emptyList()) ?: return null
-        return (with - without).also { toolCosts[key] = it }
-    }
-
     override fun count(chat: Chat): Int {
         val model = (Which.named(chat.model) ?: latest ?: preferred())?.let { model(it) } ?: return estimate(chat)
         condense(chat)
@@ -478,13 +485,13 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         queue.lock()
         try {
             queued -= waiting
-            if (!reply.gone) {
-                now = waiting
-                answerNow(chat, reply)
-            }
+            // Claude Code may have given up while this waited its turn (Esc, and the same thing asked again).
+            if (reply.gone) return
+            now = waiting
+            busy(true)
+            answerNow(chat, reply)
         } finally {
-            now = null
-            queued -= waiting
+            if (now === waiting) { now = null; busy(false) }
             queue.unlock()
         }
     }
@@ -517,9 +524,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         // session last used: AICore keeps one loaded. Failing that, the one a session would start on ([preferred]).
         val which = Which.named(chat.model)?.also { latest = it }
             ?: latest?.takeIf { model(it) != null } ?: preferred() ?: Which.default
-        val model = model(which) ?: return reply.error("api_error", "${which.label} isn't ready on this phone " +
-            "(AICore says: ${STATUS[availability(which)]}). offline status lists the models that are; in the AICore app " +
-            "you can download it. Then start again, naming one that's ready: claude-offline full, say.")
+        // (Not an error Claude Code tries again by itself: asking again won't make the model ready.)
+        val model = model(which) ?: return reply.error("invalid_request_error", "${which.label} isn't ready on this phone " +
+            "(AICore says: ${STATUS[availability(which)]}). /model lists the models that are; ⋮ → Offline Model → Get… downloads one.")
         // Claude Code compacting the conversation: a job cut down to this model's size ([Chat.summarise]).
         val summarising = chat.summarise(SUMMARY_WORDS)
         val native = native(model)
@@ -540,7 +547,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 said
             }
         } == true
-        if (setting("notes") == "first") chat.asidesFirst()
+        // Claude Code's own notes go ahead of what each turn says, so that what the model reads last is what it's to answer.
+        chat.asidesFirst()
         // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
         val received = estimate(chat)
         val turns = chat.turns.size
@@ -550,11 +558,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val maxOutput = if (summarising) minOf(SUMMARY_TOKENS, limit / 4) else minOf(chat.maxTokens, MAX_OUTPUT, limit / 4)
         // Claude Code's /effort, which for Claude is how hard to think, here is whether to: AICore has thinking
         // on or off and nothing between, so the upper levels turn it on. Never for a summary, which is to be quick.
-        val thinking = !summarising && Feature.THINKING_MODE in model.features && when (setting("thinking")) {
-            "on" -> true
-            "off" -> false
-            else -> chat.effort in THINKS
-        }
+        val thinking = !summarising && Feature.THINKING_MODE in model.features && chat.effort in THINKS
         var budget = limit - maxOutput - MARGIN
         var tries = 0
         var empties = 0
@@ -605,18 +609,14 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 empties++
                 emptyReplies.incrementAndGet()
                 Log.w(TAG, "the model answered nothing (${e.message}): asking again")
-                if (empties == 1) lastEmpty = Kept(chat.copy(), model, native, maxOutput, thinking, tokens ?: estimate(chat), JSONObject()
-                    .put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())).put("model", which.id)
-                    .put("why", e.why).put("raw_chars", e.raw).put("raw_head", e.head).put("tokens", tokens ?: estimate(chat))
-                    .put("turns", chat.turns.size).put("thinking", thinking).put("native_tools", native).put("shape", chat.shape())
-                    // What the turn says, apart from the files and notes around it: after a compaction, the summary.
-                    .put("said", chat.turns.lastOrNull()?.pieces?.filterIsInstance<Piece.Text>()
-                        ?.filterNot { it.text.startsWith("<system-reminder>") || it.text.startsWith("# Environment") }
-                        ?.joinToString("\n---\n") { it.text.take(3000) }.orEmpty()))
                 now?.doing = "asking again: the model answered nothing"
                 // The same prompt would mostly get the same nothing: it's told what happened and what's wanted.
                 chat.turns.lastOrNull()?.takeIf { it.user }?.pieces?.add(Piece.Text(NUDGE))
                 continue
+            } catch (e: Stuck) {
+                Log.w(TAG, "the model stopped responding (${e.message})")
+                return reply.error("api_error", "The phone's model stopped responding (${e.message}). Nothing was lost: send your " +
+                    "message again. If it keeps happening, ⋮ → Stop, and open Cinder Lite again.")
             } catch (e: CancellationException) {
                 return   // the client went away
             } catch (e: Exception) {
@@ -625,7 +625,12 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             if (reply.gone) return
             val code = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<GenAiException>().firstOrNull()?.errorCode
             Log.w(TAG, "generate failed (AICore error $code)", error)
-            now?.doing = "trying again after AICore error ${code ?: "unknown"}"
+            now?.doing = when (code) {
+                GenAiException.ErrorCode.BUSY -> "waiting to ask again: Android is limiting how much the model is used (AICore's quota)"
+                GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "asking again: Cinder Lite wasn't on screen"
+                GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> "asking again with less: AICore refused the size"
+                else -> "AICore failed (error ${code ?: "unknown"})"
+            }
             // Once the client has part of an answer, a second attempt would repeat it.
             val again = !reply.answered && ++tries <= RETRIES
             when (code) {
@@ -647,7 +652,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         while (!visible()) {
             if (reply.gone) return false
             if (System.currentTimeMillis() > until) {
-                reply.error("api_error", "The on-device model only answers while Cinder Lite is on screen. Come back to it and try again.")
+                reply.error("api_error", "Waited ${OFF_SCREEN_MS / 60_000} minutes for Cinder Lite to be on screen, then gave up: the phone's model " +
+                    "only works while the app is open. Nothing was lost: send your message again, and keep Cinder Lite open until it answers.")
                 return false
             }
             Thread.sleep(300)
@@ -672,11 +678,11 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         // What the model wrote before any of it was taken for call markup: a reply of nothing may have been one of markup.
         val raw = StringBuilder()
         var rawChars = 0
-        val response = runBlocking {
-            val job = coroutineContext[Job]
+        val response = watched(reply) { heard, over ->
             model.client.generateContent(request, object : StreamingCallback {
                 override fun onNewText(text: String) {
-                    if (reply.gone) { job?.cancel(); return }
+                    if (over()) return
+                    heard()
                     if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
                     now?.let { if (it.firstWord == 0L) it.firstWord = System.currentTimeMillis(); it.doing = "the model is writing"; it.written.addAndGet(text.length) }
                     streamed = true
@@ -684,12 +690,15 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 }
 
                 override fun onNewFunctionCall(call: FunctionCall) {
+                    if (over()) return
+                    heard()
                     if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
                     calls += piece(call)
                 }
 
                 override fun onNewThought(thought: String) {
-                    if (reply.gone) { job?.cancel(); return }
+                    if (over()) return
+                    heard()
                     if (firstWord == 0L) firstWord = System.currentTimeMillis() - started
                     now?.let { if (it.firstWord == 0L) it.firstWord = System.currentTimeMillis(); it.doing = "the model is thinking" }
                     order.thought(thought)
@@ -711,7 +720,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             lastSummaryText = whole.toString().trim().take(1500)
             reply.text(summarised.summary(whole.toString().ifBlank { "(The on-device model wrote no summary.)" }))
         }
-        // The model sometimes stops without a word or a call. Where that was found (offline check empty) it
+        // The model sometimes stops without a word or a call. Where that was looked into it
         // had given its answer through a command, an echo, and been handed what the command printed: the
         // same request got nothing every time. So it's asked once more, told what happened, before nothing
         // is the answer. Heading it off, with a line after every tool's result saying to carry on, was tried
@@ -732,35 +741,45 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         return if (firstWord == 0L) System.currentTimeMillis() - started else firstWord
     }
 
-    override fun replay(how: String): JSONObject {
-        val kept = lastEmpty ?: return JSONObject().put("error", "the model hasn't answered with nothing since the app started")
-        val chat = when (how) {
-            "asis" -> kept.chat.copy()
-            "last" -> kept.chat.saidLast() ?: return JSONObject().put("skipped", "the turn says nothing of its own, or already ends with it")
-            "result" -> kept.chat.resultLast() ?: return JSONObject().put("skipped", "the turn has no tool result, or already ends with it")
-            "closed" -> kept.chat.closedWith(CLOSING)
-            else -> return JSONObject().put("error", "no such way to try again: $how (asis, last, result, closed)")
+    /** AICore gave no sign of life for longer than a model takes over anything; the message says for how long. */
+    private class Stuck(message: String) : Exception(message)
+
+    /**
+     * Runs one request to the model, on a thread of its own, and waits for it from here: so that it can be
+     * walked away from. AICore has been seen to leave a call unanswered for good ([prepare]), and one that did
+     * that to a request would hold up every request after it, with nothing the user could do but stop the app.
+     * [work] is given something to call at each sign of life, and a way to ask whether it's been given up on.
+     * It's given up on when the client has gone ([Reply.gone]: a CancellationException), and when the model has
+     * been silent longer than it ever is ([Stuck]): [FIRST_WORD_MS] before its first word, [STALL_MS] between words.
+     */
+    private fun <T> watched(reply: Reply, work: suspend (heard: () -> Unit, over: () -> Boolean) -> T): T {
+        val last = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        val words = java.util.concurrent.atomic.AtomicBoolean()
+        val over = java.util.concurrent.atomic.AtomicBoolean()
+        val task = java.util.concurrent.FutureTask {
+            runBlocking { work({ last.set(System.currentTimeMillis()); words.set(true) }, { over.get() }) }
         }
-        queue.lock()
+        // Cancelling interrupts the thread, which ends runBlocking and with it the call, if AICore is listening.
+        fun giveUp() { over.set(true); task.cancel(true) }
+        reply.onGone = ::giveUp
+        kotlin.concurrent.thread(name = "offline-generate", isDaemon = true) { task.run() }
         try {
-            if (!visible()) return JSONObject().put("error", "Cinder Lite isn't on screen, so the model won't answer")
-            val sink = java.io.ByteArrayOutputStream()
-            val began = System.currentTimeMillis()
-            return try {
-                generate(kept.model, request(chat, kept.model, kept.native, kept.maxOutput, kept.thinking), kept.native, Reply(sink, false, chat.model),
-                    kept.tokens, chat.tools, null, again = true)
-                val blocks = JSONObject(sink.toString().substringAfter("\r\n\r\n")).optJSONArray("content") ?: JSONArray()
-                JSONObject().put("empty", false).put("ms", System.currentTimeMillis() - began).put("answer", (0 until blocks.length())
-                    .map { blocks.getJSONObject(it) }.filter { it.optString("type") != "thinking" }.joinToString(" ") {
-                        if (it.optString("type") == "tool_use") "[calls ${it.optString("name")}]" else it.optString("text").take(120)
-                    })
-            } catch (e: Empty) {
-                JSONObject().put("empty", true).put("why", e.why).put("raw_chars", e.raw).put("raw_head", e.head).put("ms", System.currentTimeMillis() - began)
-            } catch (e: Exception) {
-                JSONObject().put("error", describe(e))
+            while (true) {
+                try {
+                    return task.get(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (e: java.util.concurrent.TimeoutException) {
+                    // still at it
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw e.cause ?: e
+                }
+                if (reply.gone) throw CancellationException("the client went away")
+                val quiet = System.currentTimeMillis() - last.get()
+                if (quiet > if (words.get()) STALL_MS else FIRST_WORD_MS)
+                    throw Stuck(if (words.get()) "nothing more for ${quiet / 1000} s, part-way through its answer" else "not a word in ${quiet / 60_000} minutes")
             }
         } finally {
-            queue.unlock()
+            reply.onGone = null
+            giveUp()
         }
     }
 
@@ -774,8 +793,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     @Volatile private var lastSummary: JSONObject? = null
 
     /**
-     * Notes what a request came to. Claude Code is never told that the bridge cut a conversation down
-     * (it would only fail the request), and its own /context counts what it sent, not what the model
+     * Notes what a request came to. Claude Code isn't told when the bridge cuts a long tool result to fit
+     * (the model is, in the result itself), and its own /context counts what it sent, not what the model
      * was given: this is where the difference can be seen.
      */
     private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long,
@@ -783,7 +802,6 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
             .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length).put("advice_chars", advice).put("busy_retries", busies).put("told_online", toldOnline).put("told_back_online", noted)
-            .put("tools_tokens", models[which]?.let { toolTokens(it, chat.tools, native(it)) } ?: JSONObject.NULL)
             .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
             .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })
             .put("system_cut", chat.trimmed.system).put("restored_cut", chat.trimmed.restored)
@@ -791,7 +809,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("total_ms", totalMs).put("written_chars", written).put("summary", summary)
             .put("effort", chat.effort ?: JSONObject.NULL).put("thinking", thinking).put("thought_chars", thoughts)
             .put("asked_again", empties).put("images", chat.turns.flatMap { it.pieces }.count { it is Piece.Image })
-            .put("prefix_cache", !thinking && Feature.PREFIX_CACHING in (models[which]?.features ?: emptySet()) && setting("caching") != "off")
+            .put("prefix_cache", models[which]?.let { cached(chat, it, native(it), thinking, if (setting("images") == "off") 0 else chat.turns.sumOf { t -> t.pieces.count { p -> p is Piece.Image } }) } ?: false)
         answered.incrementAndGet()
         if (summary) { summaries.incrementAndGet(); lastSummary = entry.put("text", lastSummaryText) }
         lastRequest = entry
@@ -803,11 +821,12 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         runCatching { ask { model.client.countTokens(request) }.totalTokens }.getOrNull()?.takeIf { it > 0 }
 
     private fun explain(code: Int?, error: Throwable): String = when (code) {
-        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "AICore only answers while Cinder Lite is the app on screen."
-        GenAiException.ErrorCode.BUSY -> "AICore is busy, or this app has sent it too much in a short time. For testing, the " +
-            "AICore app's Settings has Bypass quota limits."
-        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "AICore's battery quota for Cinder Lite is used up for " +
-            "now. For testing, the AICore app's Settings has Bypass quota limits."
+        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "The answer was cut off because Cinder Lite left the screen: the phone's " +
+            "model only works while the app is open. Keep it open and send: continue"
+        GenAiException.ErrorCode.BUSY -> "Android is limiting how much Cinder Lite may use the phone's model right now (AICore's " +
+            "quota for an app). Nothing was lost: wait a minute, then send your message again. (offline status says more.)"
+        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "Android's battery allowance for the phone's model is used " +
+            "up for now (AICore's quota for an app); it comes back by itself. Nothing was lost. (offline status says more.)"
         GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> "The conversation is too long for the on-device model even after " +
             "trimming. /compact or /clear, or lower the limit: offline set limit <tokens>."
         GenAiException.ErrorCode.NOT_AVAILABLE, GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE, GenAiException.ErrorCode.AICORE_INCOMPATIBLE ->
@@ -860,21 +879,27 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             if (systemPart && system.isNotBlank()) systemInstruction = SystemInstruction(system)
             maxOutputTokens = maxOutput
             if (thinking) enableThinking = true
-            // What every request of a session begins with, the system prompt and the tools, is some 5,000
-            // tokens of Claude Code's that the model otherwise reads again each time. AICore keeps its reading
-            // of them when asked to (and when the model can: the stable one, on a Pixel 10). It has to be
-            // asked for all of them that are there, and it doesn't do it with thinking on: the library says
-            // so, skips the cache then, and goes without it if a request with it fails.
-            val cacheSystem = systemPart && system.isNotBlank()
-            val cacheTools = native && chat.tools.isNotEmpty()
-            // (Nor with a picture in the request, which the builder refuses outright.)
-            if (!thinking && shown == 0 && (cacheSystem || cacheTools) && Feature.PREFIX_CACHING in model.features && setting("caching") != "off")
-                promptPrefix = PromptPrefix(cacheSystem, cacheTools)
+            if (cached(chat, model, native, thinking, shown))
+                promptPrefix = PromptPrefix(systemPart && system.isNotBlank(), native && chat.tools.isNotEmpty())
             // How freely the model picks its words. Claude Code names no temperature, which leaves the model at its
             // own, and Google's advice for choosing tools on the phone is 0 (and nothing over 0.4): offline set temperature.
             (setting("temperature").toFloatOrNull() ?: chat.temperature)?.let { temperature = it.coerceIn(0f, 1f) }
             if (native && chat.tools.isNotEmpty()) setTools(chat.tools.map { FunctionDeclaration(it.name, it.description, schema(it.schema)) })
         }.build()
+    }
+
+    /**
+     * Whether AICore is asked to keep its reading of what every request of a session begins with, the system
+     * prompt and the tools (the module's instructions and six tools: some 1,500 tokens the model otherwise reads
+     * again each time). It does when the model can (the stable one, on a Pixel 10 Pro). It has to be asked for all
+     * of them that are there, and it doesn't do it with thinking on: the library says so, skips the cache then, and
+     * goes without it if a request with it fails. Nor with a picture in the request, which the builder refuses outright.
+     */
+    private fun cached(chat: Chat, model: Model, native: Boolean, thinking: Boolean, pictures: Int): Boolean {
+        val system = Feature.SYSTEM_PROMPT in model.features && chat.system.isNotBlank()
+        val tools = native && chat.tools.isNotEmpty()
+        return !thinking && pictures == 0 && (system || tools) && Feature.PREFIX_CACHING in model.features &&
+            setting("caching") != "off" && chat.lab["caching"] != "off"
     }
 
     /** A JSON schema as AICore's own. What it has no word for (oneOf, patterns, formats) is left out. */
@@ -945,10 +970,16 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * context actually ends, and whether tool calls come back, as function calls and as text.
      */
     override fun test(out: (String) -> Unit) {
+        val waiting = Progress("offline test").also { queued += it }
         queue.lock()
         try {
+            queued -= waiting
+            now = waiting.also { it.doing = "offline test is trying the models out" }
+            busy(true)
             SelfTest(this, out).run()
         } finally {
+            queued -= waiting
+            if (now === waiting) { now = null; busy(false) }
             queue.unlock()
         }
     }
@@ -1136,8 +1167,6 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         /** The most pictures AICore takes in one request. */
         const val IMAGES = 10
         /** What the model is told when it's asked again after answering nothing. */
-        /** What [replay] tries at the end of a turn the model answered with nothing: [NUDGE] without the telling-off. */
-        const val CLOSING = "(Carry on from where things stand: answer the user, or call the tool you need next.)"
         const val NUDGE = "(You answered with nothing at all. Carry on from where things stand: answer the user, or call the tool you need next.)"
         /** The levels of Claude Code's /effort at which the model thinks first: the upper three of its five. */
         val THINKS = setOf("high", "xhigh", "max")
@@ -1146,14 +1175,23 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         /** A compaction summary's length: enough to carry on from, and seconds to write, not minutes. */
         const val SUMMARY_WORDS = 300
         const val SUMMARY_TOKENS = 700
-        /** The least context Claude Code can work in: its own first request is about 5,000 tokens, and the reply needs room. */
+        /** The least context Claude Code can work in: a first request, a reply and a few steps of work. */
         const val ROOM = 8_000
+        /** The most `offline set limit` takes: far past any model AICore has, and short of nonsense. */
+        const val MOST_LIMIT = 1_000_000
         /** AICore's "inference failed: compute error", which has no name in ML Kit's own list. */
         const val COMPUTE_ERROR = 5
         const val ASK_MS = 20_000L
         const val TEST_MS = 10 * 60_000L
-        /** How long a request waits for Cinder Lite to come back on screen. */
-        const val OFF_SCREEN_MS = 30 * 60_000L
+        /** How long a request waits for Cinder Lite to come back on screen: a little less than Claude Code waits for an answer (claude-offline's API_TIMEOUT_MS), so that the bridge's own word on it is what the user reads. */
+        const val OFF_SCREEN_MS = 25 * 60_000L
+        /**
+         * How long the model may be silent before it's taken to have hung ([watched]): before its first word, which
+         * a long prompt on the slowest model seen comes within a minute of (and a reply that arrives whole, a few more);
+         * and between one word and the next, which it has never been seen to take a second over.
+         */
+        const val FIRST_WORD_MS = 10 * 60_000L
+        const val STALL_MS = 3 * 60_000L
         const val RETRIES = 5
         /**
          * The context assumed when AICore doesn't report one: Google's documented figure for the stable
@@ -1170,22 +1208,16 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         const val DESCRIPTION = 600
         /** Claude Code's tools that work with no network and that a small model can keep straight. */
         val CORE_TOOLS = setOf("Bash", "Read", "Edit", "Write", "Glob", "Grep")
+        /** What `offline set` changes; the first of each is what it is when nothing is set. */
         val SETTINGS = mapOf(
-            "tools" to listOf("auto", "native", "text"),
-            // Which of Claude Code's tools the model is shown: its six everyday ones with only the arguments a phone
-            // has a use for, the six with every argument, or every tool Claude Code offers.
-            "toolset" to listOf("lean", "core", "all"),
-            "limit" to listOf("auto"),
-            // The model Claude starts on when none is named; /model changes it for a session.
+            // The model Claude starts on when none is named and /model has saved no choice.
             "model" to listOf("auto") + Which.all.map { it.word },
-            // Whether the model thinks before it answers: by Claude Code's /effort (high and above), or always, or never.
-            "thinking" to listOf("effort", "on", "off"),
+            // The context a request may fill, in tokens: what AICore reports (auto), or a number.
+            "limit" to listOf("auto"),
+            // The rest are for trying things out. How tools reach the model: AICore's function calling where the model has it, or as text.
+            "tools" to listOf("auto", "native", "text"),
             // Whether AICore keeps its reading of the system prompt and tools between requests, where the model can.
             "caching" to listOf("auto", "off"),
-            // Where Claude Code's own notes (on where it's running, and the files it re-attaches after a compaction)
-            // go in a turn: ahead of what the turn says ([Chat.asidesFirst]), or after it, as Claude Code sends them.
-            // With them after, at temperature 0.2, the six-file task finished one time in five on a Pixel 10 Pro; ahead, three in three.
-            "notes" to listOf("first", "asis"),
             // The model's sampling temperature: its own (auto), or a number from 0 to 1.
             "temperature" to listOf("auto"),
             // Whether pictures in a conversation go to the model, or a line saying one was there.

@@ -2,6 +2,9 @@ package app.cinder.module.offline
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -12,26 +15,6 @@ import org.junit.jupiter.api.Test
  */
 class WireTest {
     private fun check(name: String, ok: Boolean) = assertTrue(ok, name)
-
-    @Test fun `a request can be copied and put another way to try it again`() {
-        fun t(s: String) = Piece.Text(s)
-        fun texts(c: Chat) = c.turns.last().pieces.map { (it as? Piece.Text)?.text ?: "R" }
-        val after = Chat("m", "s", mutableListOf(Turn(true, mutableListOf(t("<system-reminder>\nResult of calling the Read tool: x"), t("<system-reminder>\nnote"),
-            t("This session is being continued. Carry on."), t("# Environment\nhere")))), emptyList(), 100, null, true, null)
-        val moved = after.saidLast()
-        check("what a turn says is moved to its end, after Claude Code's asides", moved != null && texts(moved!!).last().startsWith("This session") && texts(moved).size == 4
-            && texts(moved)[2].startsWith("# Environment"))
-        check("and the request it was made from is left as it was", texts(after)[2].startsWith("This session") && texts(after).last().startsWith("# Environment"))
-        check("a turn that already ends with what it says isn't touched", moved!!.saidLast() == null)
-        val result = Chat("m", "s", mutableListOf(Turn(false, mutableListOf(Piece.Call("1", "Read", JSONObject()))),
-            Turn(true, mutableListOf(Piece.Result("1", "Read", "file", false), t("<system-reminder>\nnote")))), emptyList(), 100, null, true, null)
-        check("a turn that says nothing of its own (a tool's result and asides) isn't touched", result.saidLast() == null)
-        val closed = result.closedWith("(Carry on.)")
-        check("a line can be put at a turn's end, in a copy", texts(closed).last() == "(Carry on.)" && result.turns.last().pieces.size == 2)
-        val moved2 = result.resultLast()
-        check("a tool's result is moved to its turn's end, in a copy", moved2 != null && moved2!!.turns.last().pieces.last() is Piece.Result
-            && result.turns.last().pieces.first() is Piece.Result && moved2.resultLast() == null && after.resultLast() == null)
-    }
 
     @Test fun `a request names its conversation`() {
         val named = Chat.parse(JSONObject().put("model", "m").put("max_tokens", 10)
@@ -59,12 +42,33 @@ class WireTest {
     }
 
     @Test fun `a request for a summary`() {
-        fun compacting(extra: String) = Chat.parse(JSONObject("""{"model":"m","max_tokens":10,$extra"tools":[{"name":"Read","description":"r","input_schema":{"type":"object"}}],
+        val compacting = Chat.parse(JSONObject("""{"model":"m","max_tokens":10,"tools":[{"name":"Read","description":"r","input_schema":{"type":"object"}}],
             "messages":[{"role":"user","content":"Your task is to create a detailed summary of the conversation so far."}]}"""))
-        val usual = compacting("").also { it.summarise(300) }
-        val own = compacting(""""cinder":{"summary_prompt":"Sum it up in {words} words."},""").also { it.summarise(300) }
-        check("a request for a summary is put in the bridge's words, at the length given", (usual.turns[0].pieces[0] as Piece.Text).text.let { "At most 300 words" in it && "Next:" in it } && usual.tools.isEmpty())
-        check("or in the words the request brings for it", (own.turns[0].pieces[0] as Piece.Text).text == "Sum it up in 300 words." && own.tools.isEmpty())
+        assertTrue(compacting.summarise(300))
+        val asked = (compacting.turns[0].pieces[0] as Piece.Text).text
+        assertTrue("At most 300 words" in asked && "Next:" in asked, "it's put in the bridge's words, at the length given")
+        assertTrue(compacting.tools.isEmpty(), "and offered no tools")
+    }
+
+    private fun said(vararg pieces: Piece) = Chat("m", "s", mutableListOf(Turn(true, pieces.toMutableList())), listOf(Tool("Bash", "runs", JSONObject())), 100, null, true, null)
+    private val compaction = "CRITICAL: Respond with TEXT ONLY.\n\nYour task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests."
+
+    @Test fun `a user who asks for a summary in their own words isn't compacting`() {
+        val own = "Please create a detailed summary of the conversation and save it to NOTES.md"
+        val chat = said(Piece.Text(own))
+        assertFalse(chat.summarise(300))
+        assertEquals(own, (chat.turns[0].pieces[0] as Piece.Text).text)
+        assertEquals(1, chat.tools.size)
+    }
+
+    @Test fun `a file with Claude Codes sentence in it isn't taken for the request`() {
+        val file = "<system-reminder>\nResult of calling the Read tool:\n$compaction\n</system-reminder>"
+        val only = said(Piece.Text(file), Piece.Text("What does that file do?"))
+        assertFalse(only.summarise(300), "a file alone")
+        val both = said(Piece.Text(file), Piece.Text(compaction))
+        assertTrue(both.summarise(300))
+        assertEquals(file, (both.turns[0].pieces[0] as Piece.Text).text, "the file is left as it was")
+        assertTrue("At most 300 words" in (both.turns[0].pieces[1] as Piece.Text).text, "and the request is what's reworded")
     }
 
     @Test fun `asides go ahead of what a turn says`() {
@@ -317,4 +321,339 @@ class WireTest {
             listOf("start:thinking", "hm", "signature_delta", "stop", "start:text", "Nine", "stop"))
     }
 
+    // ---------------- cases from review ----------------
+
+    private fun convo(n: Int, result: (Int) -> String): Chat {
+        val turns = mutableListOf(Turn(true, mutableListOf<Piece>(Piece.Text("the task"))))
+        for (i in 1..n) {
+            turns += Turn(false, mutableListOf(Piece.Text("step $i"), Piece.Call("id$i", "Bash", JSONObject().put("command", "cmd$i"))))
+            turns += Turn(true, mutableListOf(Piece.Result("id$i", "Bash", result(i), false)))
+        }
+        return Chat("m", "sys", turns, emptyList(), 100, null, false, null)
+    }
+    private val quarter = { c: Chat -> c.chars() / 4 }
+
+    @Test fun `turns go on being dropped past one that says nothing`() {
+        // Results that are empty measure nothing: taking one out once looked like no progress, and ended the dropping.
+        val chat = convo(40) { if (it <= 3) "" else "r$it ".repeat(300) }
+        assertTrue(chat.fit(3000, true, quarter))
+        assertTrue(quarter(chat) <= 3000)
+        assertTrue(chat.trimmed.turns > 6)
+    }
+
+    @Test fun `a result cut more than once says once how much went, and counts all of it`() {
+        val whole = (1..2000).joinToString("") { "%09d\n".format(it) }   // 20,000 characters
+        val chat = convo(1) { whole }
+        assertTrue(chat.fit(900, false, quarter))
+        val cut = (chat.turns[2].pieces[0] as Piece.Result).text
+        assertTrue(cut.length <= 3000, "cut to the least a result is cut to: ${cut.length}")
+        val notes = Regex("""\[… (\d+) characters left out to fit the on-device model …]""").findAll(cut).toList()
+        assertEquals(1, notes.size, "one note")
+        val note = notes[0]
+        assertEquals(whole.length - (cut.length - note.value.length - 2), note.groupValues[1].toInt(), "which counts what went")
+        assertTrue(whole.startsWith(cut.substring(0, note.range.first - 1)) && whole.endsWith(cut.substring(note.range.last + 2)), "around the start and the end as they were")
+        assertEquals(1, chat.trimmed.cut.size)
+    }
+
+    @Test fun `a cut keeps the start and the end and never passes its length`() {
+        val text = (1..1000).joinToString("") { "%09d\n".format(it) }
+        for (keep in listOf(5000, 3000, 1200, 200, 50)) {
+            val cut = clip(text, keep)
+            assertTrue(cut.length <= maxOf(keep, 70), "keep $keep gave ${cut.length}")
+            val note = Regex("""\n\[… (\d+) characters left out to fit the on-device model …]\n""").find(cut)
+            assertNotNull(note, "keep $keep")
+            assertEquals(text.length - (cut.length - note!!.value.length), note.groupValues[1].toInt(), "keep $keep")
+            assertTrue(text.startsWith(cut.substring(0, note.range.first)) && text.endsWith(cut.substring(note.range.last + 1)))
+        }
+    }
+
+    @Test fun `a result left without its call by dropped turns becomes text`() {
+        // Calls in one turn, their results in the next: with the calls' turn gone, the results can't stand as results.
+        val chat = Chat("m", "s", mutableListOf(
+            Turn(true, mutableListOf(Piece.Text("task"))),
+            Turn(false, mutableListOf(Piece.Call("a", "Bash", JSONObject().put("command", "c".repeat(400))))),
+            Turn(true, mutableListOf(Piece.Result("a", "Bash", "out of a", false), Piece.Text("x".repeat(400)))),
+            Turn(false, mutableListOf(Piece.Text("y".repeat(400)))),
+            Turn(true, mutableListOf(Piece.Text("z".repeat(400))))), emptyList(), 100, null, false, null)
+        assertTrue(chat.fit(350, true, quarter))
+        assertEquals(1, chat.trimmed.turns, "only the turn with the call went")
+        val texts = chat.turns.flatMap { it.pieces }.filterIsInstance<Piece.Text>().map { it.text }
+        assertTrue(chat.turns.flatMap { it.pieces }.none { it is Piece.Result }, "no result is left unpaired")
+        assertTrue(texts.any { it.startsWith("[The result of an earlier Bash call]\nout of a") }, texts.toString())
+        assertTrue(chat.turns.first().user && chat.turns.zipWithNext().all { (x, y) -> x.user != y.user })
+    }
+
+    @Test fun `files put back are capped without a file or with no room`() {
+        val none = said(Piece.Text("hi"))
+        none.capRestored(-1); none.capRestored(0)
+        assertFalse(none.trimmed.any)
+        val one = said(Piece.Text("<system-reminder>\nResult of calling the Read tool:\n" + "line\n".repeat(2000) + "</system-reminder>"))
+        one.capRestored(10)
+        assertTrue((one.turns[0].pieces[0] as Piece.Text).text.length in 1100..1200, "cut to the least a file is cut to")
+        assertEquals(1, one.trimmed.restored)
+    }
+
+    @Test fun `an argument may be named like a schemas own keys`() {
+        val chat = Chat("m", "s", mutableListOf(), listOf(Tool("create_issue", "Opens an issue.", JSONObject("""{"type":"object","title":"CreateIssue","default":{},
+            "additionalProperties":false,"properties":{"title":{"type":"string","title":"Title","default":"x"},"default":{"type":"boolean"},"examples":{"type":"array","items":{"type":"string"}},
+            "description":{"type":"string","description":"what it's about"}},"required":["title"]}"""))), 1, null, false, null)
+        chat.condense(null, 600)
+        val schema = chat.tools[0].schema
+        assertEquals(setOf("title", "default", "examples", "description"), schema.getJSONObject("properties").keys().asSequence().toSet())
+        assertFalse(schema.has("title") || schema.has("default") || schema.has("additionalProperties"), "the schema's own are still dropped")
+        assertFalse(schema.getJSONObject("properties").getJSONObject("title").has("default"), "and an argument's own")
+        assertEquals("what it's about", schema.getJSONObject("properties").getJSONObject("description").getString("description"))
+    }
+
+    @Test fun `the system prompt is read as a string too`() {
+        fun parse(extra: String) = Chat.parse(JSONObject("""{"model":"m","max_tokens":10,$extra"messages":[{"role":"user","content":"hi"}]}"""))
+        assertEquals("Be brief.", parse(""""system":"You are Claude Code, Anthropic's official CLI for Claude.\n\nBe brief.",""").system)
+        assertEquals("Be brief.", parse(""""system":"Be brief.",""").system)
+        assertEquals("", parse("").system)
+    }
+
+    @Test fun `what a request leaves out or leaves blank`() {
+        val chat = Chat.parse(JSONObject("""{"model":"m","messages":[
+            {"role":"user","content":"one"},
+            {"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"s"},{"type":"redacted_thinking","data":"x"},{"type":"text","text":"  "}]},
+            {"role":"user","content":[{"type":"text","text":""},{"type":"text","text":"two"},{"type":"document","source":{}}]},
+            "not a message"]}"""))
+        assertEquals(1, chat.turns.size, "a model turn of nothing but thinking is no turn, and the user's two become one")
+        assertEquals(listOf("one", "two"), chat.turns[0].pieces.take(2).map { (it as Piece.Text).text })
+        assertTrue((chat.turns[0].pieces[2] as Piece.Text).text.startsWith("[A document"))
+        assertEquals(4096, chat.maxTokens)
+        assertEquals(null, chat.temperature)
+        assertFalse(chat.stream)
+        assertEquals(null, chat.effort)
+        assertTrue(chat.lab.isEmpty())
+        assertTrue(Chat.parse(JSONObject("""{"model":"m"}""")).turns.isEmpty(), "no messages at all")
+    }
+
+    @Test fun `effort a tests asks and a result with no call are read`() {
+        val chat = Chat.parse(JSONObject("""{"model":"m","max_tokens":9,"output_config":{"effort":"high"},"cinder":{"online":"false","caching":"off"},
+            "metadata":{"user_id":"plain-id"},"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"gone","content":"left over"}]}]}"""))
+        assertEquals("high", chat.effort)
+        assertEquals(mapOf("online" to "false", "caching" to "off"), chat.lab)
+        assertEquals("plain-id", chat.session, "a session id that isn't JSON is taken as it is")
+        val result = chat.turns[0].pieces[0] as Piece.Result
+        assertEquals("tool", result.name)
+        assertEquals("left over", result.text)
+        assertFalse(result.error)
+    }
+
+    @Test fun `back online and asides at the edges`() {
+        val empty = Chat("m", "s", mutableListOf(), emptyList(), 1, null, false, null)
+        assertFalse(empty.backOnline())
+        assertEquals(0, empty.asidesFirst())
+        val asides = said(Piece.Text("<system-reminder>\nnote"), Piece.Text("# Environment\nhere"))
+        assertFalse(asides.backOnline(), "a turn of nothing but Claude Code's notes isn't the user speaking")
+        assertEquals(0, asides.asidesFirst())
+        val model = Chat("m", "s", mutableListOf(Turn(true, mutableListOf(Piece.Text("q"))), Turn(false, mutableListOf(Piece.Text("a")))), emptyList(), 1, null, false, null)
+        assertFalse(model.backOnline(), "nor is it said after the model's own turn")
+        val picture = Piece.Image(byteArrayOf(1), "image/png")
+        val mixed = said(Piece.Text("look"), picture, Piece.Text("<system-reminder>\nnote"), Piece.Text("at this"))
+        assertEquals(1, mixed.asidesFirst())
+        assertEquals(listOf("<system-reminder>\nnote", "look", null, "at this"), mixed.turns[0].pieces.map { (it as? Piece.Text)?.text }, "what the turn says keeps its own order")
+    }
+
+    private fun scan(vararg chunks: String): Pair<String, List<Piece.Call>> {
+        val text = StringBuilder()
+        val scanner = TextTools.Scanner { text.append(it) }
+        chunks.forEach(scanner::feed)
+        return scanner.finish().let { text.toString() to it }
+    }
+
+    @Test fun `a call written as text under other names for its parts`() {
+        assertEquals("ls", scan("""<tool_call>{"tool":"Bash","parameters":{"command":"ls"}}</tool_call>""").second.single().input.getString("command"))
+        assertEquals("ls", scan("""<tool_call>{"name":"Bash","input":"{\"command\":\"ls\"}"}</tool_call>""").second.single().input.getString("command"), "arguments written out as a string")
+        assertEquals(0, scan("""<tool_call>{"name":"Bash"}</tool_call>""").second.single().input.length())
+        assertEquals("ls", scan("<tool_call>\n```json\n{\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}\n```\n</tool_call>").second.single().input.getString("command"), "in a code fence")
+        scan("""<tool_call>{"name":"","input":{}}</tool_call>""").let { (text, calls) -> assertTrue(calls.isEmpty() && "<tool_call>" in text, "a call with no name is text") }
+        scan("""<tool_call>{"name":"Bash","input":{"command":"ls" """).let { (text, calls) -> assertTrue(calls.isEmpty() && text.startsWith("<tool_call>"), "one never finished is text") }
+        assertEquals("ends with <tool", scan("ends with <tool").first, "a tail that might have been a tag is let go at the end")
+    }
+
+    @Test fun `a call written as text may have a line break inside a string`() {
+        // As Android's org.json reads it, which is what the phone has (the tests run on a port of it).
+        val call = scan("<tool_call>{\"name\":\"Write\",\"input\":{\"content\":\"one\ntwo\"}}</tool_call>").second.single()
+        assertEquals("one\ntwo", call.input.getString("content"))
+    }
+
+    private fun mark(vararg chunks: String): Pair<String, List<Piece.Call>> {
+        val text = StringBuilder()
+        val markup = CallMarkup { text.append(it) }
+        chunks.forEach(markup::feed)
+        return markup.finish().let { text.toString() to it }
+    }
+
+    @Test fun `markup that isn't a call stays where it was written`() {
+        assertEquals("a <ctrl42>hello<ctrl43> b" to emptyList<Piece.Call>(), mark("a <ctrl42>hello<ctrl43> b"))
+        assertEquals("a <ctrl42>hello<ctrl43> b", mark(*"a <ctrl42>hello<ctrl43> b".chunked(3).toTypedArray()).first)
+        assertEquals("x <ctrl42>oops", mark("x <ctrl42>oops").first, "one never closed gains no closing mark")
+    }
+
+    @Test fun `a calls arguments in JSONs own quotes`() {
+        val input = mark("""<ctrl42>call:Bash{command:"grep foo, bar: baz",timeout:5}<ctrl43>""").second.single().input
+        assertEquals("grep foo, bar: baz", input.getString("command"))
+        assertEquals(5, input.get("timeout"))
+        assertEquals("say \"hi\"\n", mark("""<ctrl42>call:Bash{command:"say \"hi\"\n"}<ctrl43>""").second.single().input.getString("command"))
+        assertEquals("echo \"a\" b", mark("""<ctrl42>call:Bash{command:echo "a" b}<ctrl43>""").second.single().input.getString("command"), "quotes inside bare text are its own")
+        assertEquals("\"a\" and \"b", mark("""<ctrl42>call:Bash{command:"a" and "b"}<ctrl43>""").second.single().input.getString("command").let { "\"$it" }, "a quoted start that isn't the whole value is read as bare text")
+    }
+
+    @Test fun `numbers that aren't and text that should be`() {
+        val bare = mark("<ctrl42>call:Bash{command:NaN,a:Infinity,b:1d,c:5f,d:1.5,e:-2,f:1e3}<ctrl43>").second.single().input
+        assertEquals(listOf("NaN", "Infinity", "1d", "5f"), listOf("command", "a", "b", "c").map { bare.get(it) })
+        assertEquals(1.5, bare.get("d")); assertEquals(-2, bare.get("e")); assertEquals(1000.0, bare.get("f"))
+        val edit = Tool("Edit", "", JSONObject("""{"type":"object","properties":{"file_path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"},"limit":{"type":"number"}}}"""))
+        val called = mark("<ctrl42>call:edit{file_path:<ctrl46>/a<ctrl46>,old_string:0,new_string:true,replace_all:true,limit:3}<ctrl43>").second.named(listOf(edit)).single()
+        assertEquals("Edit", called.name)
+        assertEquals("0", called.input.get("old_string")); assertEquals("true", called.input.get("new_string"))
+        assertEquals(true, called.input.get("replace_all")); assertEquals(3, called.input.get("limit"))
+        val untouched = Piece.Call("1", "Edit", JSONObject().put("file_path", "/a"))
+        assertTrue(listOf(untouched).named(listOf(edit)).single() === untouched, "a call that's right already is passed on as it is")
+    }
+
+    @Test fun `ids are in Anthropics shape`() {
+        assertTrue(Regex("toolu_[A-Za-z0-9]{24}").matches(newId()))
+        assertTrue(newId() != newId())
+    }
+
+    // ---------------- the reply ----------------
+
+    private class Events(raw: String) {
+        val head = raw.substringBefore("\r\n\r\n")
+        val list = raw.substringAfter("\r\n\r\n").split("\n\n").filter { it.startsWith("event:") }
+            .map { it.substringAfter("event: ").substringBefore("\n") to JSONObject(it.substringAfter("data: ")) }
+        val names get() = list.map { it.first }
+    }
+
+    @Test fun `a streamed reply event by event`() {
+        val out = java.io.ByteArrayOutputStream()
+        Reply(out, true, "nano-full-stable").apply { start(42); text("Hel"); text("lo"); call(Piece.Call("toolu_1", "Bash", JSONObject().put("command", "ls"))); finish("tool_use", 42) }
+        val events = Events(out.toString())
+        assertTrue(events.head.startsWith("HTTP/1.1 200 OK") && "text/event-stream" in events.head)
+        assertEquals(listOf("message_start", "content_block_start", "content_block_delta", "content_block_delta", "content_block_stop",
+            "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"), events.names)
+        events.list.forEach { (name, data) -> assertEquals(name, data.getString("type"), "each event says what it is") }
+        val start = events.list[0].second.getJSONObject("message")
+        assertTrue(start.getString("id").startsWith("msg_") && start.getString("role") == "assistant" && start.getString("model") == "nano-full-stable")
+        assertTrue(start.getJSONArray("content").length() == 0 && start.isNull("stop_reason"))
+        assertEquals(42, start.getJSONObject("usage").getInt("input_tokens"))
+        assertEquals(listOf(0, 0, 0, 0, 1, 1, 1), events.list.subList(1, 8).map { it.second.getInt("index") })
+        val tool = events.list[5].second.getJSONObject("content_block")
+        assertTrue(tool.getString("type") == "tool_use" && tool.getString("id") == "toolu_1" && tool.getString("name") == "Bash" && tool.getJSONObject("input").length() == 0)
+        val delta = events.list[6].second.getJSONObject("delta")
+        assertEquals("input_json_delta", delta.getString("type"))
+        assertEquals("ls", JSONObject(delta.getString("partial_json")).getString("command"))
+        val last = events.list[8].second
+        assertEquals("tool_use", last.getJSONObject("delta").getString("stop_reason"))
+        assertTrue(last.getJSONObject("usage").getInt("output_tokens") > 0)
+    }
+
+    @Test fun `a reply that isn't streamed is one whole message`() {
+        val out = java.io.ByteArrayOutputStream()
+        Reply(out, false, "m").apply { start(5); ping(); thought("hm"); text("Voilà, 完了"); finish("end_turn", 5); finish("tool_use", 9); text("late") }
+        val raw = out.toByteArray()
+        val split = String(raw, Charsets.ISO_8859_1).indexOf("\r\n\r\n") + 4
+        val head = String(raw, 0, split)
+        assertEquals(raw.size - split, Regex("Content-Length: (\\d+)").find(head)!!.groupValues[1].toInt(), "its length is in bytes")
+        val json = JSONObject(String(raw, split, raw.size - split))
+        val content = json.getJSONArray("content")
+        assertEquals(listOf("thinking", "text"), (0 until content.length()).map { content.getJSONObject(it).getString("type") })
+        assertTrue(content.getJSONObject(0).getString("signature").isNotEmpty(), "thinking carries something for a signature")
+        assertEquals("Voilà, 完了", content.getJSONObject(1).getString("text"))
+        assertEquals("end_turn", json.getString("stop_reason"))
+    }
+
+    @Test fun `Claude Codes probe is answered with a well-formed nothing`() {
+        for (stream in listOf(true, false)) {
+            val out = java.io.ByteArrayOutputStream()
+            Reply(out, stream, "m").finish("max_tokens", 1)
+            if (stream) assertEquals(listOf("message_start", "message_delta", "message_stop"), Events(out.toString()).names)
+            else JSONObject(out.toString().substringAfter("\r\n\r\n")).let { assertTrue(it.getJSONArray("content").length() == 0 && it.getString("stop_reason") == "max_tokens") }
+        }
+    }
+
+    @Test fun `an error is a status before the reply begins and an event after`() {
+        for ((type, status) in mapOf("invalid_request_error" to 400, "authentication_error" to 401, "not_found_error" to 404, "rate_limit_error" to 429, "overloaded_error" to 529, "api_error" to 500)) {
+            val out = java.io.ByteArrayOutputStream()
+            Reply(out, true, "m").error(type, "why")
+            assertTrue(out.toString().startsWith("HTTP/1.1 $status "), type)
+            val error = JSONObject(out.toString().substringAfter("\r\n\r\n")).getJSONObject("error")
+            assertEquals(type to "why", error.getString("type") to error.getString("message"))
+        }
+        val out = java.io.ByteArrayOutputStream()
+        Reply(out, true, "m").apply { start(1); error("api_error", "why"); error("api_error", "again"); text("late"); ping() }
+        val events = Events(out.toString())
+        assertEquals(listOf("message_start", "error"), events.names)
+        assertEquals("why", events.list[1].second.getJSONObject("error").getString("message"))
+    }
+
+    @Test fun `blank space is no answer`() {
+        val reply = Reply(java.io.ByteArrayOutputStream(), true, "m").apply { start(1) }
+        reply.text("\n"); reply.text("  ")
+        assertFalse(reply.answered)
+        assertEquals(3, reply.written)
+        reply.text("x")
+        assertTrue(reply.answered)
+        assertTrue(Reply(java.io.ByteArrayOutputStream(), true, "m").apply { start(1); call(Piece.Call("1", "Bash", JSONObject())) }.answered, "a call is an answer")
+    }
+
+    @Test fun `pings only between the start and the end`() {
+        val out = java.io.ByteArrayOutputStream()
+        val reply = Reply(out, true, "m")
+        reply.ping()
+        assertEquals(0, out.size(), "none before the reply has begun: there's no stream yet to send one on")
+        reply.start(1); reply.ping(); reply.finish("end_turn", 1); reply.ping()
+        assertEquals(listOf("message_start", "ping", "message_delta", "message_stop"), Events(out.toString()).names)
+    }
+
+    @Test fun `a client that has gone is noticed once and written to no more`() {
+        var writes = 0
+        val failing = object : java.io.OutputStream() {
+            override fun write(b: Int) = throw java.io.IOException("closed")
+            override fun write(b: ByteArray, off: Int, len: Int) { if (++writes > 2) throw java.io.IOException("closed") }
+        }
+        var told = 0
+        val reply = Reply(failing, true, "m").apply { onGone = { told++ } }
+        reply.start(1)
+        assertFalse(reply.gone)
+        reply.text("a"); reply.text("b"); reply.finish("end_turn", 1)
+        assertTrue(reply.gone)
+        assertEquals(1, told)
+        assertEquals(3, writes, "nothing is written after the write that failed")
+        assertEquals(2, reply.written, "what the model wrote is still counted")
+        val hungUp = Reply(java.io.ByteArrayOutputStream(), true, "m").apply { onGone = { told++ } }
+        hungUp.abandon(); hungUp.abandon()
+        assertTrue(hungUp.gone)
+        assertEquals(2, told, "told once however often it's said")
+    }
+
+    @Test fun `text from several threads at once comes out as whole events`() {
+        val out = java.io.ByteArrayOutputStream()
+        val reply = Reply(out, true, "m").apply { start(1) }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        (1..50).map { n -> pool.submit { reply.text("word$n ") } }.forEach { it.get() }
+        pool.shutdown()
+        reply.finish("end_turn", 1)
+        val events = Events(out.toString())
+        assertEquals(50, events.names.count { it == "content_block_delta" })
+        assertEquals((1..50).map { "word$it " }.toSet(), events.list.filter { it.first == "content_block_delta" }.map { it.second.getJSONObject("delta").getString("text") }.toSet())
+    }
+
+    @Test fun `an answer held for thinking is let go at the end`() {
+        val out = java.io.ByteArrayOutputStream()
+        val reply = Reply(out, true, "m").apply { start(1) }
+        var now = 1000L
+        val order = ThoughtsFirst(reply, 400) { now }
+        order.thought("hm"); now += 100; order.text("Ni"); now -= 5000; order.text("ne")
+        assertFalse(reply.answered, "held while thinking was still arriving a moment ago, whatever the clock does")
+        order.finish()
+        assertTrue(reply.answered)
+        order.thought("late")
+        reply.finish("end_turn", 1)
+        assertEquals(listOf("hm", "Nine"), Events(out.toString()).list.filter { it.first == "content_block_delta" }
+            .map { it.second.getJSONObject("delta") }.filter { it.getString("type") != "signature_delta" }.map { it.optString("thinking", it.optString("text")) })
+    }
 }

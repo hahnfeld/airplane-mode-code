@@ -5,7 +5,7 @@ termux = "0.118.0"
 shizuku = "13.1.5"
 mlkitGenaiPrompt = "1.0.0-beta5"
 junit = "5.11.4"
-json = "20250517"
+androidJson = "0.0.20131108.vaadin1"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -19,4 +19,4 @@ shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref
 mlkit-genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "mlkitGenaiPrompt" }
 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }
 junit-launcher = { group = "org.junit.platform", name = "junit-platform-launcher" }
-json = { group = "org.json", name = "json", version.ref = "json" }
+android-json = { group = "com.vaadin.external.google", name = "android-json", version.ref = "androidJson" }

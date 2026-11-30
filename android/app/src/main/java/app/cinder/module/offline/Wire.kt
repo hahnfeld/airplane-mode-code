@@ -11,13 +11,18 @@ import java.io.OutputStream
  */
 
 /** A tool Claude Code offers the model: its name, what it's for, and its arguments as a JSON schema. */
-class Tool(val name: String, val description: String, val schema: JSONObject)
+class Tool(val name: String, val description: String, val schema: JSONObject) {
+    val size by lazy { name.length + description.length + schema.toString().length }
+}
 
 /** One part of a turn. */
 sealed class Piece {
     class Text(var text: String) : Piece()
     /** The model asked for a tool. */
-    class Call(val id: String, val name: String, val input: JSONObject) : Piece()
+    class Call(val id: String, val name: String, val input: JSONObject) : Piece() {
+        /** Its size in characters: its arguments are never changed, and writing them out to measure them isn't free. */
+        val size by lazy { name.length + input.toString().length }
+    }
     /** What the tool gave back, in the user's next turn. */
     class Result(val id: String, val name: String, var text: String, val error: Boolean) : Piece()
     /** A picture: one the user attached, or one a tool gave back (Read, of an image file). [bytes] is the file, PNG or JPEG. */
@@ -40,9 +45,9 @@ class Chat(
     /** Claude Code's effort setting for the request (/effort: low, medium, high, xhigh, max), if it sent one. */
     val effort: String? = null,
     /**
-     * Wordings of the bridge's own to use for this request in place of its usual ones, by name ("summary_prompt"),
-     * and whether to take the phone as online ("online": true or false) whatever it is. Claude Code sends none:
-     * it's how tools/cinder-lab.py tries a wording on the phone before it's built in, and plays a lost connection.
+     * What a test asks of the bridge for this one request, in the body's "cinder" object: to take the phone as
+     * online or not whatever it is ("online": true or false), or to go without the prefix cache ("caching": off).
+     * Claude Code sends none: it's how tools/cinder-lab.py plays a lost connection, and how offline check times the cache.
      */
     val lab: Map<String, String> = emptyMap(),
     /** Which of Claude Code's conversations the request belongs to, by its own name for it (the same through a session, and when one is continued). */
@@ -53,21 +58,20 @@ class Chat(
 
     /** Its size in characters, the cheap stand-in for tokens. */
     fun chars(): Int = system.length + turns.sumOf { t -> t.pieces.sumOf { it.chars() } } +
-        tools.sumOf { it.name.length + it.description.length + it.schema.toString().length }
+        tools.sumOf { it.size }
 
     companion object {
-        /** Reads a request body. Images, documents and thinking aren't passed on: the bridge is text only. */
+        /** Reads a request body. Documents, linked images and thinking aren't passed on: the model is given text and pictures. */
         fun parse(body: JSONObject): Chat {
             val system = when (val s = body.opt("system")) {
                 is String -> s
                 is JSONArray -> s.objects().filter { it.optString("type") == "text" }.map { it.optString("text") }
                     // Claude Code's billing marker, which means nothing to another model.
                     .filterNot { it.startsWith("x-anthropic-billing-header") }.joinToString("\n\n")
-                    // And the line it opens every system prompt with, even one given to it whole ("You are Claude
-                    // Code, Anthropic's official CLI for Claude."): this model isn't, and is told what it is.
-                    .replace(Regex("""\AYou are (Claude Code, Anthropic's official CLI for Claude|a Claude agent, built on Anthropic's Claude Agent SDK)[^\n]*\n*"""), "")
                 else -> ""
-            }
+                // The line Claude Code opens every system prompt with, even one given to it whole ("You are Claude
+                // Code, Anthropic's official CLI for Claude."): this model isn't, and is told what it is.
+            }.replace(Regex("""\AYou are (Claude Code, Anthropic's official CLI for Claude|a Claude agent, built on Anthropic's Claude Agent SDK)[^\n]*\n*"""), "")
             val names = mutableMapOf<String, String>()   // tool_use id -> tool name, for its result
             val turns = mutableListOf<Turn>()
             for (message in body.optJSONArray("messages").objects()) {
@@ -128,23 +132,25 @@ class Chat(
         /** A tool result's text. Its content is a string or a list of blocks; a picture among them is given after it ([image]). */
         private fun plain(content: Any?): String = when (content) {
             is String -> content
-            is JSONArray -> content.objects().mapNotNull {
+            is JSONArray -> content.objects().joinToString("\n") {
                 when {
                     it.optString("type") == "text" -> it.optString("text")
-                    image(it) != null -> "(an image, which follows)"
+                    it.optString("type") == "image" && it.optJSONObject("source")?.optString("type") == "base64" -> "(an image, which follows)"
                     else -> OMITTED
                 }
-            }.joinToString("\n")
+            }
             else -> ""
         }
     }
 }
 
-/** What was left out of a [Chat] to fit the model: turns dropped from its start, and the pieces cut short. */
+/** What was left out of a [Chat] to fit the model: turns dropped from after its first (for a summary only), and the pieces cut short. */
 class Trimmed {
     var turns = 0
-    /** By identity: a result cut twice is one result, and one whose turn was then dropped is no longer in the chat. */
-    val cut: MutableSet<Piece> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+    /** A result cut twice is one result, and one whose turn was then dropped is no longer in the chat. */
+    val cut = mutableSetOf<Piece>()
+    /** Each cut piece as it was before: a second cut is made from that, so its note counts everything that went. */
+    internal val whole = mutableMapOf<Piece, String>()
     var system = false
     /** Files Claude Code put back after compacting, cut to their share of the model's context ([Chat.capRestored]). */
     var restored = 0
@@ -153,7 +159,7 @@ class Trimmed {
 
 private fun Piece.chars() = when (this) {
     is Piece.Text -> text.length
-    is Piece.Call -> name.length + input.toString().length
+    is Piece.Call -> size
     is Piece.Result -> text.length
     // What a picture costs in tokens AICore doesn't say, short of counting the request: this is for the estimate.
     is Piece.Image -> 1000
@@ -273,8 +279,11 @@ private fun slim(node: Any?, max: Int): Any? = when (node) {
     is JSONObject -> JSONObject().also { out ->
         for (key in node.keys()) when (key) {
             "\$schema", "additionalProperties", "\$id", "title", "examples", "default" -> {}
-            // A property may itself be named "description": only a string is one.
             "description" -> node.opt(key).let { out.put(key, if (it is String) opening(it, max) else slim(it, max)) }
+            // The keys under these are the arguments' own names, and an argument may be called "title" or "default".
+            "properties", "\$defs", "definitions" -> node.opt(key).let { named ->
+                out.put(key, if (named is JSONObject) JSONObject().also { o -> for (name in named.keys()) o.put(name, slim(named.opt(name), max)) } else slim(named, max))
+            }
             else -> out.put(key, slim(node.opt(key), max))
         }
     }
@@ -292,21 +301,21 @@ private fun slim(node: Any?, max: Int): Any? = when (node) {
  * conversation inside the model is Claude Code's job, by compacting it into a summary the user sees.
  *
  * That summary is the exception ([dropTurns]): it has to be written from whatever of the conversation
- * the model can read, so there the oldest turns go, then long messages, and the summary says so.
+ * the model can read. So there, once no result is left to cut, the turns after the first go, oldest first
+ * (the summary says how many: [summary]), and last of all a long message and the system prompt are cut.
  */
 fun Chat.fit(budget: Int, dropTurns: Boolean, size: (Chat) -> Int): Boolean {
-    var lastSize = Int.MAX_VALUE
+    /** Half of what's left of [piece], cut from what it was to begin with. */
+    fun halve(piece: Piece, now: String): String {
+        trimmed.cut += piece
+        return clip(trimmed.whole.getOrPut(piece) { now }, maxOf(CLIP, now.length / 2))
+    }
     var dropped = false
+    // Every pass leaves something shorter or one turn fewer, and a pass that can't is the last: this ends.
     while (size(this) > budget) {
-        // Every pass has to leave it smaller, or this would never end: a pass that can't is the last.
-        val before = chars()
-        if (before >= lastSize) break
-        lastSize = before
-        val results = turns.flatMap { it.pieces }.filterIsInstance<Piece.Result>()
-        val longest = results.maxByOrNull { it.text.length }
+        val longest = turns.flatMap { it.pieces }.filterIsInstance<Piece.Result>().maxByOrNull { it.text.length }
         if (longest != null && longest.text.length > CLIP) {
-            longest.text = clip(longest.text, maxOf(CLIP, longest.text.length / 2))
-            trimmed.cut += longest
+            longest.text = halve(longest, longest.text)
         } else if (!dropTurns) {
             break
         } else if (turns.size > 2) {
@@ -316,8 +325,7 @@ fun Chat.fit(budget: Int, dropTurns: Boolean, size: (Chat) -> Int): Boolean {
         } else {
             val text = turns.flatMap { it.pieces }.filterIsInstance<Piece.Text>().maxByOrNull { it.text.length }
             if (text != null && text.text.length > CLIP) {
-                text.text = clip(text.text, maxOf(CLIP, text.text.length / 2))
-                trimmed.cut += text
+                text.text = halve(text, text.text)
             } else if (system.length > CLIP) {
                 system = clip(system, maxOf(CLIP, system.length / 2))
                 trimmed.system = true
@@ -342,7 +350,7 @@ fun Chat.fit(budget: Int, dropTurns: Boolean, size: (Chat) -> Int): Boolean {
 fun Chat.capRestored(room: Int) {
     val restored = turns.filter { it.user }.flatMap { it.pieces }.filterIsInstance<Piece.Text>()
         .filter { "Result of calling the Read tool" in it.text }
-    if (restored.sumOf { it.text.length } <= room) return
+    if (restored.isEmpty() || restored.sumOf { it.text.length } <= room) return
     val share = maxOf(RESTORED, room / restored.size)
     for (file in restored) if (file.text.length > share) {
         file.text = clip(file.text, share)
@@ -353,42 +361,8 @@ fun Chat.capRestored(room: Int) {
 /** The least a file put back after compacting is cut to: enough for what it is and how it begins. */
 private const val RESTORED = 1200
 
-/** A copy whose turns can be added to and put in another order without touching this one's (the pieces are shared). */
-fun Chat.copy() = Chat(model, system, turns.map { Turn(it.user, it.pieces.toMutableList()) }.toMutableList(), tools, maxTokens,
-    temperature, stream, forcedTool, effort, lab, session)
-
 /** What Claude Code puts in a turn besides what the turn says: files it had read, its reminders, where it's running. */
-private fun Piece.aside() = this is Piece.Text && (text.startsWith("<system-reminder>") || text.startsWith("# Environment"))
-
-/**
- * A copy with what the last turn says moved to the turn's end, after Claude Code's asides. After a compaction
- * Claude Code sends the summary and its "carry on" with thousands of tokens of files and notes around them.
- * Null if the turn already ends with what it says, or says nothing.
- */
-fun Chat.saidLast(): Chat? {
-    val copy = copy()
-    val last = copy.turns.lastOrNull()?.takeIf { it.user } ?: return null
-    val said = last.pieces.filter { it is Piece.Text && !it.aside() }
-    if (said.isEmpty() || last.pieces.takeLast(said.size) == said) return null
-    val asides = last.pieces.filterNot { it in said }
-    last.pieces.clear(); last.pieces += asides; last.pieces += said
-    return copy
-}
-
-/**
- * A copy with the last turn's tool results moved to the turn's end. After a compaction Claude Code follows the
- * result of the call the model just made with the files it had read before, so the result isn't what the model
- * reads last. Null if the turn has no result, or already ends with them.
- */
-fun Chat.resultLast(): Chat? {
-    val copy = copy()
-    val last = copy.turns.lastOrNull()?.takeIf { it.user } ?: return null
-    val results = last.pieces.filterIsInstance<Piece.Result>()
-    if (results.isEmpty() || last.pieces.takeLast(results.size) == results) return null
-    val others = last.pieces.filterNot { it is Piece.Result }
-    last.pieces.clear(); last.pieces += others; last.pieces += results
-    return copy
-}
+internal fun Piece.aside() = this is Piece.Text && (text.startsWith("<system-reminder>") || text.startsWith("# Environment"))
 
 /**
  * Puts Claude Code's asides ahead of what each turn says: its note on where it's running, and the files it
@@ -409,22 +383,6 @@ fun Chat.asidesFirst(): Int {
     return moved
 }
 
-/** A copy with [line] at the very end of the last turn. */
-fun Chat.closedWith(line: String): Chat = copy().also { it.turns.lastOrNull()?.takeIf { t -> t.user }?.pieces?.add(Piece.Text(line)) }
-
-/** What its last [turns] turns are made of, to tell what a request looked like: each piece's kind, size and first words. */
-fun Chat.shape(turns: Int = 3): JSONArray = JSONArray(this.turns.takeLast(turns).map { turn ->
-    JSONObject().put("who", if (turn.user) "user" else "model").put("pieces", JSONArray(turn.pieces.map { p ->
-        val (kind, text) = when (p) {
-            is Piece.Text -> "text" to p.text
-            is Piece.Call -> "call ${p.name}" to p.input.toString()
-            is Piece.Result -> "result of ${p.name}" to p.text
-            is Piece.Image -> "image" to ""
-        }
-        JSONObject().put("kind", kind).put("chars", text.length).put("head", text.take(90).replace("\n", " "))
-    }))
-})
-
 /**
  * Claude Code's request to compact the conversation, made one this model can answer in reasonable
  * time. Claude Code asks for an analysis and then a detailed summary under nine headings, in 1,700
@@ -433,15 +391,20 @@ fun Chat.shape(turns: Int = 3): JSONArray = JSONArray(this.turns.takeLast(turns)
  * instructions become a few lines asking for [words] words, and no tools are offered (the request
  * forbids them, and a small model shown tools calls one). The answer is put in the form Claude Code
  * wants by whoever sends it ([summary]). Says whether this was such a request, which is known by a
- * sentence of Claude Code's own: one it rewords is answered as it stands, slowly as before.
+ * sentence of Claude Code's own: one it rewords is answered as it stands, slowly as before. It's looked
+ * for in what the turn itself says, and not in a file or a note that came with it: a user who asks for
+ * "a detailed summary of the conversation" in their own words, or attaches a file with those words in it,
+ * isn't asking for a compaction.
  */
 fun Chat.summarise(words: Int): Boolean {
     val asked = turns.lastOrNull()?.takeIf { it.user }?.pieces?.filterIsInstance<Piece.Text>()
-        ?.firstOrNull { "create a detailed summary of the conversation" in it.text } ?: return false
-    asked.text = lab["summary_prompt"]?.replace("{words}", "$words") ?: SUMMARY_PROMPT.replace("{words}", "$words")
+        ?.lastOrNull { !it.aside() && COMPACTING in it.text } ?: return false
+    asked.text = SUMMARY_PROMPT.replace("{words}", "$words")
     tools = emptyList()
     return true
 }
+
+private const val COMPACTING = "Your task is to create a detailed summary of the conversation"
 
 /**
  * What Claude Code's request for a summary is put to this model as ([Chat.summarise]); {words} is the most it
@@ -465,15 +428,16 @@ fun Chat.summary(written: String): String = "<summary>\n" +
 private const val CLIP = 3000
 
 /**
- * The head and tail of [text], [keep] characters in all, saying how much went from between them. The
- * note is part of the [keep]: a text cut to the least it's cut to ([CLIP]) is then no longer than
+ * The head and tail of [text], at most [keep] characters in all, saying how much went from between them.
+ * The note is part of the [keep]: a text cut to the least it's cut to ([CLIP]) is then no longer than
  * that, and isn't picked to be cut again.
  */
-private fun clip(text: String, keep: Int): String {
-    val note = "\n[… ${text.length - keep} characters left out to fit the on-device model …]\n"
-    val room = (keep - note.length).coerceAtLeast(0)
+internal fun clip(text: String, keep: Int): String {
+    fun note(gone: Int) = "\n[… $gone characters left out to fit the on-device model …]\n"
+    // Room for the note at its longest, so that what's kept and the note together never pass [keep].
+    val room = (keep - note(text.length).length).coerceIn(0, text.length)
     val head = room * 2 / 3
-    return text.substring(0, head) + note + text.substring(text.length - (room - head))
+    return text.substring(0, head) + note(text.length - room) + text.substring(text.length - (room - head))
 }
 
 /**
@@ -575,7 +539,10 @@ object TextTools {
             val calls = held.split(OPEN).drop(1).mapNotNull { block ->
                 val json = firstObject(block.substringBefore(CLOSE)) ?: return@mapNotNull null
                 val name = json.optString("name").ifBlank { json.optString("tool") }.ifBlank { return@mapNotNull null }
-                val input = json.optJSONObject("input") ?: json.optJSONObject("arguments") ?: json.optJSONObject("parameters") ?: JSONObject()
+                // The arguments, under any of the names models give them, and as an object or one written out as a string.
+                val input = listOf("input", "arguments", "parameters").firstNotNullOfOrNull { key ->
+                    json.optJSONObject(key) ?: (json.opt(key) as? String)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                } ?: JSONObject()
                 Piece.Call(newId(), name, input)
             }
             if (calls.isEmpty()) emit(held.length)
@@ -614,7 +581,7 @@ object TextTools {
  */
 class CallMarkup(private val onText: (String) -> Unit) {
     private val held = StringBuilder()
-    private val spans = mutableListOf<String>()
+    private val calls = mutableListOf<Piece.Call>()
     private var inside = false
 
     fun feed(chunk: String) {
@@ -623,9 +590,11 @@ class CallMarkup(private val onText: (String) -> Unit) {
             if (inside) {
                 val end = held.indexOf(CLOSE)
                 if (end < 0) return
-                spans += held.substring(0, end)
+                val span = held.substring(0, end)
                 held.delete(0, end + CLOSE.length)
                 inside = false
+                // Markup that doesn't read as a call is the text it is, where it was written.
+                parse(span)?.let { calls += it } ?: onText(OPEN + span + CLOSE)
             } else {
                 val at = held.indexOf(OPEN)
                 if (at < 0) {
@@ -647,11 +616,12 @@ class CallMarkup(private val onText: (String) -> Unit) {
         held.delete(0, upTo)
     }
 
-    /** The calls that were written out. Markup that doesn't read as a call is passed on as the text it is. */
+    /** The calls that were written out. One the model never closed still counts, if it reads as a call. */
     fun finish(): List<Piece.Call> {
-        if (inside) spans += held.toString() else emit(held.length)
+        if (inside) held.toString().let { span -> parse(span)?.let { calls += it } ?: onText(OPEN + span) } else emit(held.length)
         held.setLength(0)
-        return spans.mapNotNull { span -> parse(span) ?: null.also { onText(OPEN + span + CLOSE) } }
+        inside = false
+        return calls.toList()
     }
 
     private fun parse(span: String): Piece.Call? {
@@ -659,7 +629,7 @@ class CallMarkup(private val onText: (String) -> Unit) {
         return runCatching { Piece.Call(newId(), match.groupValues[1], Reader(match.groupValues[2]).members(end = null)) }.getOrNull()
     }
 
-    /** The arguments: JSON's shape, but with bare keys, <ctrl46> for quotes, and sometimes no quotes at all. */
+    /** The arguments: JSON's shape, but with bare keys, <ctrl46> for quotes (or JSON's own), and sometimes no quotes at all. */
     private class Reader(private val s: String) {
         private var i = 0
 
@@ -684,6 +654,7 @@ class CallMarkup(private val onText: (String) -> Unit) {
                     val close = s.indexOf(QUOTE, i + QUOTE.length).takeIf { it >= 0 } ?: s.length
                     s.substring(i + QUOTE.length, close).also { i = minOf(s.length, close + QUOTE.length) }
                 }
+                i < s.length && s[i] == '"' && quoted() != null -> quoted()!!.let { (text, after) -> i = after; text }
                 i < s.length && s[i] == '{' -> { i++; members(end = '}') }
                 i < s.length && s[i] == '[' -> {
                     i++
@@ -704,10 +675,31 @@ class CallMarkup(private val onText: (String) -> Unit) {
                     val stop = (if (inObject) Regex(""",\s*[\w-]+\s*:|\}""") else Regex("""[,\]]""")).find(rest)?.range?.first ?: rest.length
                     val bare = rest.substring(0, stop).trim()
                     i += stop
-                    bare.toLongOrNull()?.let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) it.toInt() else it } ?: bare.toDoubleOrNull()
+                    bare.toLongOrNull()?.let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) it.toInt() else it }
+                        ?: bare.takeIf { NUMBER.matches(it) }?.toDoubleOrNull()?.takeIf { it.isFinite() }
                         ?: when (bare) { "true" -> true; "false" -> false; "null" -> JSONObject.NULL; else -> bare.trim('"') }
                 }
             }
+        }
+
+        /**
+         * The string in JSON's quotes that starts here, and where it ends: but only one that the value ends with
+         * (a comma, a bracket or the end comes next). Anything else in quotes is read as the bare text it may be.
+         */
+        private fun quoted(): Pair<String, Int>? {
+            val out = StringBuilder()
+            var j = i + 1
+            while (j < s.length && s[j] != '"') {
+                if (s[j] == '\\' && j + 1 < s.length) {
+                    j++
+                    out.append(when (s[j]) { 'n' -> '\n'; 't' -> '\t'; 'r' -> '\r'; else -> s[j] })
+                } else out.append(s[j])
+                j++
+            }
+            if (j >= s.length) return null
+            var next = j + 1
+            while (next < s.length && s[next].isWhitespace()) next++
+            return if (next >= s.length || s[next] in ",}]") out.toString() to j + 1 else null
         }
 
         private fun skipSpace() { while (i < s.length && s[i].isWhitespace()) i++ }
@@ -717,13 +709,25 @@ class CallMarkup(private val onText: (String) -> Unit) {
         const val OPEN = "<ctrl42>"
         const val CLOSE = "<ctrl43>"
         const val QUOTE = "<ctrl46>"
+        val NUMBER = Regex("""-?\d+(\.\d+)?([eE][+-]?\d+)?""")
     }
 }
 
-/** [calls] with each tool's name as it was offered: a small model will call bash for Bash. */
+/**
+ * [calls] as the tools they name take them: each tool's name as it was offered (a small model will call bash for
+ * Bash), and an argument the tool takes as text given as text (a model that leaves the quotes off writes
+ * old_string:0, and Claude Code turns away a number where it wants a string).
+ */
 fun List<Piece.Call>.named(tools: List<Tool>): List<Piece.Call> = map { call ->
-    val offered = tools.firstOrNull { it.name.equals(call.name, ignoreCase = true) }?.name
-    if (offered == null || offered == call.name) call else Piece.Call(call.id, offered, call.input)
+    val tool = tools.firstOrNull { it.name.equals(call.name, ignoreCase = true) } ?: return@map call
+    val properties = tool.schema.optJSONObject("properties")
+    val unquoted = call.input.keys().asSequence().toList().filter { key ->
+        properties?.optJSONObject(key)?.opt("type") == "string" && call.input.opt(key).let { it is Number || it is Boolean }
+    }
+    if (tool.name == call.name && unquoted.isEmpty()) return@map call
+    val input = JSONObject(call.input.toString())
+    unquoted.forEach { input.put(it, call.input.opt(it).toString()) }
+    Piece.Call(call.id, tool.name, input)
 }
 
 private val idChars = ('a'..'z') + ('A'..'Z') + ('0'..'9')
@@ -735,8 +739,9 @@ fun newId() = "toolu_" + (1..24).map { idChars.random() }.joinToString("")
 
 /**
  * A /v1/messages response on [out]: server-sent events as Claude Code expects them when the request
- * streams, one JSON message when it doesn't. Every method may be called from any thread; once the
- * client has gone ([gone]) they do nothing, and the engine stops generating.
+ * streams, one JSON message when it doesn't. Every method may be called from any thread. Once the
+ * client has gone ([gone]: a write failed, or whoever watches the connection said so, [abandon])
+ * nothing more is written, and the engine is told ([onGone]) so that it can stop the model.
  */
 class Reply(private val out: OutputStream, private val stream: Boolean, private val model: String) {
     private val id = "msg_" + newId().removePrefix("toolu_")
@@ -751,10 +756,22 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
     private var started = false
     private var finished = false
     private var outputChars = 0
-    @Volatile var gone = false
-        private set
-    /** Whether anything the model wrote has reached the client: before that, a failed attempt can be retried. */
-    val answered get() = synchronized(this) { outputChars > 0 }
+    private var solid = false           // something other than blank space has been written
+    private val left = java.util.concurrent.atomic.AtomicBoolean()
+    val gone get() = left.get()
+    /** Called once, on whatever thread finds out, when the client has gone. */
+    @Volatile var onGone: (() -> Unit)? = null
+
+    /** The client has hung up: nothing more is written, and the engine is told. (Takes no lock: a write may be holding it.) */
+    fun abandon() {
+        if (left.compareAndSet(false, true)) runCatching { onGone?.invoke() }
+    }
+
+    /**
+     * Whether the model has given the client an answer, or part of one: before that, a failed attempt can be
+     * retried. Blank space is no answer (a reply of one newline is the model stopping without a word).
+     */
+    val answered get() = synchronized(this) { solid }
     /** How much the model has written, in characters. */
     val written get() = synchronized(this) { outputChars }
 
@@ -813,6 +830,7 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
     @Synchronized fun text(delta: String) {
         if (delta.isEmpty() || finished) return
         said = true
+        if (delta.isNotBlank()) solid = true
         closeThought()
         outputChars += delta.length
         text.append(delta)
@@ -829,6 +847,7 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
         closeThought()
         closeText()
         val input = call.input.toString()
+        solid = true
         outputChars += call.name.length + input.length
         content.put(JSONObject().put("type", "tool_use").put("id", call.id).put("name", call.name).put("input", call.input))
         if (stream) {
@@ -892,7 +911,7 @@ class Reply(private val out: OutputStream, private val stream: Boolean, private 
             out.write(s.toByteArray())
             out.flush()
         } catch (e: IOException) {
-            gone = true
+            abandon()
         }
     }
 
@@ -972,9 +991,4 @@ interface Engine {
     fun download(model: String, out: (String) -> Unit)
     /** `offline set`: changes a setting; returns what to tell the user. */
     fun set(key: String, value: String): String
-    /**
-     * Gives the model again the last request it answered with nothing, as it was ("asis") or changed in one
-     * way ("last", "result", "closed"), and says whether it answered this time: how `offline check` finds what makes the difference.
-     */
-    fun replay(how: String): JSONObject = JSONObject().put("error", "this engine keeps no request to try again")
 }

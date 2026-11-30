@@ -378,8 +378,11 @@ class Sandbox(private val ctx: Context) {
         }
         // What a module the app no longer has left behind ([Modules.retired]).
         Modules.retired.forEach { File(root, it).delete() }
-        Modules.retiredHome.forEach { deleteTree(File(home, it)) }
-        Modules.retiredTmp.forEach { deleteTree(File(tmp, it)) }
+        if (!prefs(ctx).getBoolean(Modules.RETIRED_CLEARED, false)) {
+            Modules.retiredHome.forEach { deleteTree(File(home, it)) }
+            Modules.retiredTmp.forEach { deleteTree(File(tmp, it)) }
+            prefs(ctx).edit().putBoolean(Modules.RETIRED_CLEARED, true).apply()
+        }
         val on = Modules.enabled(ctx)
         for (module in Modules.all) {
             for ((dir, target) in listOf("bin" to bin, "libexec" to libexec)) {

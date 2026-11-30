@@ -7,7 +7,6 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlin.concurrent.thread
@@ -27,42 +26,86 @@ import kotlin.concurrent.thread
  *   POST /cinder/warm?MODEL         has AICore load a model, as claude-offline starts
  *   GET  /cinder/online             whether the phone has a working connection (the offline guard asks, at each command)
  *   POST /cinder/set?key=value      a setting (`offline set`)
- *   POST /cinder/replay?HOW         the last request answered with nothing, given to the model again (`offline check empty`)
  *
- * One request per connection, and the model takes one at a time: the engine queues the rest.
+ * One request per connection, and the model takes one at a time: the engine queues the rest. Since any app
+ * can connect, nothing is read past a request's headers until its token has been seen, a connection that
+ * sends nothing is dropped, and there are only so many at once.
  */
 class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
     private val server = ServerSocket(0, 16, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
     val port: Int get() = server.localPort
     val token: String = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 
+    private val open: MutableSet<Socket> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val slots = java.util.concurrent.Semaphore(CONNECTIONS)
+
     fun start() {
         thread(name = "offline-bridge", isDaemon = true) {
             while (!server.isClosed) {
-                val socket = try { server.accept() } catch (e: SocketException) { break }
-                thread(name = "offline-request", isDaemon = true) {
-                    socket.use { runCatching { serve(it) }.onFailure { e -> log("request failed: $e") } }
+                val socket = try {
+                    server.accept()
+                } catch (e: java.io.IOException) {
+                    // Closed, or out of something for a moment (file descriptors): only the first ends the bridge.
+                    if (server.isClosed) break
+                    log("couldn't take a connection: $e")
+                    Thread.sleep(200)
+                    continue
+                }
+                // More at once than Claude Code and the helpers ever make is someone else's doing: turned away.
+                if (!slots.tryAcquire()) { runCatching { socket.close() }; continue }
+                try {
+                    thread(name = "offline-request", isDaemon = true) {
+                        open += socket
+                        try {
+                            socket.use { runCatching { serve(it) }.onFailure { e -> log("request failed: $e") } }
+                        } finally {
+                            open -= socket
+                            slots.release()
+                        }
+                    }
+                } catch (e: Throwable) {   // no thread to be had
+                    slots.release()
+                    runCatching { socket.close() }
+                    log("couldn't serve a connection: $e")
                 }
             }
         }
     }
 
-    fun stop() = runCatching { server.close() }
+    /** Stops listening, and hangs up on whatever is being answered: the engine takes that as its client gone, and stops the model. */
+    fun stop() {
+        runCatching { server.close() }
+        open.toList().forEach { runCatching { it.close() } }
+    }
 
-    private class Request(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: ByteArray)
+    private class Request(val method: String, val path: String, val query: String, val headers: Map<String, String>, var body: ByteArray = ByteArray(0))
 
     private fun serve(socket: Socket) {
         socket.tcpNoDelay = true   // events are small and should arrive as they're written
+        socket.soTimeout = READ_MS   // for the request: a connection that sends none isn't kept
+        val input = socket.getInputStream()
         val out = socket.getOutputStream()
-        val request = read(socket.getInputStream()) ?: return out.send(400, "invalid_request_error", "not an HTTP request the bridge reads")
-        // Before anything else, and without saying which part was wrong.
+        val request = head(input) ?: return out.send(400, "invalid_request_error", "not an HTTP request the bridge reads")
+        // Before anything else (the body isn't so much as made room for), and without saying which part was wrong.
         val given = request.headers["authorization"]?.removePrefix("Bearer ")?.trim() ?: request.headers["x-api-key"].orEmpty()
-        if (!MessageDigest.isEqual(given.toByteArray(), token.toByteArray()))
+        if (!MessageDigest.isEqual(given.toByteArray(), token.toByteArray())) {
+            // What little body there may be is let arrive first, so that the answer isn't lost to a reset connection.
+            socket.soTimeout = 2_000
+            runCatching { skip(input, minOf(request.headers["content-length"]?.toLongOrNull() ?: 0, MAX_HEAD.toLong())) }
             return out.send(401, "authentication_error", "this isn't the bridge's token: start Claude Code with claude-offline")
+        }
+        request.body = body(input, request.headers) ?: return out.send(400, "invalid_request_error", "the request's body is cut short, or too big for the bridge")
+        socket.soTimeout = 0   // the answer takes as long as the model does
         when ("${request.method} ${request.path}") {
-            "POST /v1/messages" -> messages(request, out)
-            "POST /v1/messages/count_tokens" ->
-                out.json(JSONObject().put("input_tokens", engine.count(Chat.parse(JSONObject(String(request.body))))))
+            "POST /v1/messages" -> messages(request, input, out)
+            "POST /v1/messages/count_tokens" -> {
+                val chat = try {
+                    Chat.parse(JSONObject(String(request.body)))
+                } catch (e: Exception) {
+                    return out.send(400, "invalid_request_error", "couldn't read the request: ${e.message}")
+                }
+                out.json(JSONObject().put("input_tokens", engine.count(chat)))
+            }
             "GET /cinder/status" -> out.json(engine.status())
             "GET /cinder/online" -> out.json(JSONObject().put("online", engine.online()))
             "POST /cinder/test", "POST /cinder/download" -> {
@@ -79,12 +122,11 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
                 val (key, value) = request.query.split('=', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 out.json(JSONObject().put("message", engine.set(key, value)))
             }
-            "POST /cinder/replay" -> out.json(engine.replay(request.query))
             else -> out.send(404, "not_found_error", "the offline bridge has no ${request.method} ${request.path}")
         }
     }
 
-    private fun messages(request: Request, out: OutputStream) {
+    private fun messages(request: Request, input: InputStream, out: OutputStream) {
         val chat = try {
             Chat.parse(JSONObject(String(request.body)))
         } catch (e: Exception) {
@@ -96,9 +138,16 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         if (chat.maxTokens <= 1) return reply.finish("max_tokens", 1)
         // The engine starts the reply once it knows the request fits: one that doesn't is refused with a
         // status Claude Code can act on, which it couldn't be after the reply had begun.
-        // The model can take a minute over a long prompt before its first word, and longer queued behind another request.
+        // The model can take a minute over a long prompt before its first word: once the reply has begun, pings keep the connection up.
         val pinger = thread(name = "offline-ping", isDaemon = true) {
             runCatching { while (true) { Thread.sleep(PING_MS); reply.ping() } }
+        }
+        // Claude Code sends nothing more on this connection, so the end of what it sends is it hanging up: Esc, or
+        // it has quit. The engine is told at once, wherever the request has got to (queued, being read, being
+        // answered), rather than when a write next fails, which for a request the model is still reading is never.
+        thread(name = "offline-watch", isDaemon = true) {
+            runCatching { while (input.read() >= 0) { /* nothing is expected */ } }
+            reply.abandon()
         }
         try {
             engine.answer(chat, reply)
@@ -110,8 +159,8 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         }
     }
 
-    /** One request: its line, headers and body, by Content-Length or chunked. Null if it isn't one, or is too big. */
-    private fun read(input: InputStream): Request? {
+    /** A request's line and headers. Null if that isn't what arrives. */
+    private fun head(input: InputStream): Request? {
         val head = ByteArrayOutputStream()
         var state = 0   // how much of \r\n\r\n has been seen
         while (state < 4) {
@@ -127,15 +176,25 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         val lines = head.toString("ISO-8859-1").split("\r\n")
         val (method, target) = lines[0].split(' ').takeIf { it.size >= 2 } ?: return null
         val headers = lines.drop(1).filter { ':' in it }.associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
-        val body = when {
-            headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true -> chunked(input) ?: return null
-            else -> {
-                val length = headers["content-length"]?.toIntOrNull() ?: 0
-                if (length < 0 || length > MAX_BODY) return null
-                exactly(input, length) ?: return null
-            }
+        return Request(method, target.substringBefore('?'), target.substringAfter('?', ""), headers)
+    }
+
+    /** A request's body, by Content-Length or chunked. Null if it's cut short, or too big. */
+    private fun body(input: InputStream, headers: Map<String, String>): ByteArray? {
+        if (headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true) return chunked(input)
+        val length = headers["content-length"]?.toIntOrNull() ?: 0
+        return if (length < 0 || length > MAX_BODY) null else exactly(input, length)
+    }
+
+    /** Reads up to [n] bytes of [input] and keeps none of them. */
+    private fun skip(input: InputStream, n: Long) {
+        val buf = ByteArray(8192)
+        var left = n
+        while (left > 0) {
+            val got = input.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+            if (got < 0) return
+            left -= got
         }
-        return Request(method, target.substringBefore('?'), target.substringAfter('?', ""), headers, body)
     }
 
     private fun chunked(input: InputStream): ByteArray? {
@@ -183,7 +242,11 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
 
     private companion object {
         const val MAX_HEAD = 64 shl 10
-        const val MAX_BODY = 64 shl 20   // a long conversation with files read into it is a few MB
+        const val MAX_BODY = 32 shl 20   // a long conversation with files and pictures in it is a few MB
         const val PING_MS = 10_000L
+        /** How long a connection has to send its request. */
+        const val READ_MS = 10_000
+        /** Connections served at once: Claude Code makes a handful (a request, its background ones, the guard's), the helpers one each. */
+        const val CONNECTIONS = 32
     }
 }

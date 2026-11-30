@@ -37,9 +37,9 @@ object OfflineModel : Module {
     private const val TAG = "cinder-offline"
     private const val STATUS = "offline.status"
     private const val NO_MODEL = "AICore has no Gemini Nano for Cinder Lite. It needs a phone with AICore (Pixel 9 and later, " +
-        "and some others), with its bootloader locked. For Claude Code's long prompts it also needs the Developer Preview's " +
-        "models: Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview, then download " +
-        "one of its models in the AICore app and tap Retry."
+        "and some others), with its bootloader locked. If the phone has AICore and still offers nothing, its Developer " +
+        "Preview has models of its own: Settings → System → Developer options → AICore Settings → Enable AICore Developer " +
+        "Preview, then download one of its models in the AICore app and tap Retry."
 
     private var nano: Nano? = null
     private var bridge: Bridge? = null
@@ -49,11 +49,14 @@ object OfflineModel : Module {
     // Short lines: it's read on a phone, under the checklist.
     override val summary = "Claude now starts on this phone's own model whenever Claude itself can't work: no internet, " +
         "or not signed in here.\n\n" +
-        "• ⋮ → Offline Model: use it always, or never.\n" +
-        "• /model switches between the phone's models.\n" +
-        "• It only answers while Cinder Lite is on screen.\n" +
-        "• It's far weaker than Claude: best for small, plain tasks.\n\n" +
-        "In the Shell: offline status, offline test, claude-offline."
+        "• To try it now: ⋮ → Offline Model → Always use.\n" +
+        "• It's not Claude, and far weaker: best for small, plain tasks.\n" +
+        "• It only answers while Cinder Lite is open and on screen.\n" +
+        "• /model switches between the phone's models.\n\n" +
+        "In the Shell: offline check proves it works on this phone (several minutes); offline status says what it's doing."
+
+    override val restart = "This conversation stays with the side it's on: one on the phone's model is picked up with " +
+        "claude-offline --continue in the Shell, and Claude itself keeps its own."
 
     /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet, or no login), [ALWAYS] or [NEVER]. */
     private const val USE = "offline.use"
@@ -113,21 +116,22 @@ object OfflineModel : Module {
      * A session that's running keeps the side it started on, and ⋮ → Restart Claude looks again.
      */
     override fun claude(ctx: Context): String? {
-        val why = when (use(ctx)) {
+        // Why it's the phone's model and not Claude: in a toast, and (since a toast is gone in seconds) for claude-offline to say as it starts.
+        val (why, more) = when (use(ctx)) {
             NEVER -> return null
-            ALWAYS -> ""
+            ALWAYS -> "" to "⋮ → Offline Model chooses when this model is used."
             else -> when {
-                !online(ctx) -> "No internet: "
-                !signedIn(ctx) -> "Not signed in to Claude (⋮ → Offline Model → Never use, to sign in): "
+                !online(ctx) -> "No internet: " to "No internet, so Claude itself can not work. ⋮ → Restart Claude goes back to it once the phone is online."
+                !signedIn(ctx) -> "Not signed in to Claude: " to "Not signed in to Claude here. To sign in: ⋮ → Offline Model → Never use."
                 else -> return null
             }
         }
         // claude-offline reads the bridge's address at once, so the bridge is up before it starts.
         runCatching { bridge(ctx.applicationContext) }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
         Handler(Looper.getMainLooper()).post {
-            Toast.makeText(ctx, "${why}Claude Code is running on this phone's model", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "${why}Claude Code is starting on this phone's model", Toast.LENGTH_LONG).show()
         }
-        return CLAUDE
+        return "export CLAUDE_OFFLINE_WHY=\"$more\"; $CLAUDE"
     }
 
     /**
@@ -184,7 +188,9 @@ object OfflineModel : Module {
             "AICore, not Cinder Lite. Wi-Fi recommended.",
             download = true, done = { status(ctx) == FeatureStatus.AVAILABLE }) { log ->
             val nano = engine(ctx)
-            // The first that can be had, the Developer Preview's full model before the others.
+            // The first that can be had, in AICore's own order: the model an app gets by default, then the others.
+            // (Which of them has room for Claude Code isn't known until it's on the phone: [Nano.preferred] then
+            // picks among what's ready, and ⋮ → Offline Model → Get… fetches another.)
             val which = Nano.Which.all.firstOrNull { nano.availability(it) != FeatureStatus.UNAVAILABLE } ?: error(NO_MODEL)
             log("asking AICore for ${which.label}…")
             nano.download(which, log)
@@ -206,34 +212,45 @@ object OfflineModel : Module {
     }
 
     @Synchronized private fun engine(ctx: Context) =
-        nano ?: Nano(ctx.applicationContext, { MainActivity.visible }, { online(ctx.applicationContext) }).also { nano = it }
+        nano ?: Nano(ctx.applicationContext, { MainActivity.visible }, { online(ctx.applicationContext) }, MainActivity::keepAwake).also { nano = it }
 
     /** Where claude-offline and offline find the bridge: its address and this run's token, readable only by this app's uid. */
     private fun address(ctx: Context) = File(ctx.filesDir, "libexec/offline-bridge")
 
     /** The bridge, started if it isn't running, with its address where the helpers look. Off the main thread. */
     @Synchronized private fun bridge(app: Context): Bridge = bridge ?: Bridge(engine(app)) { Log.w(TAG, it) }.also { started ->
+        try {
+            // Written whole, then renamed: a helper never reads half of it.
+            val file = address(app)
+            file.parentFile?.mkdirs()
+            val part = File(file.path + ".part")
+            part.writeText("OFFLINE_URL=http://127.0.0.1:${started.port}\nOFFLINE_TOKEN=${started.token}\n")
+            check(part.renameTo(file)) { "couldn't write ${file.name}" }
+        } catch (e: Exception) {
+            // Not kept as the bridge: one the helpers can't find is no use, and the next call tries again.
+            started.stop()
+            throw e
+        }
         started.start()
         bridge = started
-        // Written whole, then renamed: a helper never reads half of it, or the last run's.
-        val file = address(app)
-        file.parentFile?.mkdirs()
-        val part = File(file.path + ".part")
-        part.writeText("OFFLINE_URL=http://127.0.0.1:${started.port}\nOFFLINE_TOKEN=${started.token}\n")
-        check(part.renameTo(file)) { "couldn't write ${file.name}" }
     }
 
     /** Starts the bridge, looks at what AICore has, and has it make ready what's on the phone already. */
     override fun start(ctx: Context) {
         val app = ctx.applicationContext
+        // Once at a time: the app starts a module as it's turned on and again as its service comes up.
+        if (!starting.compareAndSet(false, true)) return
         thread(name = "offline-start") {
             runCatching {
                 bridge(app)
                 refresh(app)
                 prepare(app)
             }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
+            starting.set(false)
         }
     }
+
+    private val starting = java.util.concurrent.atomic.AtomicBoolean()
 
     /**
      * A model AICore lists as "not downloaded" may be on the phone all the same, waiting only for

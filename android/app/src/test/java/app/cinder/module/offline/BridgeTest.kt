@@ -21,10 +21,25 @@ class BridgeTest {
         val asked = mutableListOf<Chat>()
         val settings = mutableListOf<String>()
         var online = true
+        val waiting = java.util.concurrent.CountDownLatch(1)
+        val told = java.util.concurrent.CountDownLatch(1)
+        val done = java.util.concurrent.CountDownLatch(1)
+        @Volatile var left = false
         override fun answer(chat: Chat, reply: Reply) {
             asked += chat
             val last = chat.turns.last().pieces.filterIsInstance<Piece.Text>().joinToString(" ") { it.text }
             if ("too long" in last) return reply.error("invalid_request_error", "prompt is too long: 9 tokens > 1 maximum")
+            if ("wait" in last) {
+                // A model that takes its time: "wait" before it has begun the reply, "wait started" after.
+                if ("started" in last) reply.start(7)
+                reply.onGone = { told.countDown() }
+                waiting.countDown()
+                val until = System.currentTimeMillis() + 10_000
+                while (!reply.gone && System.currentTimeMillis() < until) Thread.sleep(10)
+                left = reply.gone
+                done.countDown()
+                return
+            }
             reply.start(7)
             if ("list" in last) {
                 reply.call(Piece.Call("toolu_test", "Bash", JSONObject().put("command", "ls")))
@@ -137,5 +152,101 @@ class BridgeTest {
         assertEquals("model is now a=b", JSONObject(call("POST", "/cinder/set?model=a=b").body).getString("message"), "a value with an = in it is the value's")
         assertEquals(404, call("GET", "/cinder/nothing").status)
         assertEquals(404, call("GET", "/v1/messages").status)
+    }
+
+    /** A connection of our own, to hang up on or to send what a well-behaved client wouldn't. */
+    private fun raw(head: String, body: String = ""): java.net.Socket = java.net.Socket("127.0.0.1", bridge.port).also {
+        it.soTimeout = 10_000
+        it.getOutputStream().write((head.trimIndent().trim().replace("\n", "\r\n") + "\r\n\r\n" + body).toByteArray())
+        it.getOutputStream().flush()
+    }
+    private fun post(path: String, body: String, token: String = bridge.token) =
+        raw("POST $path HTTP/1.1\nHost: x\nAuthorization: Bearer $token\nContent-Length: ${body.toByteArray().size}", body)
+    private val seconds = java.util.concurrent.TimeUnit.SECONDS
+
+    @Test fun `a client that hangs up before the reply begins stops the engine`() {
+        val socket = post("/v1/messages", message("wait"))
+        assertTrue(engine.waiting.await(5, seconds), "the engine was asked")
+        socket.close()
+        assertTrue(engine.told.await(5, seconds), "and told, without having written a thing")
+        assertTrue(engine.done.await(5, seconds) && engine.left)
+    }
+
+    @Test fun `a client that hangs up part-way stops the engine`() {
+        val socket = post("/v1/messages", message("wait started"))
+        assertTrue(engine.waiting.await(5, seconds))
+        assertTrue(String(socket.getInputStream().readNBytes(15)).startsWith("HTTP/1.1 200 OK"), "the reply had begun")
+        socket.close()
+        assertTrue(engine.told.await(5, seconds))
+        assertTrue(engine.done.await(5, seconds) && engine.left)
+    }
+
+    @Test fun `stopping the bridge hangs up on what's being answered`() {
+        val socket = post("/v1/messages", message("wait"))
+        assertTrue(engine.waiting.await(5, seconds))
+        bridge.stop()
+        assertTrue(engine.told.await(5, seconds), "the engine takes it as its client gone")
+        assertEquals(-1, socket.getInputStream().read(), "and the client is hung up on")
+        socket.close()
+    }
+
+    @Test fun `a client that stays is answered and not taken for gone`() {
+        val socket = post("/v1/messages", message("hi"))
+        val answer = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+        assertTrue("event: message_stop" in answer, answer.takeLast(200))
+        assertEquals(0L, engine.told.count - 1, "nobody was told it had gone")
+        socket.close()
+    }
+
+    @Test fun `no room is made for a body before the token is seen`() {
+        // A body said to be the most the bridge takes, and never sent: without the token it's turned away
+        // at its headers (and what little may be on its way is given a moment, not waited out).
+        val began = System.currentTimeMillis()
+        val socket = raw("POST /v1/messages HTTP/1.1\nHost: x\nAuthorization: Bearer wrong\nContent-Length: ${32 shl 20}")
+        val answer = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+        assertTrue(answer.startsWith("HTTP/1.1 401 "), answer.take(60))
+        assertTrue(System.currentTimeMillis() - began < 8_000)
+        assertTrue(engine.asked.isEmpty())
+        socket.close()
+    }
+
+    @Test fun `a body too big or cut short is refused`() {
+        val big = raw("POST /v1/messages HTTP/1.1\nHost: x\nAuthorization: Bearer ${bridge.token}\nContent-Length: ${(32 shl 20) + 1}")
+        assertTrue(big.getInputStream().readBytes().toString(Charsets.UTF_8).startsWith("HTTP/1.1 400 "))
+        big.close()
+        val short = raw("POST /v1/messages HTTP/1.1\nHost: x\nAuthorization: Bearer ${bridge.token}\nContent-Length: 500", "{\"model\":")
+        short.shutdownOutput()
+        assertTrue(short.getInputStream().readBytes().toString(Charsets.UTF_8).startsWith("HTTP/1.1 400 "))
+        short.close()
+        assertTrue(engine.asked.isEmpty())
+    }
+
+    @Test fun `a body sent in chunks is read`() {
+        val body = message("hi", stream = false)
+        val half = body.length / 2
+        val chunks = listOf(body.substring(0, half), body.substring(half)).joinToString("") { "${it.toByteArray().size.toString(16)}\r\n$it\r\n" } + "0\r\n\r\n"
+        val socket = raw("POST /v1/messages HTTP/1.1\nHost: x\nAuthorization: Bearer ${bridge.token}\nTransfer-Encoding: chunked", chunks)
+        val answer = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+        assertEquals("Hello", JSONObject(answer.substringAfter("\r\n\r\n")).getJSONArray("content").getJSONObject(0).getString("text"))
+        socket.close()
+    }
+
+    @Test fun `what isn't HTTP is turned away`() {
+        val socket = raw("hello")
+        assertTrue(socket.getInputStream().readBytes().toString(Charsets.UTF_8).startsWith("HTTP/1.1 400 "))
+        socket.close()
+    }
+
+    @Test fun `a count that can't be read is refused and not dropped`() {
+        assertEquals(400, call("POST", "/v1/messages/count_tokens", "{not json").status)
+        val nullSchema = JSONObject(message("hi")).put("tools", JSONArray().put(JSONObject().put("name", "Bash").put("input_schema", JSONObject.NULL))).toString()
+        assertEquals(400, call("POST", "/v1/messages/count_tokens", nullSchema).status, "a tool whose arguments are null")
+        assertEquals(400, call("POST", "/v1/messages", nullSchema).status)
+    }
+
+    @Test fun `many connections that send nothing don't keep a real one out`() {
+        val idle = (1..20).map { java.net.Socket("127.0.0.1", bridge.port) }
+        assertEquals(200, call("GET", "/cinder/status").status)
+        idle.forEach { it.close() }
     }
 }

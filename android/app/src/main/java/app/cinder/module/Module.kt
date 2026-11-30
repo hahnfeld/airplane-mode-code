@@ -63,6 +63,9 @@ interface Module {
     /** How to use it, shown once its checklist is done; null if there's nothing to say. */
     val summary: String? get() = null
 
+    /** What restarting Claude does to the conversation it's in, where that isn't "claude --continue picks it up again"; null if it is. */
+    val restart: String? get() = null
+
     /** Whether its checklist has nothing left but optional rows. */
     fun isReady(ctx: Context, sandbox: Sandbox) = steps(ctx, sandbox).all { it.optional || it.done() }
 
@@ -113,13 +116,16 @@ object Modules {
     val all: List<Module> = listOf(PhoneUse, AppDevelopment, OfflineModel)
 
     /**
-     * Network Monitor, which the app had until 2.6: what a phone that used it still holds. Its commands (they'd
+     * Network Monitor, which the app had up to 2.6.0: what a phone that used it still holds. Its commands (they'd
      * be on PATH and answered by nothing), what it captured, and the key of the certificate it had the user
      * trust: with the key gone, that certificate can sign nothing, whether or not it's ever taken out of Settings.
+     * The commands are looked for at every start; the rest is cleared once ([RETIRED_CLEARED]), since mitmproxy
+     * run by hand afterwards keeps its own key in the same folder.
      */
     val retired = listOf("bin/traffic", "libexec/cinder-traffic.py")
     val retiredHome = listOf(".mitmproxy")
     val retiredTmp = listOf("cinder-traffic")
+    const val RETIRED_CLEARED = "retired.traffic.cleared"
 
     private const val KEY = "modules"
 

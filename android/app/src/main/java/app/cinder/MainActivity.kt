@@ -23,6 +23,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -147,6 +148,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     override fun onResume() {
         super.onResume()
         visible = true
+        if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Back in the app: Claude's alert has done its job.
         SessionService.clearAlert(this)
         checklist?.advance()   // back from Settings or another app, where a step may have been done
@@ -429,8 +431,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     private fun offerRestart(module: Module, chosen: String? = null) {
         AlertDialog.Builder(this)
             .setTitle(chosen?.let { "${module.title}: $it" } ?: "${module.title} is ${if (Modules.isOn(this, module)) "on" else "off"}")
-            .setMessage("Claude finds out when it next starts. Restart Claude now? That ends this conversation; " +
-                "claude --continue picks it up again.")
+            .setMessage("Claude finds out when it next starts. Restart Claude now? " +
+                (module.restart ?: "That ends this conversation; claude --continue picks it up again."))
             .setPositiveButton("Restart Claude") { _, _ -> restart(Tab.Claude) }
             .setNegativeButton("Later", null)
             .show()
@@ -688,6 +690,19 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
         /** Whether the app is on screen; Claude's alerts only become phone notifications when not. */
         @Volatile var visible = false
+
+        private var awake = false
+
+        /**
+         * Keeps the screen from timing out while [on]. For the Offline Model: AICore stops the phone's model the
+         * moment the app leaves the screen, and a screen that goes dark half-way through a long step is the app leaving it.
+         */
+        fun keepAwake(on: Boolean) {
+            main.post {
+                awake = on
+                ui?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            }
+        }
 
         private fun tabOf(s: TerminalSession) = sessions.entries.find { it.value === s }?.key
         private fun finishAll() = sessions.values.forEach { it.finishIfRunning() }
