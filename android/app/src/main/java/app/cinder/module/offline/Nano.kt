@@ -638,7 +638,7 @@ class Nano(
             } catch (e: Stuck) {
                 Log.w(TAG, "the model stopped responding (${e.message})")
                 return reply.error("api_error", "The phone's model stopped responding (${e.message}). Nothing was lost: send your " +
-                    "message again. If it keeps happening, ⋮ → Stop, and open Cinder Lite again.")
+                    "message again. If it keeps happening, ⋮ → Quit, and open Cinder Lite again.")
             } catch (e: CancellationException) {
                 return   // the client went away
             } catch (e: Exception) {

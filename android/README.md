@@ -108,7 +108,7 @@ the 32-bit proot loader.
 - **Phone files** — grant storage access once and the phone's shared storage is `/sdcard` inside
   the sandbox; ask Claude to save things to `/sdcard/Download`
 - **Survives being backgrounded** — a foreground service and wake lock hold the process, since the
-  CLI is a child of it. Stop it from the notification or ⋮ → Stop
+  CLI is a child of it. Stop it from the notification or ⋮ → Quit
 - **Phone notifications from Claude** — while the app isn't on screen, Claude Code's alerts when it
   needs you (permission requests, questions) and "finished" for turns of a minute or more become
   phone notifications, via hooks
@@ -117,7 +117,8 @@ the 32-bit proot loader.
   whether to allow notifications the first time Cinder Lite starts
 - **⋮ menu** — switch between Claude and a Shell (bash in the same sandbox; both keep running and
   keep their scrollback) · Restart the one you're looking at · Recent sessions (picks a past
-  conversation back up in the Claude tab; one from the phone's model carries its glyph) · Settings · Stop
+  conversation back up in the Claude tab; one from the phone's model carries its glyph) · Settings ·
+  Quit (ends both, and closes the app)
 - **Settings** — a list like Android's own, each row with a line glyph: Autocorrect (on/off) ·
   each module's switch, with its choices under it while it's on · Reinstall sandbox
   (a clean reset that keeps your login and `/workspace`, after you confirm; modules whose downloads

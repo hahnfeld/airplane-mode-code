@@ -29,11 +29,11 @@ status=$(curl -fsS -m 60 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL
 case $? in
   0) ;;
   28) echo "$me: Android's AICore took over a minute to say which models it has. Try again." >&2; exit $could_not_start ;;
-  22) echo "$me: the bridge turned the request down: restart Cinder Lite (⋮ → Stop, then open it again)" >&2; exit $could_not_start ;;
-  *) echo "$me: the bridge didn't answer: restart Cinder Lite (⋮ → Stop, then open it again)" >&2; exit $could_not_start ;;
+  22) echo "$me: the bridge turned the request down: restart Cinder Lite (⋮ → Quit, then open it again)" >&2; exit $could_not_start ;;
+  *) echo "$me: the bridge didn't answer: restart Cinder Lite (⋮ → Quit, then open it again)" >&2; exit $could_not_start ;;
 esac
 if ! printf %s "$status" | jq -e '.models | type == "array"' >/dev/null 2>&1; then
-  echo "$me: what answered wasn't the bridge: restart Cinder Lite (⋮ → Stop, then open it again)" >&2
+  echo "$me: what answered wasn't the bridge: restart Cinder Lite (⋮ → Quit, then open it again)" >&2
   exit $could_not_start
 fi
 # Settings and history of its own, apart from Claude's. /model saves a pick as "opus", "sonnet" or

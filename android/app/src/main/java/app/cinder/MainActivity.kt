@@ -26,6 +26,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Menu
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
@@ -201,10 +202,15 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         super.onDestroy()
     }
 
-    /** Back closes Settings; otherwise it just leaves the app, keeping the session (and the activity) around. */
+    /** Back closes Settings, or a module's checklist as Later does; otherwise it leaves the app, keeping the session (and the activity) around. */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (settings != null) closeSettings() else moveTaskToBack(true)
+        val list = checklist
+        when {
+            settings != null -> closeSettings()
+            list?.module != null && list.running == null -> later()
+            else -> moveTaskToBack(true)
+        }
     }
 
     // ---------------- setup + launch ----------------
@@ -264,13 +270,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         sessions[tab]?.let { attach(it) } ?: restart(tab)
     }
 
+    /** Shows [s]; under Settings, if that's open, which stays: the user is still in it. */
     private fun attach(s: TerminalSession) {
-        closeSettings()
         setupPane.visibility = View.GONE
         terminal.visibility = View.VISIBLE
         sessions.values.forEach { it.updateTerminalSessionClient(this) }
         terminal.attachSession(s)
-        if (hasWindowFocus()) showKeyboard()
+        if (hasWindowFocus() && settings == null) showKeyboard()
     }
 
     /**
@@ -334,8 +340,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         })
         // Finished: just Done. Unfinished: leave it for later, or don't want it after all.
         if (module != null && list.running == null) {
-            if (list.complete) button("Done") { back(); offerRestart(module) }
-            else { button("Turn off") { turnOff(module) }; button("Later") { back() } }
+            if (list.complete) button("Done") { back(); offerRestart() }
+            else { button("Turn off") { turnOff(module) }; button("Later") { later() } }
         }
         terminal.visibility = View.INVISIBLE
         setupPane.visibility = View.VISIBLE
@@ -382,9 +388,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     }
 
     private fun menu(anchor: View) = PopupMenu(this, anchor).apply {
-        // While setup's checklist shows, only what can't get in its way: Stop, and starting over.
+        // While setup's checklist shows, only what can't get in its way: Quit, and starting over.
         if (settingUp) {
-            menu.add("Stop").setOnMenuItemClickListener { stop(applicationContext); true }
+            menu.add("Quit").setOnMenuItemClickListener { stop(applicationContext); true }
             menu.add("Reinstall sandbox").setOnMenuItemClickListener { confirmReinstall(); true }
             return@apply
         }
@@ -393,7 +399,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         menu.add("Restart ${shown.title}").setOnMenuItemClickListener { restart(shown); true }
         recentSessions(menu)
         menu.add("Settings").setOnMenuItemClickListener { openSettings(); true }
-        menu.add("Stop").setOnMenuItemClickListener { stop(applicationContext); true }
+        menu.add("Quit").setOnMenuItemClickListener { stop(applicationContext); true }
     }.show()
 
     /** ⋮ → Recent sessions: Claude's past conversations, newest first, one tap to pick one up in the Claude tab. */
@@ -420,13 +426,22 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         if (settings != null) return
         settings = Settings(this, sandbox).also { root.addView(it.view) }
         window.insetsController?.hide(WindowInsets.Type.ime())
+        covered(true)
     }
 
-    /** Back to whatever Settings covered: on Back, or when what was chosen there needs the screen. */
+    /** Back to whatever Settings covered: on Back, or when a checklist or the log needs the screen. */
     internal fun closeSettings() {
         root.removeView(settings?.view ?: return)
         settings = null
+        covered(false)
         if (terminal.isShown && hasWindowFocus()) showKeyboard()
+    }
+
+    /** What Settings covers, while it's open: out of reach of a hardware keyboard and of TalkBack, which only find Settings. */
+    private fun covered(yes: Boolean) = (root.getChildAt(0) as ViewGroup).run {
+        importantForAccessibility = if (yes) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        descendantFocusability = if (yes) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        if (yes) findFocus()?.clearFocus()   // the terminal's: it can only go to Settings now
     }
 
     /** Settings → Reinstall sandbox, once the user agrees: it deletes a lot, and one mis-tap shouldn't. */
@@ -463,7 +478,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     // ---------------- modules (see module/Module.kt) ----------------
 
     /**
-     * Settings, a module's switch off (or on with its checklist unfinished): on, and its checklist, which
+     * Settings, a module that's off (or its Finish setup): on, and its checklist, which
      * installs what it needs and asks for what only the user can grant. Done rows are ticked.
      */
     internal fun turnOn(module: Module) {
@@ -475,15 +490,14 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     }
 
     /**
-     * Claude reads its brief when it starts, so it learns of a module turned on (its list done) or off
-     * then. The same question either way, as on iOS.
+     * Claude reads its brief when it starts, so it learns of a module turned on (its list done) or off, or a
+     * choice of one, only then. The same question for each.
      */
-    internal fun offerRestart(module: Module, chosen: String? = null) {
+    internal fun offerRestart() {
         AlertDialog.Builder(this)
-            .setTitle(chosen?.let { "${module.title}: $it" } ?: "${module.title} is ${if (Modules.isOn(this, module)) "on" else "off"}")
-            .setMessage("Claude finds out when it next starts. Restart Claude now? " +
-                (module.restart ?: "That ends this conversation; claude --continue picks it up again."))
-            .setPositiveButton("Restart Claude") { _, _ -> restart(Tab.Claude) }
+            .setTitle("Restart Claude?")
+            .setMessage("It takes effect when Claude restarts; this conversation stays in ⋮ → Recent sessions.")
+            .setPositiveButton("Restart") { _, _ -> restart(Tab.Claude) }
             .setNegativeButton("Later", null)
             .show()
     }
@@ -492,6 +506,14 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     private fun back() {
         checklist = null
         current?.let(::attach) ?: show(shown)
+    }
+
+    /** Later, or Back, on a module's checklist: back to Settings, where it was turned on. */
+    private fun later() {
+        val done = checklist?.complete == true
+        openSettings()   // first, so the terminal coming back under it doesn't raise the keyboard
+        back()
+        if (done) offerRestart()
     }
 
     /** Settings, a module's switch on, or its checklist's Turn off: off, and if the user says so, its downloads deleted too. */
@@ -514,10 +536,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         val sandbox = sandbox
         val app = applicationContext
         Modules.set(app, module, false)
-        if (checklist?.module === module) back()
+        if (checklist?.module === module) later()
         if (!delete) {
             busy.set(false)
-            return offerRestart(module)
+            return offerRestart()
         }
         setupLog.setLength(0)
         log("turning off ${module.title} and deleting its files…")
@@ -526,7 +548,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             try {
                 module.deleteDownloads(app, sandbox, ::log)
                 log("done")
-                main.post { ui?.run { back(); offerRestart(module) } }
+                main.post { ui?.run { back(); offerRestart() } }
             } catch (e: Exception) {
                 Log.e(TAG, "couldn't delete ${module.title}'s files", e)
                 log("failed: ${e.message}")
@@ -654,7 +676,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         val what = tab.noun
         val how = when {
             status == 0 -> "exited"
-            status < 0 -> "was stopped"   // killed by a signal: Stop, Restart, or Android
+            status < 0 -> "was stopped"   // killed by a signal: Quit, Restart, or Android
             else -> "exited with code $status"
         }
         val notice = "\u001b[?1049l\u001b[0m\u001b[?25h\u001b[2J\u001b[H$what $how. Press Enter to start it again.\r\n"
@@ -816,7 +838,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
         /**
          * Ends both sessions, whatever modules are running (the phone screen, the offline model's bridge), the
-         * keep-alive service and the app: ⋮ → Stop, or the notification's Stop.
+         * keep-alive service and the app: ⋮ → Quit, or the notification's Stop.
          */
         fun stop(ctx: Context) {
             main.post {

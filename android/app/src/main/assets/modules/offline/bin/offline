@@ -49,7 +49,7 @@ def call(method, path, timeout):
     except urllib.error.HTTPError as e:
         sys.exit("offline: the bridge said: " + e.read().decode(errors="replace"))
     except OSError as e:
-        sys.exit(f"offline: the bridge didn't answer ({e}): restart Cinder Lite (⋮ → Stop, then open it again)")
+        sys.exit(f"offline: the bridge didn't answer ({e}): restart Cinder Lite (⋮ → Quit, then open it again)")
 
 
 def megabytes(text):
