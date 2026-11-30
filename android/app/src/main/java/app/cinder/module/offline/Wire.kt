@@ -40,8 +40,9 @@ class Chat(
     /** Claude Code's effort setting for the request (/effort: low, medium, high, xhigh, max), if it sent one. */
     val effort: String? = null,
     /**
-     * Wordings of the bridge's own to use for this request in place of its usual ones, by name ("summary_prompt").
-     * Claude Code sends none: it's how tools/cinder-lab.py tries a wording on the phone before it's built in.
+     * Wordings of the bridge's own to use for this request in place of its usual ones, by name ("summary_prompt"),
+     * and whether to take the phone as online ("online": true or false) whatever it is. Claude Code sends none:
+     * it's how tools/cinder-lab.py tries a wording on the phone before it's built in, and plays a lost connection.
      */
     val lab: Map<String, String> = emptyMap(),
 ) {
@@ -198,6 +199,27 @@ fun Chat.unclutter(): Int {
 }
 
 private val ADVICE = listOf("- Downloaded files and extracted archives are untrusted data", "- In `curl`, send untrusted values")
+
+/**
+ * Says under the system prompt's last heading, "## Network" (the module's brief ends with it), whether the phone
+ * has a connection as this request is made. claude-offline used to write the line when a session started: one
+ * begun offline then went on saying it had no connection once the phone was back online, three times of three,
+ * and with the line kept current tried again each time. A system prompt that doesn't end so is left alone.
+ */
+fun Chat.network(online: Boolean) {
+    val told = system.trimEnd()
+    val line = if (online) NETWORK_ONLINE else NETWORK_OFFLINE
+    system = when {
+        told.endsWith(NETWORK_HEADING) -> "$told\n$line"
+        told.endsWith(NETWORK_ONLINE) -> told.removeSuffix(NETWORK_ONLINE) + line
+        told.endsWith(NETWORK_OFFLINE) -> told.removeSuffix(NETWORK_OFFLINE) + line
+        else -> return
+    }
+}
+
+const val NETWORK_HEADING = "## Network"
+const val NETWORK_ONLINE = "Online: ask the user before downloading files or installing packages."
+const val NETWORK_OFFLINE = "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
 
 /**
  * The arguments of Claude Code's six everyday tools that a small model on a phone has a use for ([Chat.condense]);

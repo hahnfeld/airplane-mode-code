@@ -716,7 +716,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   Google asks for with this model: sections headed `##`, under 150 words, saying what to do and not
   what not to. What it is, where it works and what's installed; to act through tools, one a turn, and
   go on to the next while work remains; to answer in plain text and never through a command; and one
-  line on the network, by whether the phone had a connection when the session started. It was set
+  line on the network, which the app writes into every request by whether the phone has a
+  connection then. (Written once, when a session started, it left a session begun offline saying
+  it had no connection after the phone was back online: it wouldn't try the network again until
+  asked whether it had one. Three times of three; with the line kept current, it tried each time.) It was set
   against a longer one of ours on the phone, task by task (`tools/cinder-lab.py`), and did better: 15
   of 16 against 7 of 8, in fewer turns, with no call it had no use for. Modules' own instructions
   (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands. Nor is it told

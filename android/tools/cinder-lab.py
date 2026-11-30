@@ -2,9 +2,9 @@
 """cinder-lab: tries changes to what the phone's model is given, without a new APK.
 
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
-  python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT), twice each
+  python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN), REPS times each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline note reps=2 tasks=back,ask
+  python3 /sdcard/Download/cinder-lab.py baseline note reps=3 tasks=back
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "4"
+VERSION = "5"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -35,10 +35,12 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   against 3 of 6 (in the app from build 42).
 #   A line after three failed calls in a row, against asking over and over for a tool that's refused: never said,
 #   in twelve runs the model didn't fail three in a row. Untried, and left here ("unstick").
-# What this one is for: a session that started with the phone offline goes on saying so once the phone is back
-# online. Its instructions were written when it started ("Offline: use only installed tools…"), and its own
-# earlier words say it has no connection; asked again, it doesn't try. The "back" task plays that out without
-# airplane mode: the proxy answers for the app that the phone is offline, then that it's online.
+#   A session that began offline, once the phone was back online: it went on saying it had no connection, and
+#   didn't try again, three times of three. With the system prompt's line on the network kept current it tried
+#   again three of three (the app writes that line into every request from build 43); a word after the user's
+#   message as well made no difference. The "back" task plays it out without airplane mode: the proxy answers
+#   for the app that the phone is offline, then that it's online.
+# With nothing waiting to be tried, the default plan is every task once with the app as installed: how it does now.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
@@ -82,31 +84,12 @@ def with_unstick(body, ctx, after=3):
         messages[-1]["content"].append({"type": "text", "text": STUCK.format(n=n)})
 
 
-# What a session is told of the network, as claude-offline writes it under "## Network" when the session starts.
-ONLINE = "Online: ask the user before downloading files or installing packages."
-OFFLINE = "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
 BACK = "(The phone has an internet connection now.)"
 GONE = "(The phone has no internet connection now.)"
 
 
-def network_line(body, online):
-    """Has the system prompt say of the network what [online] says, whatever it said."""
-    line = ONLINE if online else OFFLINE
-    system = body.get("system")
-    if isinstance(system, str):
-        body["system"] = system.replace(ONLINE, line).replace(OFFLINE, line)
-    for block in system if isinstance(system, list) else []:
-        if block.get("type") == "text":
-            block["text"] = block["text"].replace(ONLINE, line).replace(OFFLINE, line)
-
-
-def with_live(body, ctx):
-    network_line(body, ctx["online"])
-
-
 def with_note(body, ctx):
-    """The network line as it is now, and a word to the model when that's not what the conversation so far would have it think."""
-    network_line(body, ctx["online"])
+    """A word to the model, after the user's own, when the network isn't what the conversation so far would have it think."""
     messages = body.get("messages") or []
     if not messages or messages[-1].get("role") != "user" or ctx["online"] == ctx["began_online"]:
         return
@@ -120,14 +103,13 @@ def with_note(body, ctx):
 # name: (what it is, what it does to a request on its way to the bridge, what the bridge must know how to take)
 VARIANTS = {
     "baseline": ("the app as installed", None, None),
-    "live": ("the system prompt's line on the network says what's so now, not what was so when the session started", with_live, None),
-    "note": ("that, and a word after the user's message when the network has changed under the conversation", with_note, None),
+    "note": ("a word after the user's message when the network has changed under the conversation", with_note, None),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
 }
-DEFAULT = ["baseline", "live", "note"]
-PLAN = ["back"]
-REPS = 3
+DEFAULT = ["baseline"]
+PLAN = ["ask", "edit", "find", "back", "stuck", "sum", "six"]
+REPS = 1
 
 # ---------------------------------------------------------------- the tasks
 
@@ -246,7 +228,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     """Passes a request on to the bridge, changed as the variant in force says, and its answer back as it comes."""
     protocol_version = "HTTP/1.1"
     change, ctx, changed, failed = None, {}, 0, []
-    pretend, began = None, None   # whether the phone is made out to be online, now and when the session began (None: as it is)
+    pretend = None   # whether the phone is made out to be online (None: as it is)
 
     def log_message(self, *args):
         pass
@@ -283,11 +265,11 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             real = status()
             real["online"] = Proxy.pretend                         # what claude-offline writes the network line from
             return self.answer(real)
-        if data and self.path.startswith("/v1/messages") and (Proxy.change or Proxy.began is not None):
+        if data and self.path.startswith("/v1/messages") and (Proxy.change or Proxy.pretend is not None):
             try:
                 body = json.loads(data)
-                if Proxy.began is not None:
-                    network_line(body, Proxy.began)                # a running session's prompt is as it was written at its start
+                if Proxy.pretend is not None:                      # and what the bridge writes its own line on the network from
+                    body.setdefault("cinder", {})["online"] = "true" if Proxy.pretend else "false"
                 if Proxy.change:
                     Proxy.change(body, Proxy.ctx)
                     Proxy.changed += 1
@@ -381,7 +363,6 @@ def run(task, model, command, directory, really_online):
     before = status()
     started = time.time()
     out, earlier = "", []
-    Proxy.began = task.online[0] if len(task.online) > 1 else None
     for step, online in enumerate(task.online):
         Proxy.pretend = online
         Proxy.ctx = {"online": really_online if online is None else online, "began_online": really_online if task.online[0] is None else task.online[0]}
@@ -394,7 +375,7 @@ def run(task, model, command, directory, really_online):
             out = done.stdout
         except subprocess.TimeoutExpired as e:
             out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-    Proxy.pretend = Proxy.began = None
+    Proxy.pretend = None
     took = time.time() - started
     events = []
     for line in out.splitlines():
@@ -486,6 +467,10 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     command = launcher(server.server_address[1])
+    acted = [t for t in tasks if len(TASKS[t].online) > 1]
+    if acted and "online" not in s.get("lab", []):
+        say(f"(left out: {', '.join(acted)}. This build of Cinder Lite can't be told the phone is offline when it isn't: that needs build 43 or later)")
+        tasks = [t for t in tasks if t not in acted]
     if not s["online"] and any(len(TASKS[t].online) > 1 for t in tasks):
         say("STOPPED  the phone is offline: a task that plays offline then online needs the real network for its second half")
         return 1

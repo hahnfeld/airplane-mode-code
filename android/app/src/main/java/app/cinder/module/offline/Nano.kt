@@ -426,7 +426,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             // Those of them that have been set, as against left at their defaults.
             .put("settings_set", JSONArray(SETTINGS.keys.filter { prefs(ctx).contains("offline.$it") }))
             // The wordings a request may bring its own of ([Chat.lab]), for tools/cinder-lab.py to know what it can try.
-            .put("lab", JSONArray(listOf("summary_prompt")))
+            .put("lab", JSONArray(listOf("summary_prompt", "online")))
             .put("last_request", lastRequest ?: JSONObject.NULL).put("last_trimmed", lastTrimmed ?: JSONObject.NULL)
             .put("requests", answered.get()).put("requests_trimmed", cutDown.get())
             .put("summaries", summaries.get()).put("last_summary", lastSummary ?: JSONObject.NULL)
@@ -465,6 +465,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val model = (Which.named(chat.model) ?: latest ?: preferred())?.let { model(it) } ?: return estimate(chat)
         condense(chat)
         chat.unclutter()
+        chat.network(chat.lab["online"]?.toBooleanStrictOrNull() ?: online())
         return count(model, request(chat, model, native(model), 256)) ?: estimate(chat)
     }
 
@@ -520,6 +521,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val native = native(model)
         condense(chat)
         val advice = chat.unclutter()
+        val toldOnline = chat.lab["online"]?.toBooleanStrictOrNull() ?: online()
+        chat.network(toldOnline)
         if (setting("notes") == "first") chat.asidesFirst()
         // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
         val received = estimate(chat)
@@ -580,7 +583,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 val began = System.currentTimeMillis()
                 val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising }, again = empties == 0)
                 return record(chat, which, received, turns, sent, limit, firstWord, System.currentTimeMillis() - began, reply.written, summarising,
-                    thinking, reply.thoughts, empties, advice, busies)
+                    thinking, reply.thoughts, empties, advice, busies, toldOnline)
             } catch (e: Empty) {
                 empties++
                 emptyReplies.incrementAndGet()
@@ -759,10 +762,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * was given: this is where the difference can be seen.
      */
     private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long,
-                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int, advice: Int, busies: Int) {
+                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int, advice: Int, busies: Int, toldOnline: Boolean) {
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
-            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length).put("advice_chars", advice).put("busy_retries", busies)
+            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length).put("advice_chars", advice).put("busy_retries", busies).put("told_online", toldOnline)
             .put("tools_tokens", models[which]?.let { toolTokens(it, chat.tools, native(it)) } ?: JSONObject.NULL)
             .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
             .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })
