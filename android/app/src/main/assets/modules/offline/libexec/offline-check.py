@@ -5,9 +5,9 @@ Run it in the Shell tab and stay on Cinder Lite: the model only answers while th
   offline check           every check, on the model a session would start on
   offline check MODEL     on another model, by its name in offline status (fast-preview…)
   offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction)
-  offline check six       only Claude Code reading six files across a compaction, six times over: twice each
-                          with the model at its own temperature, at 0.2 and at 0, to see what steadier
-                          sampling does (at 0 the two runs should come out the same)
+  offline check six       only Claude Code reading six files across a compaction, six times over, at the
+                          temperature it went wrong at (0.2): three with Claude Code's notes and re-attached
+                          files after what a turn says, as it sends them, and three with them ahead of it
   offline check empty     only the hunt for a reply of nothing: Claude Code reads six files, up to three
                           times over, and the request the model answers with nothing is given to it again,
                           as it was and changed, to see what makes it answer
@@ -381,12 +381,17 @@ def main():
 
     if sixes:
         # One setting, tried at several values on the same task: what's set side by side changes with what's in question.
-        key, ways = "temperature", (("auto", "the model's own temperature"), ("0.2", "temperature 0.2"), ("0", "temperature 0"))
-        say(f"\nSix files across a compaction, twice each way (a minute or two a time)")
+        # (At temperature 0.2 the model twice stopped a file short after the compaction, where at its own and at 0 it didn't.)
+        fixed = {"temperature": "0.2"}
+        key, ways = "asides", (("asis", "asides after, as Claude Code sends them"), ("first", "asides first"))
+        say(f"\nSix files across a compaction, three times each way, with {', '.join(f'{k} {v}' for k, v in fixed.items())} (a minute or two a time)")
         was = s0["settings"].get(key, ways[0][0])
+        held = {k: s0["settings"].get(k, "auto") for k in fixed}
         runs = {value: [] for value, _ in ways}
         try:
-            for attempt in range(2):
+            for k, v in fixed.items():
+                setting(k, v)
+            for attempt in range(3):
                 for value, label in ways:
                     setting(key, value)
                     before, after, result, events, took = six()
@@ -405,14 +410,21 @@ def main():
                          f"{len(calls)} calls" + (f" ({', '.join(other)} among them)" if other else "")) +
                          (f", answered nothing {empty} time{'' if empty == 1 else 's'}" if empty else "") +
                          ("" if len(words) == 6 else f": \"{' '.join(answer.split())[:110]}\""))
+                    if result is not None and len(words) < 6:
+                        # What the model had to go on after the compaction: the summary it wrote itself.
+                        say("      the summary it was working from:")
+                        for line in ((after.get("last_summary") or {}).get("text") or "(not kept)").splitlines():
+                            say("        " + line[:200])
         finally:
             setting(key, was)
+            for k, v in held.items():
+                setting(k, v)
         for value, label in ways:
             done6 = sum(1 for r in runs[value] if r[0] == 6)
             same = len(set(runs[value])) == 1
             mark("note", f"{label}", f"all six code words {done6} of {len(runs[value])} times; "
                  f"calls other than Read {sum(r[3] for r in runs[value])}, replies of nothing {sum(r[4] for r in runs[value])}; "
-                 f"the two runs {'went the same way' if same else 'differed'}")
+                 f"the runs {'went the same way' if same else 'differed'}")
         return done()
 
     if hunt:

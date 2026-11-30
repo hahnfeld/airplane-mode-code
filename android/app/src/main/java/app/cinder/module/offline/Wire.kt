@@ -337,6 +337,25 @@ fun Chat.resultLast(): Chat? {
     return copy
 }
 
+/**
+ * Puts Claude Code's asides ahead of what each turn says: its note on where it's running, and the files it
+ * re-attaches after a compaction. As Claude Code sends them they come after, so that the result of the call
+ * the model just made is followed by tens of thousands of characters of files it read before, and a question
+ * by a note on the operating system; what the model reads last is then not what it's to answer. Says how many
+ * turns were put in order.
+ */
+fun Chat.asidesFirst(): Int {
+    var moved = 0
+    for (turn in turns) {
+        if (!turn.user) continue
+        val (asides, said) = turn.pieces.partition { it.aside() }
+        if (asides.isEmpty() || said.isEmpty() || turn.pieces.take(asides.size) == asides) continue
+        turn.pieces.clear(); turn.pieces += asides; turn.pieces += said
+        moved++
+    }
+    return moved
+}
+
 /** A copy with [line] at the very end of the last turn. */
 fun Chat.closedWith(line: String): Chat = copy().also { it.turns.lastOrNull()?.takeIf { t -> t.user }?.pieces?.add(Piece.Text(line)) }
 

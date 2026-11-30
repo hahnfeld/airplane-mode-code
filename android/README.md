@@ -750,7 +750,12 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   `offline set tools native|text|auto` picks. Claude Code names no sampling temperature, which
   leaves the model at its own; `offline set temperature 0` (or any number to 1) sets one, and
   `offline check six` sets the model's own, 0.2 and 0 side by side. Google's advice for choosing
-  tools on the phone is 0, and nothing over 0.4. It's shown six of Claude Code's tools (Bash, Read,
+  tools on the phone is 0, and nothing over 0.4. (On the six-file task, the model's own and 0 both
+  finished twice of twice, and 0.2 neither time: after the compaction it stopped a file short.)
+  `offline set asides first` puts Claude Code's own notes and the files it re-attaches after a
+  compaction ahead of what a turn says, where Claude Code sends them after it, so that what the
+  model reads last is the result of the call it just made; `offline check six` sets the two side by
+  side at that temperature. It's shown six of Claude Code's tools (Bash, Read,
   Edit, Write, Glob, Grep), each with a short description and only the arguments a phone has a use
   for: Claude Code's Grep takes fifteen, and its Bash can run in the background or outside the
   sandbox, all of it description the model would read on every turn. `offline set toolset core`

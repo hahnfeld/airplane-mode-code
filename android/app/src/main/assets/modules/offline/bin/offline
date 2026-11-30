@@ -22,6 +22,8 @@ It answers while the user has Offline Model on (⋮ → Modules) and Cinder Lite
                                                   /effort (high and above), always, or never
                           caching auto|off        whether AICore keeps its reading of the system prompt and
                                                   tools between requests, where the model can (not with thinking)
+                          asides asis|first       where Claude Code's own notes and re-attached files go in a turn:
+                                                  after what the turn says, as it sends them, or ahead of it
                           temperature auto|0..1   how freely the model picks its words: its own default, or a number
                                                   (0 is the same answer every time; Google suggests 0 to 0.2 for tools)
                           images auto|off         whether pictures in a conversation are given to the model

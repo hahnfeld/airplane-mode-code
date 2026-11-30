@@ -337,6 +337,8 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     private val emptyReplies = java.util.concurrent.atomic.AtomicInteger()
     /** How often AICore has said it was busy (its quota for the app) and been asked again, since the app started. */
     private val busyReplies = java.util.concurrent.atomic.AtomicInteger()
+    /** The last summary the model wrote for Claude Code, as it wrote it: what `offline check six` shows of a task that then went wrong. */
+    @Volatile private var lastSummaryText = ""
 
     /**
      * Has AICore load [model] now, so that a session's first request isn't the one that waits for it
@@ -501,6 +503,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val native = native(model)
         condense(chat)
         val advice = chat.unclutter()
+        if (setting("asides") == "first") chat.asidesFirst()
         // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
         val received = estimate(chat)
         val turns = chat.turns.size
@@ -668,6 +671,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         if (summarised != null && whole != null) {
             // Asked for a summary, a call is no answer: it's dropped, and what the model wrote stands.
             calls.clear()
+            lastSummaryText = whole.toString().trim().take(1500)
             reply.text(summarised.summary(whole.toString().ifBlank { "(The on-device model wrote no summary.)" }))
         }
         // The model sometimes stops without a word or a call. Where that was found (offline check empty) it
@@ -752,7 +756,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             .put("asked_again", empties).put("images", chat.turns.flatMap { it.pieces }.count { it is Piece.Image })
             .put("prefix_cache", !thinking && Feature.PREFIX_CACHING in (models[which]?.features ?: emptySet()) && setting("caching") != "off")
         answered.incrementAndGet()
-        if (summary) { summaries.incrementAndGet(); lastSummary = entry }
+        if (summary) { summaries.incrementAndGet(); lastSummary = entry.put("text", lastSummaryText) }
         lastRequest = entry
         if (chat.trimmed.any) { cutDown.incrementAndGet(); lastTrimmed = entry }
     }
@@ -1141,6 +1145,9 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
             "thinking" to listOf("effort", "on", "off"),
             // Whether AICore keeps its reading of the system prompt and tools between requests, where the model can.
             "caching" to listOf("auto", "off"),
+            // Where Claude Code's asides (its note on where it's running, files re-attached after a compaction) go
+            // in a turn: after what the turn says, as it sends them, or ahead of it ([Chat.asidesFirst]).
+            "asides" to listOf("asis", "first"),
             // The model's sampling temperature: its own (auto), or a number from 0 to 1.
             "temperature" to listOf("auto"),
             // Whether pictures in a conversation go to the model, or a line saying one was there.
