@@ -88,7 +88,7 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation(libs.termux.terminal.view)
-    // Phone Use: adb-shell access through the Shizuku app (⋮ → Shizuku); see module/phone/ShizukuBridge.
+    // Phone Use: adb-shell access through the Shizuku app; see module/phone/ShizukuBridge.
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     // Offline Model: Gemini Nano through Android's AICore (see module/offline/Nano). Google's ML Kit Prompt API,

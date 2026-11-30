@@ -333,7 +333,7 @@ class Nano(
             Prepared.READY -> "made ready on asking at $at, with the phone ${if (wasOnline) "online" else "OFFLINE"}: $fetched"
             // (Whether AICore goes on fetching a download this let go of, only its own word afterwards can show.)
             Prepared.TOO_BIG -> "a real download ($fetched, asked at $at, and let go of; AICore then said " +
-                "\"${STATUS[availability(which)]}\"): ⋮ → Offline Model → Get… starts it"
+                "\"${STATUS[availability(which)]}\"): ⋮ → Settings → Offline Model → Get… starts it"
             Prepared.FAILED -> "asking at $at didn't make it ready, with the phone ${if (wasOnline) "online" else "offline"}: $fetched"
         }).apply()
         return result
@@ -548,7 +548,7 @@ class Nano(
             ?: latest?.takeIf { model(it) != null } ?: preferred() ?: Which.default
         // (Not an error Claude Code tries again by itself: asking again won't make the model ready.)
         val model = model(which) ?: return reply.error("invalid_request_error", "${which.label} isn't ready on this phone " +
-            "(AICore says: ${STATUS[availability(which)]}). /model lists the models that are; ⋮ → Offline Model → Get… downloads one.")
+            "(AICore says: ${STATUS[availability(which)]}). /model lists the models that are; ⋮ → Settings → Offline Model → Get… downloads one.")
         // Claude Code compacting the conversation: a job cut down to this model's size ([Chat.summarise]).
         val summarising = chat.summarise(SUMMARY_WORDS)
         val native = native(model)

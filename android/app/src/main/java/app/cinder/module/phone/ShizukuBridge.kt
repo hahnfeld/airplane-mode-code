@@ -476,7 +476,7 @@ object ShizukuBridge {
     /** The bound [ShellService], binding it (and asking for Shizuku permission) if needed. */
     private fun connect(ctx: Context): IShellService {
         synchronized(binding) {
-            check(server != null) { "Phone Use is off. Turn it on in Cinder Lite: ⋮ → Modules → Phone Use" }
+            check(server != null) { "Phone Use is off. Turn it on in Cinder Lite: ⋮ → Settings → Phone Use" }
             // Shizuku hands its connection to an app when the app comes to the front, so after Shizuku
             // starts, Cinder Lite picks it up once the user switches away and back.
             if (!isRunning()) error("Shizuku isn't running. Start it in the Shizuku app. If it's already running, " +

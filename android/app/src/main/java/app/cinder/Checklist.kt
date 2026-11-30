@@ -2,12 +2,14 @@ package app.cinder
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -38,6 +40,35 @@ class Step private constructor(
 
         fun ask(title: String, button: String, detail: String? = null, optional: Boolean = false, done: () -> Boolean,
                 act: (Activity) -> Unit) = Step(title, detail, done, null, false, button, act, optional)
+    }
+}
+
+/**
+ * What a module connects, drawn over its checklist: [nodes] (glyphs) in a row, each joined to the next
+ * by a line, dim and broken until step `links[i]` is done, then whole and lit, with the node after it.
+ */
+class Diagram(val nodes: List<Int>, val links: List<Int>) {
+    fun view(activity: Activity, done: List<Boolean>) = LinearLayout(activity).apply {
+        // In dp, not sp, like a picture: a large font doesn't push it off the screen.
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        gravity = Gravity.CENTER
+        setPadding(0, dp(4), 0, dp(12))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS   // the rows say it in words
+        nodes.forEachIndexed { i, glyph ->
+            val lit = i == 0 || done[links[i - 1]]
+            val ink = if (lit) Checklist.ORANGE else DIM
+            if (i > 0) addView(View(activity).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.LINE
+                    setStroke(dp(2), ink, if (lit) 0f else dp(4).toFloat(), dp(4).toFloat())
+                }
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(6); marginEnd = dp(6) })
+            addView(ImageView(activity).apply { setImageResource(glyph); setColorFilter(ink) }, LinearLayout.LayoutParams(dp(32), dp(32)))
+        }
+    }
+
+    private companion object {
+        val DIM = Color.rgb(0x5A, 0x55, 0x4D)
     }
 }
 
@@ -113,10 +144,11 @@ class Checklist(
         main.postDelayed({ redrawing = false; changed() }, 300)
     }
 
-    /** Draws the list into [into]: a row per step, its state, and the current row's detail and buttons. */
+    /** Draws the list into [into]: the module's diagram, a row per step, its state, and the current row's detail and buttons. */
     fun render(activity: Activity, into: LinearLayout, sp: (Float) -> Int) {
         into.removeAllViews()
         val done = steps.map { it.done() }
+        module?.diagram?.let { into.addView(it.view(activity, done)) }
         val next = next(done)
         steps.forEachIndexed { i, step ->
             val current = step === next

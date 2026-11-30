@@ -293,7 +293,7 @@ def bridge():
             env = dict(line.strip().split("=", 1) for line in f if "=" in line)
         return env["OFFLINE_URL"], env["OFFLINE_TOKEN"]
     except (OSError, KeyError):
-        sys.exit("cinder-lab: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite")
+        sys.exit("cinder-lab: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart Cinder Lite")
 
 
 def status():

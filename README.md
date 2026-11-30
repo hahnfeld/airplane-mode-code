@@ -37,8 +37,8 @@ anything Claude Code supports, under Anthropic's terms, just as on a laptop:
 
 ## Modules
 
-Everything beyond running Claude Code is an optional module, off until you check it in
-⋮ → **Modules**.
+Everything beyond running Claude Code is an optional module, off until you turn it on in
+⋮ → **Settings** on Android, ⋮ → **Modules** on iOS.
 
 | Module | What Claude can do | Android | iOS |
 |---|---|---|---|

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """rish: run a command with adb-shell privileges through Shizuku.
 
-Cinder Lite relays it to the Shizuku app while Phone Use is on (⋮ → Modules).
+Cinder Lite relays it to the Shizuku app while Phone Use is on (⋮ → Settings).
   rish                  interactive shell (line-based, no tty)
   rish -c 'command'     run one command
   rish command args...  the same, joined with spaces
@@ -30,7 +30,7 @@ def main():
     try:
         sock.connect("/usr/local/libexec/rish.sock")
     except OSError:
-        sys.stderr.write(me + ": Cinder Lite isn't relaying to Shizuku: Phone Use is off (⋮ → Modules), "
+        sys.stderr.write(me + ": Cinder Lite isn't relaying to Shizuku: Phone Use is off (⋮ → Settings), "
                          "or Cinder Lite isn't running\n")
         return 1
     # Only Cinder Lite itself (the same uid as this sandbox) may answer: it receives the command and

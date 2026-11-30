@@ -1,7 +1,9 @@
 package app.cinder.module.phone
 
 import android.content.Context
+import app.cinder.Diagram
 import app.cinder.MainActivity
+import app.cinder.R
 import app.cinder.Sandbox
 import app.cinder.Step
 import app.cinder.module.Module
@@ -9,13 +11,16 @@ import app.cinder.module.Module
 /**
  * Phone Use: adb-shell access for the sandbox (`rish`, `adb shell`) through the Shizuku app, and the
  * phone screen Claude operates apps on (`phone`). Nothing to download: its helpers run on the base
- * Python, and Shizuku is the user's own app. Its checkbox is the only switch: on, the sandbox has
+ * Python, and Shizuku is the user's own app. Its switch in Settings is the only one: on, the sandbox has
  * Shizuku's adb-shell power and the phone screen; off, neither.
  */
 object PhoneUse : Module {
     override val id = "phone"
     override val title = "Phone Use"
     override val blurb = "use apps on the phone, and adb-shell commands through Shizuku"
+    override val icon = R.drawable.ic_phone_use
+    // Claude, through Shizuku once it's allowed, to the phone once its screen is.
+    override val diagram = Diagram(listOf(R.drawable.ic_terminal, R.drawable.ic_key, R.drawable.ic_phone), listOf(2, 3))
     override val components = listOf(PhoneScreenActivity::class.java, PhoneAccessibility::class.java)
 
     /** Shizuku, its permission, then the accessibility service: the things only the user can do. */

@@ -8,7 +8,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import app.cinder.Diagram
 import app.cinder.MainActivity
+import app.cinder.R
 import app.cinder.Sandbox
 import app.cinder.Step
 import app.cinder.module.Choice
@@ -32,6 +34,9 @@ object OfflineModel : Module {
     override val id = "offline"
     override val title = "Offline Model"
     override val blurb = "run Claude Code on the phone's own model (Gemini Nano), with no network"
+    override val icon = R.drawable.ic_offline_model
+    // Claude Code to AICore once it has a model for the app, and on to the model once one is ready.
+    override val diagram = Diagram(listOf(R.drawable.ic_terminal, R.drawable.ic_phone, R.drawable.ic_offline_model), listOf(0, 1))
 
     private const val TAG = "cinder-offline"
     private const val STATUS = "offline.status"
@@ -49,7 +54,7 @@ object OfflineModel : Module {
 
     // Short lines: it's read on a phone, under the checklist.
     override val summary = "Claude now starts on this phone's own model when the phone has no internet.\n\n" +
-        "• To try it now: ⋮ → Offline Model → Always.\n" +
+        "• To try it now: ⋮ → Settings → Always.\n" +
         "• It's not Claude, and far weaker: best for small, plain tasks.\n" +
         "• It only answers while Cinder Lite is open and on screen.\n" +
         "• /model switches between the phone's models.\n\n" +
@@ -70,17 +75,17 @@ object OfflineModel : Module {
     private const val COULD_NOT_START = 78
     // Not exec: when claude-offline can't start, the app's own "exited" notice would wipe what it said was wrong.
     private const val CLAUDE = "while :; do claude-offline; s=\$?; [ \$s = $COULD_NOT_START ] || exit \$s; " +
-        "printf '\\nPress Enter to try again. The menu (⋮ → Offline Model) chooses when this model is used.\\n'; " +
+        "printf '\\nPress Enter to try again. ⋮ → Settings → Offline Model chooses when this model is used.\\n'; " +
         "read -r _ || exit \$s; done"
 
     private fun use(ctx: Context) = if (prefs(ctx).getString(USE, AUTO) == ALWAYS) ALWAYS else AUTO
 
-    override fun choices(ctx: Context) = listOf("When offline" to AUTO, "Always" to ALWAYS)
-        .map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
+    override fun choices(ctx: Context) = listOf(Triple("When offline", AUTO, R.drawable.ic_when_offline), Triple("Always", ALWAYS, R.drawable.ic_always))
+        .map { (title, value, icon) -> Choice(title, icon, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
         // A model AICore offers this app but hasn't fetched for it: an app has to ask (Google's own
         // sample calls download() on this state), and the checklist only asks when no model is ready.
         states.filterValues { it == FeatureStatus.DOWNLOADABLE || it == FeatureStatus.DOWNLOADING }.keys.map { which ->
-            Choice("Get ${which.label} (not downloaded)", chosen = false, restart = false) { confirmFetch(ctx, which) }
+            Choice("Get ${which.label} (not downloaded)", R.drawable.ic_download, chosen = false, restart = false) { confirmFetch(ctx, which) }
         }
 
     /** A model being fetched, as a line for under the terminal ([status]). */
@@ -136,7 +141,7 @@ object OfflineModel : Module {
     override fun claude(ctx: Context): String? {
         // Why it's the phone's model and not Claude: in a toast, and (since a toast is gone in seconds) for claude-offline to say as it starts.
         val (why, more) = when {
-            use(ctx) == ALWAYS -> "" to "⋮ → Offline Model chooses when this model is used."
+            use(ctx) == ALWAYS -> "" to "⋮ → Settings → Offline Model chooses when this model is used."
             !online(ctx) -> "No internet: " to "No internet, so Claude itself can not work. ⋮ → Restart Claude goes back to it once the phone is online."
             else -> return null
         }
@@ -264,7 +269,7 @@ object OfflineModel : Module {
     /**
      * A model AICore lists as "not downloaded" may be on the phone all the same, waiting only for
      * this app to ask ([Nano.prepare]): asked here, so it's simply there. One that turns out to be a
-     * real download is let go of and not tried again; ⋮ → Offline Model → Get… is the user's to tap.
+     * real download is let go of and not tried again; ⋮ → Settings → Offline Model → Get… is the user's to tap.
      */
     private fun prepare(app: Context) {
         val nano = engine(app)

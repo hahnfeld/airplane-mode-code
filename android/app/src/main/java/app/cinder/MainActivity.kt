@@ -50,7 +50,7 @@ internal fun prefs(ctx: Context) = ctx.getSharedPreferences("cinder", Context.MO
 /**
  * One screen: Claude Code's own TUI in a Termux terminal view, with a row of the keys a phone
  * keyboard lacks. While the sandbox is being set up, or a module turned on, its checklist stands in
- * for the terminal ([Checklist]).
+ * for the terminal ([Checklist]). ⋮ → Settings ([Settings]) covers the whole screen until Back.
  *
  * Two terminals — Claude Code and a shell — each keep their own session; ⋮ switches between them
  * without stopping either. Sessions and setup state live in the companion object, not the
@@ -70,6 +70,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     private lateinit var footer: LinearLayout
     private lateinit var strip: TextView
     private lateinit var ctrlKey: Button
+    private lateinit var root: FrameLayout
+    /** ⋮ → Settings, over everything while it's open. */
+    private var settings: Settings? = null
     private var ctrl = false
     private var fontSize = 0
 
@@ -135,12 +138,15 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             maxLines = 2
             visibility = View.GONE
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(strip, LinearLayout.LayoutParams(-1, -2))
-            addView(keysRow(), LinearLayout.LayoutParams(-1, -2))
-        })
+        root = FrameLayout(this).apply {
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(strip, LinearLayout.LayoutParams(-1, -2))
+                addView(keysRow(), LinearLayout.LayoutParams(-1, -2))
+            })
+        }
+        setContentView(root)
 
         val live = current
         when {
@@ -190,10 +196,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         super.onDestroy()
     }
 
-    /** Keep the session (and the activity) around; back just leaves the app. */
+    /** Back closes Settings; otherwise it just leaves the app, keeping the session (and the activity) around. */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        moveTaskToBack(true)
+        if (settings != null) closeSettings() else moveTaskToBack(true)
     }
 
     // ---------------- setup + launch ----------------
@@ -227,7 +233,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             } catch (e: Exception) {
                 Log.e(TAG, "setup failed", e)
                 log("failed: ${e.message}")
-                log("check the free space, then ⋮ → Reinstall sandbox")
+                log("check the free space, then ⋮ → Settings → Reinstall sandbox")
                 main.post { ui?.showLog() }
             } finally {
                 busy.set(false)
@@ -254,6 +260,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     }
 
     private fun attach(s: TerminalSession) {
+        closeSettings()
         setupPane.visibility = View.GONE
         terminal.visibility = View.VISIBLE
         sessions.values.forEach { it.updateTerminalSessionClient(this) }
@@ -269,7 +276,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && terminal.visibility == View.VISIBLE) showKeyboard()
+        if (hasFocus) settings?.refresh()   // what one of its dialogs, or another app, may have changed
+        if (hasFocus && terminal.visibility == View.VISIBLE && settings == null) showKeyboard()
     }
 
     /** Setup's output on its own, for what has no checklist: a reset, deleting a module's files, a failed start. */
@@ -282,6 +290,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         logView.visibility = View.VISIBLE
         terminal.visibility = View.INVISIBLE
         setupPane.visibility = View.VISIBLE
+        closeSettings()
     }
 
     /** A checklist that logs to setup's log, and waits while a reset or a delete is under way. */
@@ -295,6 +304,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         checklist = list
         list.changed = { ui?.showChecklist() }
         showChecklist()
+        closeSettings()
         list.advance()
     }
 
@@ -376,40 +386,29 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         val other = if (shown == Tab.Claude) Tab.Shell else Tab.Claude
         menu.add(other.title).setOnMenuItemClickListener { show(other); true }
         menu.add("Restart ${shown.title}").setOnMenuItemClickListener { restart(shown); true }
+        recentSessions(menu)
+        menu.add("Settings").setOnMenuItemClickListener { openSettings(); true }
         menu.add("Stop").setOnMenuItemClickListener { stop(applicationContext); true }
-        menu.add("Autocorrect").setCheckable(true).setChecked(autocorrecting(this@MainActivity))
-            .setOnMenuItemClickListener {
-                autocorrect?.forget()
-                prefs(this@MainActivity).edit().putBoolean(AUTOCORRECT, !autocorrecting(this@MainActivity)).apply()
-                true
-            }
-        val on = Modules.enabled(this@MainActivity)
-        val modules = menu.addSubMenu("Modules")
-        for (module in Modules.all) {
-            // Checked once it's on and its checklist is done; until then a tap reopens the checklist.
-            val ready = module in on && module.isReady(this@MainActivity, sandbox)
-            modules.add(module.title).setCheckable(true).setChecked(ready)
-                .setOnMenuItemClickListener { if (ready) turnOff(module) else turnOn(module); true }
-        }
-        // A module's own alternatives (Offline Model: when Claude runs on the phone's model), under its name.
-        for (module in on) {
-            val choices = module.choices(this@MainActivity).ifEmpty { continue }
-            val sub = menu.addSubMenu(module.title)
-            // Its alternatives are one group, of which one is chosen (radio buttons); an action among them (Get…) is plain.
-            val items = choices.map { choice ->
-                choice to sub.add(if (choice.restart) 1 else Menu.NONE, Menu.NONE, Menu.NONE, choice.title).setOnMenuItemClickListener {
-                    if (!choice.chosen) { choice.choose(); if (choice.restart) offerRestart(module, choice.title) }
-                    true
-                }
-            }
-            sub.setGroupCheckable(1, true, true)
-            items.forEach { (choice, item) -> if (choice.restart && choice.chosen) item.isChecked = true }
-        }
-        menu.add("Reinstall sandbox").setOnMenuItemClickListener { confirmReinstall(); true }
     }.show()
 
-    /** ⋮ → Reinstall sandbox, once the user agrees: it deletes a lot, and one mis-tap shouldn't. */
-    private fun confirmReinstall() {
+    /** Where ⋮ → Recent sessions goes: a submenu of [menu], after Restart. Not built yet. */
+    private fun recentSessions(@Suppress("UNUSED_PARAMETER") menu: Menu) {}
+
+    private fun openSettings() {
+        if (settings != null) return
+        settings = Settings(this, sandbox).also { root.addView(it.view) }
+        window.insetsController?.hide(WindowInsets.Type.ime())
+    }
+
+    /** Back to whatever Settings covered: on Back, or when what was chosen there needs the screen. */
+    internal fun closeSettings() {
+        root.removeView(settings?.view ?: return)
+        settings = null
+        if (terminal.isShown && hasWindowFocus()) showKeyboard()
+    }
+
+    /** Settings → Reinstall sandbox, once the user agrees: it deletes a lot, and one mis-tap shouldn't. */
+    internal fun confirmReinstall() {
         if (working) return
         AlertDialog.Builder(this)
             .setTitle("Reinstall sandbox?")
@@ -442,10 +441,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     // ---------------- modules (see module/Module.kt) ----------------
 
     /**
-     * ⋮ → Modules, unchecked (or on with its checklist unfinished): on, and its checklist, which
+     * Settings, a module's switch off (or on with its checklist unfinished): on, and its checklist, which
      * installs what it needs and asks for what only the user can grant. Done rows are ticked.
      */
-    private fun turnOn(module: Module) {
+    internal fun turnOn(module: Module) {
         if (working || settingUp) return
         val app = applicationContext
         Modules.set(app, module, true)
@@ -457,7 +456,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
      * Claude reads its brief when it starts, so it learns of a module turned on (its list done) or off
      * then. The same question either way, as on iOS.
      */
-    private fun offerRestart(module: Module, chosen: String? = null) {
+    internal fun offerRestart(module: Module, chosen: String? = null) {
         AlertDialog.Builder(this)
             .setTitle(chosen?.let { "${module.title}: $it" } ?: "${module.title} is ${if (Modules.isOn(this, module)) "on" else "off"}")
             .setMessage("Claude finds out when it next starts. Restart Claude now? " +
@@ -473,8 +472,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         current?.let(::attach) ?: show(shown)
     }
 
-    /** ⋮ → Modules, unchecked, or its checklist's Turn off: off, and if the user says so, its downloads deleted too. */
-    private fun turnOff(module: Module) {
+    /** Settings, a module's switch on, or its checklist's Turn off: off, and if the user says so, its downloads deleted too. */
+    internal fun turnOff(module: Module) {
         if (working || settingUp) return
         val downloads = module.downloads(sandbox)
         val dialog = AlertDialog.Builder(this)
@@ -555,7 +554,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             .build()
     }.getOrDefault(Typeface.MONOSPACE)
 
-    private fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics).toInt()
+    internal fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics).toInt()
 
     // ---------------- TerminalViewClient ----------------
 
@@ -602,9 +601,16 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         return fix.typed(codePoint)
     }
 
-    /** Claude's prompt gets autocorrect (⋮ → Autocorrect, on by default); the shell never does. */
+    /** Claude's prompt gets autocorrect (⋮ → Settings → Autocorrect, on by default); the shell never does. */
+    internal var autocorrects: Boolean
+        get() = prefs(this).getBoolean(AUTOCORRECT, true)
+        set(on) {
+            autocorrect?.forget()
+            prefs(this).edit().putBoolean(AUTOCORRECT, on).apply()
+        }
+
     private fun corrector(session: TerminalSession): Autocorrect? {
-        if (session !== sessions[Tab.Claude] || !autocorrecting(this)) return null
+        if (session !== sessions[Tab.Claude] || !autocorrects) return null
         return autocorrect ?: Autocorrect(applicationContext) { sessions[Tab.Claude]?.write(it) }.also { autocorrect = it }
     }
     override fun onEmulatorSet() {}
@@ -712,7 +718,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private val sessions = mutableMapOf<Tab, TerminalSession>()
         private var autocorrect: Autocorrect? = null
         private const val AUTOCORRECT = "autocorrect"
-        private fun autocorrecting(ctx: Context) = prefs(ctx).getBoolean(AUTOCORRECT, true)
         private var shown = Tab.Claude
         private val current get() = sessions[shown]
         private var ui: MainActivity? = null
@@ -757,7 +762,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                 val command = if (tab == Tab.Claude) runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command else tab.command
                 sandbox.prootCommand(command)
             } catch (e: Exception) {
-                log("can't start: ${e.message} — try ⋮ → Reinstall sandbox")
+                log("can't start: ${e.message} — try ⋮ → Settings → Reinstall sandbox")
                 main.post { ui?.showLog() }
                 return
             }

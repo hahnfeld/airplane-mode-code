@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import app.cinder.Diagram
 import app.cinder.Sandbox
 import app.cinder.Step
 import app.cinder.prefs
@@ -12,7 +13,7 @@ import app.cinder.module.offline.OfflineModel
 import app.cinder.module.phone.PhoneUse
 
 /**
- * An optional part of Cinder Lite, off until the user turns it on in ⋮ → Modules. The base app runs
+ * An optional part of Cinder Lite, off until the user turns it on in ⋮ → Settings. The base app runs
  * Claude Code; a module adds one kind of reach on top: Phone Use, App Development, Offline Model.
  *
  * Each one is a package under app/cinder/module/ plus a folder under assets/modules/<id>/:
@@ -25,10 +26,12 @@ import app.cinder.module.phone.PhoneUse
 interface Module {
     /** Its folder under assets/modules/, and how settings remember it. */
     val id: String
-    /** Its name in ⋮ → Modules. */
+    /** Its name in ⋮ → Settings. */
     val title: String
-    /** What it lets Claude do, in a few words, for Claude's brief while it's off. */
+    /** What it lets Claude do, in a few words, for Claude's brief while it's off, and under its name in Settings. */
     val blurb: String
+    /** Its glyph in Settings (a res/drawable). */
+    val icon: Int
 
     /**
      * Manifest components only it uses, on only while the module is: an accessibility service the
@@ -51,7 +54,7 @@ interface Module {
      */
     fun onRequest(ctx: Context, name: String, text: String) {}
 
-    // ---- turning it on and off (MainActivity's ⋮ → Modules) ----
+    // ---- turning it on and off (⋮ → Settings) ----
 
     /**
      * What turning it on involves, as the rows of its checklist ([Checklist]): what the app installs
@@ -59,6 +62,9 @@ interface Module {
      * each time it's turned on, so a row that's already done is simply ticked.
      */
     fun steps(ctx: Context, sandbox: Sandbox): List<Step>
+
+    /** What its checklist draws over its rows: what it connects, lit as the rows are done. */
+    val diagram: Diagram? get() = null
 
     /** How to use it, shown once its checklist is done; null if there's nothing to say. */
     val summary: String? get() = null
@@ -103,7 +109,7 @@ interface Module {
     fun claude(ctx: Context): String? = null
 
     /**
-     * Its own entries, listed under its name in the ⋮ menu while it's on. Asked on the main thread.
+     * Its own entries, listed under it in ⋮ → Settings while it's on. Asked on the main thread.
      * Mostly alternatives, one of them in force, which take effect when Claude next starts: the app
      * offers to restart it. One with [Choice.restart] false is something to do, there and then.
      */
@@ -111,14 +117,14 @@ interface Module {
 }
 
 /**
- * One of a module's entries in the ⋮ menu: its label, whether it's the alternative in force, and
+ * One of a module's entries in Settings: its label and glyph, whether it's the alternative in force, and
  * choosing it. [restart] says the choice only counts once Claude starts again; false for an action.
  */
-class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true, val choose: () -> Unit)
+class Choice(val title: String, val icon: Int, val chosen: Boolean, val restart: Boolean = true, val choose: () -> Unit)
 
 /** The modules, which are on, and switching them. */
 object Modules {
-    /** In the order ⋮ → Modules lists them. */
+    /** In the order Settings lists them. */
     val all: List<Module> = listOf(PhoneUse, AppDevelopment, OfflineModel)
 
     private const val KEY = "modules"

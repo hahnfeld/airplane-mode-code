@@ -1,5 +1,5 @@
 #!/bin/sh
-# adb shim: `adb shell …` runs through rish (Shizuku, turned on in Cinder Lite's ⋮ menu). Anything
+# adb shim: `adb shell …` runs through rish (Shizuku, turned on in Cinder Lite's ⋮ → Settings). Anything
 # else goes to the real adb client if android-tools is installed.
 if [ "$1" = "shell" ]; then
   shift

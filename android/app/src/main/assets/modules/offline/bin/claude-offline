@@ -6,7 +6,7 @@
 # A first word that names one of AICore's models picks it (offline status lists them: full,
 # fast-preview…). Otherwise it's the one /model last saved; failing that the one offline set model
 # names, or Google's default if it has room. /model switches between them once it's running.
-# The Claude tab runs this by itself when the phone has no internet (or always: ⋮ → Offline Model).
+# The Claude tab runs this by itself when the phone has no internet (or always: ⋮ → Settings → Offline Model).
 # Your Claude login isn't used or changed: plain claude is as before.
 me=claude-offline
 bridge=/usr/local/libexec/offline-bridge
@@ -17,7 +17,7 @@ case "$1" in
   -h|--help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;;
 esac
 if [ ! -r "$bridge" ]; then
-  echo "$me: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Modules), or restart Cinder Lite" >&2
+  echo "$me: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart Cinder Lite" >&2
   exit $could_not_start
 fi
 . "$bridge"
@@ -70,7 +70,7 @@ if [ "$state" != ready ]; then
     "$(printf %s "$status" | jq -r '[.models[] | select(.status == "ready") | .word] | join(", ") | if . == "" then "none" else . end')" >&2
   printf %s "$status" | jq -r '.models[] | select(.problem != null) | "  \(.id): \(.problem)"' >&2
   [ "$state" = "not downloaded" ] &&
-    echo "To get it: ⋮ → Offline Model → Get $label, or in the Shell tab: offline download $(of "$model" .word)" >&2
+    echo "To get it: ⋮ → Settings → Offline Model → Get $label, or in the Shell tab: offline download $(of "$model" .word)" >&2
   exit $could_not_start
 fi
 

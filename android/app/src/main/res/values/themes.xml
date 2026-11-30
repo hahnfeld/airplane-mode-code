@@ -5,4 +5,8 @@
         <item name="android:navigationBarColor">#1D1A15</item>
         <item name="android:windowBackground">#15130F</item>
     </style>
+    <!-- Settings' switches and radio buttons, in the app's orange. -->
+    <style name="Theme.Cinder.Settings">
+        <item name="android:colorAccent">#E07A3A</item>
+    </style>
 </resources>

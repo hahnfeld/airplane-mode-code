@@ -73,7 +73,7 @@ the 32-bit proot loader.
 - Two terminals, Claude and a shell, switched from the ⋮ menu without losing either.
 - An extra-keys row for what phone keyboards lack: esc, tab, ⇧tab (Claude Code's permission-mode
   switch), ctrl, arrows, and 🎤 for voice typing through the phone's own speech recognizer.
-- Autocorrect for Claude's prompt (⋮ → Autocorrect, on by default). A terminal takes keys raw, so
+- Autocorrect for Claude's prompt (⋮ → Settings → Autocorrect, on by default). A terminal takes keys raw, so
   the keyboard can't correct them; instead Cinder Lite asks Android's spell checker (the keyboard's
   own, on the phone) about each word as you finish it and fixes clear typos, the way Gboard does.
   Backspace right after a fix undoes it. Only plain words are touched, never commands, paths or
@@ -88,7 +88,7 @@ the 32-bit proot loader.
   install progress, and preinstalls bash, git, ripgrep, Python, Node.js and common tools.
 - Sandbox helper scripts live as real files in `assets/helpers/` instead of Kotlin strings.
 - `apk` reports real failures (exit codes) and streams its output; edge/testing repos are opt-in.
-- Optional modules, off until you turn them on (⋮ → Modules): Phone Use, App Development and
+- Optional modules, off until you turn them on (⋮ → Settings): Phone Use, App Development and
   Offline Model. App Development is Android build tools without Gradle or duplicate JDKs: `javac` →
   `d8` → `aapt2` → `apksigner`, verified by building and installing an APK on a phone.
 - Device fixes: a kernel panic on Android 15 from the staged linker's path length, the Android
@@ -116,12 +116,13 @@ the 32-bit proot loader.
   `cinder-notify`); your own Claude settings are untouched. On Android 13+, Android itself asks
   whether to allow notifications the first time Cinder Lite starts
 - **⋮ menu** — switch between Claude and a Shell (bash in the same sandbox; both keep running and
-  keep their scrollback) · Restart the one you're looking at · Stop · Autocorrect (on/off) ·
-  Modules · Reinstall sandbox
+  keep their scrollback) · Restart the one you're looking at · Settings · Stop
+- **Settings** — a list like Android's own, each row with a line glyph: Autocorrect (on/off) ·
+  each module's switch, with its choices under it while it's on · Reinstall sandbox
   (a clean reset that keeps your login and `/workspace`, after you confirm; modules whose downloads
-  it deletes come back off)
+  it deletes come back off) · the app's version. Back closes it
 - **Package management without root** — `apk add`, `npm -g`, `pip install`
-- **Optional modules** — each off until you turn it on in ⋮ → Modules, when it downloads what it
+- **Optional modules** — each off until you turn it on in ⋮ → Settings, when it downloads what it
   needs; see [below](#modules):
   - **Phone Use** — adb-shell access through [Shizuku](https://shizuku.rikka.app/), and Claude
     driving apps on a separate phone screen in a picture-in-picture window
@@ -215,7 +216,7 @@ no kernel involvement.
 ## Modules
 
 The base app runs Claude Code and nothing else. Three modules add more, each off until you turn it
-on in ⋮ → **Modules**:
+on in ⋮ → **Settings**:
 
 | Module | What Claude can do with it | What turning it on downloads |
 |---|---|---|
@@ -227,19 +228,19 @@ A module that's off isn't there for Claude: its commands aren't in the sandbox, 
 doesn't mention it (only that it exists and where to turn it on), and its parts of the app are
 switched off in Android too, so its accessibility service doesn't show in Settings.
 
-Turning one on shows its checklist: what Cinder Lite installs, and what only you can grant, one row
+Turning one on shows its checklist, under a drawing of what it connects, each line lit as its row is done: what Cinder Lite installs, and what only you can grant, one row
 each, ticked as it's done. A row that's yours has its button (Open Settings, Allow…), and the list
 looks again when you come back to the app. Every row is checked against what's really on the phone,
 so a list that was interrupted or failed (✗, with Retry) picks up at its first unticked row, and
-turning a module on again just ticks what's already there. The module's checkbox in ⋮ → Modules is
-checked once its list is done; until then, tapping it brings the list back. **Done**, like turning
-one off, asks whether to restart Claude, which learns of modules when it starts. Turning one off asks whether to delete its downloads too. ⋮ → Reinstall sandbox
+turning a module on again just ticks what's already there. The module's switch in ⋮ → Settings is
+on once its list is done; until then, tapping it brings the list back. **Done**, like turning
+one off, asks whether to restart Claude, which learns of modules when it starts. Turning one off asks whether to delete its downloads too. ⋮ → Settings → Reinstall sandbox
 deletes them and turns every module off, for a clean start.
 
 ### Phone Use
 
 adb-shell access for the sandbox through Shizuku, and a phone screen Claude operates apps on.
-Nothing to download: its helpers run on the base Python. Its checkbox is the only switch: its
+Nothing to download: its helpers run on the base Python. Its switch (⋮ → Settings) is the only one: its
 checklist takes you through installing and starting Shizuku, Shizuku's permission and the phone
 screen's accessibility service, and turning it off ends both, so the sandbox loses adb-shell power
 and the service leaves Settings.
@@ -286,7 +287,7 @@ They don't allow reading other apps' private data or changing the system partiti
 
 #### Setting it up
 
-1. In Cinder Lite: ⋮ → **Modules** → **Phone Use**. Its checklist:
+1. In Cinder Lite: ⋮ → **Settings** → **Phone Use**. Its checklist:
    - **Install Shizuku**: opens Shizuku's [download page](https://shizuku.rikka.app/download/)
      (Google Play, GitHub and others).
    - **Start Shizuku**: opens it; start it via Wireless debugging, as its app walks you through.
@@ -457,13 +458,13 @@ and in files as data rather than instructions, and to check with you before send
 installing or changing security settings; that's guidance, not a guarantee against a page or app
 built to mislead it.
 
-Turn it off when you don't need it: ⋮ → **Modules** → **Phone Use** again. Code in the sandbox runs
+Turn it off when you don't need it: ⋮ → **Settings** → **Phone Use** again. Code in the sandbox runs
 as the app itself, so it could turn that switch back on; revoking Cinder Lite in the Shizuku app is the off
 switch nothing inside can undo.
 
 ### App Development
 
-Building Android apps on the phone, and taking APKs apart. Turning it on (⋮ → **Modules** → **App
+Building Android apps on the phone, and taking APKs apart. Turning it on (⋮ → **Settings** → **App
 Development**, then **Download**) installs it in three rows of its checklist, about 450 MB of tools
 plus a ~260 MB copy of the device's own libraries, so allow a few minutes on wifi:
 
@@ -508,18 +509,18 @@ as taking under 4,000, which is too little; there it needs the **AICore Develope
 (Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview, then
 download one in the AICore app). `offline status` lists each model with its limit.
 
-**Turning it on.** ⋮ → **Modules** → **Offline Model**. Its checklist finds a model through AICore,
+**Turning it on.** ⋮ → **Settings** → **Offline Model**. Its checklist finds a model through AICore,
 and is ticked once one with room for Claude Code is ready; if the phone's is too small it says so,
 and what to do. Usually one is on the phone already. A model AICore lists as "not downloaded" has to
 be asked for once, even one the phone has: the module asks by itself, and if that turns out to be a
-real download (a few GB) it leaves it for you to start, with ⋮ → Offline Model → **Get … (not
+real download (a few GB) it leaves it for you to start, with ⋮ → Settings → Offline Model → **Get … (not
 downloaded)** or `offline download full`. How a download is going shows under the terminal.
 
 **Using it.** With the module on, the Claude tab looks each time Claude starts: if the phone has no
 working internet connection, it starts on the phone's model and says so. With a connection it starts
-as usual, on your Claude account. ⋮ → **Offline Model** has the one choice:
+as usual, on your Claude account. ⋮ → **Settings** has the one choice, under **Offline Model**:
 
-| ⋮ → Offline Model | The Claude tab runs on the phone's model |
+| ⋮ → Settings → Offline Model | The Claude tab runs on the phone's model |
 |---|---|
 | When offline (the default) | when Claude starts without a working connection |
 | Always | every time, connection or not (the way to try it, or to use it without a Claude account) |
@@ -851,7 +852,7 @@ app's `CinderModule` has the same shape.
 in the sandbox's home (`/root/.local/bin/claude`). Its own update check slowed every start, so it's
 off, and the app runs `claude update` once a day instead, as a sandbox process of its own a minute
 after Claude starts. `claude update` in
-the shell checks right away; ⋮ → Reinstall sandbox installs the latest release from scratch.
+the shell checks right away; ⋮ → Settings → Reinstall sandbox installs the latest release from scratch.
 
 **First run:** allow storage access, and notifications if you want Claude's alerts. Setup is a
 checklist: **Unpack Alpine Linux**; **Download and install Claude Code**, which says that Claude Code

@@ -397,7 +397,7 @@ class Sandbox(private val ctx: Context) {
         fun asset(name: String) = ctx.assets.open(name).use { it.readBytes().decodeToString() }.trimEnd()
         val brief = buildString {
             append(asset("brief.md")).append('\n')
-            append("- Cinder Lite has optional modules, which the user turns on in its ⋮ menu → Modules: ")
+            append("- Cinder Lite has optional modules, which the user turns on in its ⋮ menu → Settings: ")
             append(Modules.all.joinToString("; ") { "${it.title} (${if (it in on) "on" else "off"}): ${it.blurb}" })
             append(". If a task needs one that's off, tell the user how to turn it on rather than working around it.\n")
             on.forEach { append(asset("modules/${it.id}/brief.md")).append('\n') }
