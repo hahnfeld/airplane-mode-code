@@ -337,6 +337,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
     private val emptyReplies = java.util.concurrent.atomic.AtomicInteger()
     /** How often AICore has said it was busy (its quota for the app) and been asked again, since the app started. */
     private val busyReplies = java.util.concurrent.atomic.AtomicInteger()
+    /** Whether each conversation was last told the phone was online: the latest few, by Claude Code's name for the session. */
+    private val networkTold = object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 32
+    }
     /** The last summary the model wrote for Claude Code, as it wrote it: what `offline check six` shows of a task that then went wrong. */
     @Volatile private var lastSummaryText = ""
 
@@ -523,6 +527,19 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
         val advice = chat.unclutter()
         val toldOnline = chat.lab["online"]?.toBooleanStrictOrNull() ?: online()
         chat.network(toldOnline)
+        // And once more, after the user's words, when a conversation that was offline finds the phone back online.
+        // (Of the session's own requests, the ones with tools: its asides to the model, for a title and the like,
+        // come under the same name, and one of those told would leave the conversation itself untold.)
+        val noted = !summarising && chat.tools.isNotEmpty() && chat.session?.let { id ->
+            synchronized(networkTold) {
+                val before = networkTold[id]
+                // What the conversation was last told stays as it is until the model can be told otherwise: a
+                // connection that comes back in the middle of a run of tool calls is said at the user's next words.
+                val said = before == false && toldOnline && chat.backOnline()
+                if (before == null || before == toldOnline || said || !toldOnline) networkTold[id] = toldOnline
+                said
+            }
+        } == true
         if (setting("notes") == "first") chat.asidesFirst()
         // As Claude Code sent it (its tools' descriptions apart): what offline status sets what was sent against.
         val received = estimate(chat)
@@ -583,7 +600,7 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
                 val began = System.currentTimeMillis()
                 val firstWord = generate(model, request, native, reply, sent, chat.tools, chat.takeIf { summarising }, again = empties == 0)
                 return record(chat, which, received, turns, sent, limit, firstWord, System.currentTimeMillis() - began, reply.written, summarising,
-                    thinking, reply.thoughts, empties, advice, busies, toldOnline)
+                    thinking, reply.thoughts, empties, advice, busies, toldOnline, noted)
             } catch (e: Empty) {
                 empties++
                 emptyReplies.incrementAndGet()
@@ -762,10 +779,10 @@ class Nano(private val ctx: Context, private val visible: () -> Boolean, private
      * was given: this is where the difference can be seen.
      */
     private fun record(chat: Chat, which: Which, received: Int, turns: Int, sent: Int, limit: Int, firstWordMs: Long,
-                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int, advice: Int, busies: Int, toldOnline: Boolean) {
+                       totalMs: Long, written: Int, summary: Boolean, thinking: Boolean, thoughts: Int, empties: Int, advice: Int, busies: Int, toldOnline: Boolean, noted: Boolean) {
         val left = chat.turns.flatMap { it.pieces }.filter { it in chat.trimmed.cut }
         val entry = JSONObject().put("at", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
-            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length).put("advice_chars", advice).put("busy_retries", busies).put("told_online", toldOnline)
+            .put("model", which.id).put("received_tokens", received).put("sent_tokens", sent).put("limit", limit).put("system_chars", chat.system.length).put("advice_chars", advice).put("busy_retries", busies).put("told_online", toldOnline).put("told_back_online", noted)
             .put("tools_tokens", models[which]?.let { toolTokens(it, chat.tools, native(it)) } ?: JSONObject.NULL)
             .put("turns", turns).put("turns_dropped", chat.trimmed.turns)
             .put("results_cut", left.count { it is Piece.Result }).put("messages_cut", left.count { it is Piece.Text })

@@ -45,6 +45,8 @@ class Chat(
      * it's how tools/cinder-lab.py tries a wording on the phone before it's built in, and plays a lost connection.
      */
     val lab: Map<String, String> = emptyMap(),
+    /** Which of Claude Code's conversations the request belongs to, by its own name for it (the same through a session, and when one is continued). */
+    val session: String? = null,
 ) {
     /** What [fit] has had to leave out of it, which nothing in the conversation shows the user (offline status does). */
     val trimmed = Trimmed()
@@ -106,6 +108,10 @@ class Chat(
                 forcedTool = choice?.takeIf { it.optString("type") == "tool" }?.optString("name"),
                 effort = body.optJSONObject("output_config")?.optString("effort")?.ifBlank { null },
                 lab = body.optJSONObject("cinder")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty(),
+                // Claude Code's metadata is an object written out as a string, with the session among its fields.
+                session = body.optJSONObject("metadata")?.optString("user_id")?.ifBlank { null }?.let { id ->
+                    runCatching { JSONObject(id).optString("session_id").ifBlank { null } }.getOrNull() ?: id
+                },
             )
         }
 
@@ -217,6 +223,21 @@ fun Chat.network(online: Boolean) {
     }
 }
 
+/**
+ * Says after the user's latest words that the phone is back online. The line under "## Network" says so too, but a
+ * conversation that has the model saying it has no connection goes on saying it: put four ways, a request to fetch
+ * a page was tried again once back online none of four times with the line alone, and three of four with this
+ * after the request. Only after the user's own words, never a tool's result (a line there made the model stop
+ * tasks early). Says whether it was said.
+ */
+fun Chat.backOnline(): Boolean {
+    val last = turns.lastOrNull()?.takeIf { it.user } ?: return false
+    if (last.pieces.any { it is Piece.Result } || last.pieces.none { it is Piece.Text && !it.aside() }) return false
+    last.pieces += Piece.Text(NETWORK_BACK)
+    return true
+}
+
+const val NETWORK_BACK = "(The phone has an internet connection now.)"
 const val NETWORK_HEADING = "## Network"
 const val NETWORK_ONLINE = "Online: ask the user before downloading files or installing packages."
 const val NETWORK_OFFLINE = "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
@@ -330,7 +351,7 @@ private const val RESTORED = 1200
 
 /** A copy whose turns can be added to and put in another order without touching this one's (the pieces are shared). */
 fun Chat.copy() = Chat(model, system, turns.map { Turn(it.user, it.pieces.toMutableList()) }.toMutableList(), tools, maxTokens,
-    temperature, stream, forcedTool, effort, lab)
+    temperature, stream, forcedTool, effort, lab, session)
 
 /** What Claude Code puts in a turn besides what the turn says: files it had read, its reminders, where it's running. */
 private fun Piece.aside() = this is Piece.Text && (text.startsWith("<system-reminder>") || text.startsWith("# Environment"))

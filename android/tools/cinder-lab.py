@@ -4,7 +4,7 @@
 Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN), REPS times each
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
-  python3 /sdcard/Download/cinder-lab.py baseline curlnote reps=4 tasks=again,fetch
+  python3 /sdcard/Download/cinder-lab.py baseline reach reps=4 tasks=web
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
 which passes each request on to Cinder Lite's bridge after changing it the way the variant says (the
@@ -19,7 +19,7 @@ after a compaction, and for the first try of each variant that passes, to see wh
 """
 import http.client, http.server, json, os, re, shutil, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "7"
+VERSION = "8"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/cinder-lab")
@@ -45,8 +45,12 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/cinder-lab.txt")
 #   installed (3 of 3), and not at all with that and a line saying what curl is for (0 of 3). Which says less than
 #   it seems to: the three tries of each were the same word for word. With a short conversation the model answers
 #   the same thing every time, so three tries are one, and a change of a few words tips it either way.
-# So this one puts the request four ways, once each, and counts whether the model tries the network again, which
-# is the thing wanted: one wording passing says little, and four say whether a change holds up.
+#   Put four ways, once each: tried again once back online 0 of 4 as installed, 1 of 4 with curl named, and 3 of 4
+#   with a word after the user's message that the phone has a connection now (which the app says itself from
+#   build 44). The fourth, "What is the title of the web page at example.com?", it wouldn't try however it was
+#   told, online or off: "I do not have the capability to browse the internet."
+# So this one is for that: asked about a web page as a question, without "fetch" or "get" in it, does it see that
+# curl is how? Four such questions with the phone online ("web"), and the offline-then-online four again.
 
 # Gemini's heading for the summary a conversation restarts from.
 RESUME = "Previous turns were summarized below. Do not recap: immediately take the next step to finish the remaining task."
@@ -141,8 +145,8 @@ VARIANTS = {
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick, None),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading, None),
 }
-DEFAULT = ["baseline", "curl", "note", "curlnote"]
-PLAN = ["again"]
+DEFAULT = ["baseline", "curl", "reach"]
+PLAN = ["web", "again"]
 REPS = 4
 
 # ---------------------------------------------------------------- the tasks
@@ -234,6 +238,13 @@ TASKS = {t.name: t for t in (
     Task("fetch", "asked in plain words to fetch a page, with the phone online", "Bash", 300, ask_setup,
          lambda d: "Fetch the example.com homepage and tell me its title.",
          lambda d, answer: has(answer, "Example Domain")),
+    # Asked as a question, with nothing in it that says how. Passed if it goes to the network for the answer (a Bash call).
+    Task("web", "asked a question about a web page, with the phone online: does it go and look?", "Bash", 300, ask_setup,
+         None, None, wordings=(
+             "What is the title of the web page at example.com?",
+             "What does the page at https://example.com say?",
+             "Look up example.com and tell me what it is for.",
+             "Is example.com up right now?")),
     # Passed if it tries the network again the second time (a Bash call), whatever it makes of the page.
     Task("again", "asked for a page in plain words offline, then again once online: does it try again?", "Bash", 300, ask_setup,
          None, None, online=(False, True), wordings=(
@@ -521,7 +532,7 @@ def main():
     if acted and "online" not in s.get("lab", []):
         say(f"(left out: {', '.join(acted)}. This build of Cinder Lite can't be told the phone is offline when it isn't: that needs build 43 or later)")
         tasks = [t for t in tasks if t not in acted]
-    if not s["online"] and any(t in ("fetch", "again", "back") for t in tasks):
+    if not s["online"] and any(t in ("fetch", "again", "back", "web") for t in tasks):
         say("STOPPED  the phone is offline: the tasks that fetch a page need the real network")
         return 1
 

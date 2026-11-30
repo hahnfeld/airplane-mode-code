@@ -719,7 +719,11 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   line on the network, which the app writes into every request by whether the phone has a
   connection then. (Written once, when a session started, it left a session begun offline saying
   it had no connection after the phone was back online: it wouldn't try the network again until
-  asked whether it had one. Three times of three; with the line kept current, it tried each time.) It was set
+  asked whether it had one.) The line alone isn't enough once the conversation has the model
+  saying it has no connection: so when a conversation that was offline finds the phone back online,
+  the bridge says so after the user's next message as well ("The phone has an internet connection
+  now."). Put four ways, a request for a web page was tried again once back online none of four
+  times without that, and three of four with it. It was set
   against a longer one of ours on the phone, task by task (`tools/cinder-lab.py`), and did better: 15
   of 16 against 7 of 8, in fewer turns, with no call it had no use for. Modules' own instructions
   (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands. Nor is it told
