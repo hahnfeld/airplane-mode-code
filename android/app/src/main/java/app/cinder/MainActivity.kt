@@ -16,6 +16,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognizerIntent
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -173,6 +176,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         SessionService.clearAlert(this)
         checklist?.advance()   // back from Settings or another app, where a step may have been done
         Modules.enabled(this).forEach { it.onResume(this) }
+        val home = sandbox.home
+        val app = applicationContext
+        // A module's own sessions are offered only while it's on to pick them up.
+        thread { recent = Sessions.recent(home).let { all -> if (Modules.resume(app, "") == null) all.filterNot { it.offline } else all } }
     }
 
     /** While the app is on screen, once a second: what the modules have to say under the terminal. */
@@ -242,12 +249,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     }
 
     /** (Re)starts [tab]'s session and shows it; ignored while setup is running. */
-    private fun restart(tab: Tab) {
+    private fun restart(tab: Tab, resume: Session? = null) {
         if (working || settingUp) return
         checklist = null   // a module's list: as if Later
         val sandbox = sandbox
         val app = applicationContext
-        thread { launch(sandbox, tab, app) }
+        thread { launch(sandbox, tab, app, resume) }
     }
 
     /** Switches the screen to [tab], starting its session the first time. The other keeps running. */
@@ -391,8 +398,20 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         menu.add("Stop").setOnMenuItemClickListener { stop(applicationContext); true }
     }.show()
 
-    /** Where ⋮ → Recent sessions goes: a submenu of [menu], after Restart. Not built yet. */
-    private fun recentSessions(@Suppress("UNUSED_PARAMETER") menu: Menu) {}
+    /** ⋮ → Recent sessions: Claude's past conversations, newest first, one tap to pick one up in the Claude tab. */
+    private fun recentSessions(menu: Menu) {
+        val past = recent.ifEmpty { return }
+        val sub = menu.addSubMenu("Recent sessions")
+        for (session in past) sub.add(if (session.offline) marked(session.title, R.drawable.ic_offline_model) else session.title)
+            .setOnMenuItemClickListener { restart(Tab.Claude, session); true }
+    }
+
+    /** [title] with a small glyph ahead of it: in the list of sessions, one that ran on the phone's own model. */
+    private fun marked(title: String, glyph: Int): CharSequence = SpannableString("  $title").apply {
+        val size = sp(14f)
+        val mark = getDrawable(glyph)!!.mutate().apply { setTint(Color.LTGRAY); setBounds(0, 0, size, size) }
+        setSpan(ImageSpan(mark, ImageSpan.ALIGN_CENTER), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
 
     private fun openSettings() {
         if (settings != null) return
@@ -725,6 +744,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         /** Whether the app is on screen; Claude's alerts only become phone notifications when not. */
         @Volatile var visible = false
 
+        /** Claude's past conversations, as last read ([Sessions.recent]): read off the main thread, for the menu to show at once. */
+        @Volatile private var recent: List<Session> = emptyList()
+
         private var awake = false
 
         /**
@@ -755,11 +777,17 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         fun recheck() = main.post { checklist?.advance() }
 
         /** Starts [tab] in a fresh session (replacing its old one, if any) and shows it. Call off main. */
-        private fun launch(sandbox: Sandbox, tab: Tab, ctx: Context) {
+        private fun launch(sandbox: Sandbox, tab: Tab, ctx: Context, resume: Session? = null) {
             // Touches files and runs getprop, hence off the main thread.
             val argv = try {
-                // A module may have Claude start another way (Offline Model, on the phone's own model).
-                val command = if (tab == Tab.Claude) runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command else tab.command
+                val command = when {
+                    tab != Tab.Claude -> tab.command
+                    // A past conversation goes back to whichever side had it: Claude, or the module that stood in for it.
+                    resume?.offline == true -> Modules.resume(ctx, resume.resumeArgs) ?: error("that session was the Offline Model's, which is off")
+                    resume != null -> "${tab.command} ${resume.resumeArgs}"
+                    // A module may have Claude start another way (Offline Model, on the phone's own model).
+                    else -> runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command
+                }
                 sandbox.prootCommand(command)
             } catch (e: Exception) {
                 log("can't start: ${e.message} — try ⋮ → Settings → Reinstall sandbox")

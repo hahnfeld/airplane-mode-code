@@ -74,9 +74,14 @@ object OfflineModel : Module {
     /** claude-offline's exit status for "couldn't start" (no bridge, no model): then its message stays up, and Enter tries again. */
     private const val COULD_NOT_START = 78
     // Not exec: when claude-offline can't start, the app's own "exited" notice would wipe what it said was wrong.
-    private const val CLAUDE = "while :; do claude-offline; s=\$?; [ \$s = $COULD_NOT_START ] || exit \$s; " +
+    private fun loop(args: String = "") = "while :; do claude-offline $args; s=\$?; [ \$s = $COULD_NOT_START ] || exit \$s; " +
         "printf '\\nPress Enter to try again. ⋮ → Settings → Offline Model chooses when this model is used.\\n'; " +
         "read -r _ || exit \$s; done"
+
+    override fun resume(ctx: Context, args: String): String {
+        runCatching { bridge(ctx.applicationContext) }.onFailure { Log.e(TAG, "couldn't start the bridge", it) }
+        return loop(args)
+    }
 
     private fun use(ctx: Context) = if (prefs(ctx).getString(USE, AUTO) == ALWAYS) ALWAYS else AUTO
 
@@ -150,7 +155,7 @@ object OfflineModel : Module {
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(ctx, "${why}Claude Code is starting on this phone's model", Toast.LENGTH_LONG).show()
         }
-        return "export CLAUDE_OFFLINE_WHY=\"$more\"; $CLAUDE"
+        return "export CLAUDE_OFFLINE_WHY=\"$more\"; ${loop()}"
     }
 
     /** Whether the phone has a connection that Android has seen reach the internet (not just a Wi-Fi it's joined). */

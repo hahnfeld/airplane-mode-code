@@ -109,6 +109,12 @@ interface Module {
     fun claude(ctx: Context): String? = null
 
     /**
+     * The command line that picks up one of its own past conversations ([Session.offline]: one [claude] started),
+     * given what Claude Code needs added for it ([args]); null if it keeps none. Off the main thread.
+     */
+    fun resume(ctx: Context, args: String): String? = null
+
+    /**
      * Its own entries, listed under it in ⋮ → Settings while it's on. Asked on the main thread.
      * Mostly alternatives, one of them in force, which take effect when Claude next starts: the app
      * offers to restart it. One with [Choice.restart] false is something to do, there and then.
@@ -138,6 +144,9 @@ object Modules {
 
     /** What the Claude tab should run in place of Claude Code's own start, if a module that's on says so. */
     fun claude(ctx: Context) = enabled(ctx).firstNotNullOfOrNull { it.claude(ctx) }
+
+    /** [Module.resume], from whichever module that's on answers. */
+    fun resume(ctx: Context, args: String) = enabled(ctx).firstNotNullOfOrNull { it.resume(ctx, args) }
 
     /** What the modules that are on have to say under the terminal ([Module.status]). */
     fun status(ctx: Context) = enabled(ctx).firstNotNullOfOrNull { it.status(ctx) }
