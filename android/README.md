@@ -88,8 +88,8 @@ the 32-bit proot loader.
   install progress, and preinstalls bash, git, ripgrep, Python, Node.js and common tools.
 - Sandbox helper scripts live as real files in `assets/helpers/` instead of Kotlin strings.
 - `apk` reports real failures (exit codes) and streams its output; edge/testing repos are opt-in.
-- Optional modules, off until you turn them on (⋮ → Modules): Phone Use, Network Monitor and App
-  Development. App Development is Android build tools without Gradle or duplicate JDKs: `javac` →
+- Optional modules, off until you turn them on (⋮ → Modules): Phone Use, App Development and
+  Offline Model. App Development is Android build tools without Gradle or duplicate JDKs: `javac` →
   `d8` → `aapt2` → `apksigner`, verified by building and installing an APK on a phone.
 - Device fixes: a kernel panic on Android 15 from the staged linker's path length, the Android
   linker's config warning, 16 KB page-size support (`libtermux.so` built from source).
@@ -125,21 +125,18 @@ the 32-bit proot loader.
   needs; see [below](#modules):
   - **Phone Use** — adb-shell access through [Shizuku](https://shizuku.rikka.app/), and Claude
     driving apps on a separate phone screen in a picture-in-picture window
-  - **Network Monitor** — what the phone's apps send and receive, HTTPS included where an app allows
-    it, captured by mitmproxy in the sandbox for Claude to read
   - **App Development** — building Android apps on the phone, and taking APKs apart
   - **Offline Model** (experimental) — Claude Code on the phone's own model, Gemini Nano, when
     there's no network
 
 **Storage:** the APK is ~5 MB, but after first-run setup the sandbox takes about 500 MB (Claude Code
-is ~240 MB, plus the rootfs and base tools). Network Monitor adds about 50 MB; App Development about
-700 MB (its tools, and a copy of the device's own libraries).
+is ~240 MB, plus the rootfs and base tools). App Development adds about 700 MB (its tools, and a
+copy of the device's own libraries).
 
 **Trust model:** Claude Code and anything it runs can read and write everything under `/sdcard`
 once storage access is granted, and can reach the network. That's the point — but use Claude Code's
 own permission prompts accordingly. With Phone Use on, it also has adb-shell power
-([see below](#be-deliberate-about-turning-it-on)). While Network Monitor is on, it can capture and read
-what your apps send ([see below](#what-claude-sees)).
+([see below](#be-deliberate-about-turning-it-on)).
 
 <br>
 
@@ -217,20 +214,25 @@ no kernel involvement.
 
 ## Modules
 
-The base app runs Claude Code and nothing else. Four modules add more, each off until you turn it
+The base app runs Claude Code and nothing else. Three modules add more, each off until you turn it
 on in ⋮ → **Modules**:
 
 | Module | What Claude can do with it | What turning it on downloads |
 |---|---|---|
 | [Phone Use](#phone-use) | run `adb shell` commands through Shizuku, and use apps on a separate phone screen | nothing |
-| [Network Monitor](#network-monitor) | see what the phone's apps send and receive | mitmproxy, ~50 MB |
 | [App Development](#app-development) | build Android apps, and take APKs apart | ~450 MB of tools, plus a ~260 MB copy of the device's libraries |
 | [Offline Model](#offline-model-experimental) (experimental) | nothing new: it stands in for Claude when there's no network | nothing into the sandbox; AICore fetches its own model (a few GB) if it hasn't |
 
 A module that's off isn't there for Claude: its commands aren't in the sandbox, Claude's brief
 doesn't mention it (only that it exists and where to turn it on), and its parts of the app are
-switched off in Android too, so its accessibility service doesn't show in Settings and its VPN
-can't start.
+switched off in Android too, so its accessibility service doesn't show in Settings.
+
+Versions up to 2.6 had a fourth, Network Monitor (a VPN into mitmproxy, to see what the phone's
+apps send). It's gone: too far from what the app is for. On a phone that used it, updating removes
+its commands, what it captured, and the key of the certificate it made, so that certificate can no
+longer sign anything; if you had Android trust it, take it out in Settings → Security → Trusted
+credentials → User ("Cinder Lite"). mitmproxy itself stays in the sandbox until you remove it
+(`apk del mitmproxy`, about 50 MB).
 
 Turning one on shows its checklist: what Cinder Lite installs, and what only you can grant, one row
 each, ticked as it's done. A row that's yours has its button (Open Settings, Allow…), and the list
@@ -466,74 +468,6 @@ Turn it off when you don't need it: ⋮ → **Modules** → **Phone Use** again.
 as the app itself, so it could turn that switch back on; revoking Cinder Lite in the Shizuku app is the off
 switch nothing inside can undo.
 
-### Network Monitor
-
-Shows Claude (and you) what the phone's apps send and receive: every request, its headers and body,
-and the response. It's the same thing Reqable, HTTP Toolkit and PCAPdroid do, on your own phone.
-Its checkbox gets it ready; captures then run from `traffic start` to `traffic stop`, which Claude
-uses when you ask it about network traffic (and you can, in the Shell). Ask Claude things like "what does
-this app send when I tap Sync?" or "why does this page load slowly?".
-
-**Turning it on.** ⋮ → **Modules** → **Network Monitor** shows its checklist:
-
-1. **Install mitmproxy**: [mitmproxy](https://mitmproxy.org) in the sandbox (`apk add mitmproxy`,
-   about 50 MB and a minute), once you tap **Download**.
-2. **Make Cinder Lite's certificate**: mitmproxy's, named *Cinder Lite*.
-3. **Trust the certificate, to read HTTPS** (optional). Since Android 11 no app can do this for you,
-   or even open the screen for it, so **Open Settings** saves *Cinder Lite certificate.crt* to
-   Downloads and opens Settings: search for **CA certificate**, tap **Install anyway**, and pick the
-   file. Android asks you to set a screen lock first if there isn't one. Back in Cinder Lite the row
-   is ticked. **Skip** goes without: you then see which hosts apps connect to, but not what they
-   send; trusting it later makes HTTPS readable from the next capture on.
-4. **Allow the VPN**: Android asks once whether Cinder Lite may set up a VPN.
-
-Then it's ready; until the VPN is allowed, Network Monitor stays unchecked in ⋮ → Modules, and
-tapping it brings the list back.
-
-While a capture runs, Android shows a key icon in the status bar and Cinder Lite a notification with
-**Stop**. That **Stop**, ⋮ → **Stop**, disconnecting the VPN in Settings or turning
-Network Monitor off also ends it.
-
-**What it can read.** HTTPS is readable only from apps that accept certificates you add: Chrome,
-apps you build yourself in debug mode, and apps that opt in. Most other apps refuse such a
-certificate. When one does, Cinder Lite lets that host's connections through untouched from then
-on, so the app keeps working (after one failed connection) and you still see the hostname. Apps that
-pin their certificates refuse it too. There's no way around this without root, and Cinder Lite
-doesn't try.
-
-**While a capture runs**, calls, some games and anything else using UDP, other than DNS, won't get through:
-mitmproxy's proxy only carries TCP. Browsers fall back from QUIC to ordinary HTTPS on their own.
-
-#### What Claude sees
-
-Claude reads the capture with `traffic` (`traffic`, `traffic show N`, `traffic help`):
-
-- It shows passwords, tokens, cookies, API keys and the like as `‹hidden›`: in headers, URLs,
-  forms and JSON. That's a safeguard against them landing in Claude's context, not a wall: the full
-  capture is in the sandbox (`/tmp/cinder-traffic`), which Claude can read. Claude is told to leave
-  that alone unless you ask.
-- `traffic start` (all apps) or `traffic start com.example.app` (only those) starts a capture, at
-  once: turning Network Monitor on was your go-ahead. Cinder Lite's own traffic can't be captured
-  (it's how the capture reaches the network), so `traffic start app.cinderlite` is refused. `traffic stop` ends it. Claude is told to
-  capture only when you ask it about network traffic, and to stop when it's done. Turning Network
-  Monitor on or off is yours alone, in ⋮ → Modules.
-- `traffic save` writes everything, unredacted, to a HAR file in `/sdcard/Download` that opens in
-  Chrome DevTools, Charles or Reqable.
-
-**When you're done**, remove the certificate: Settings → search **Trusted credentials** → **User** →
-*Cinder Lite* → **Uninstall**. While it's installed, anyone with its key (it stays in the sandbox,
-in `/root/.mitmproxy`) could read the HTTPS of apps that accept it.
-
-#### How it works
-
-Android's `VpnService` hands Cinder Lite the packets of the apps being captured (every app but
-Cinder Lite itself, or just the ones named). [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)
-(MIT, about 350 KB in the APK) turns them back into connections and hands them to `mitmdump` in the
-sandbox over SOCKS5 on `127.0.0.1`, with a password made fresh each time so other apps can't use
-it; if something else is already listening on that port, it won't start. DNS is answered inside the tunnel, so mitmproxy sees hostnames rather than addresses. Cinder
-Lite's own traffic, mitmproxy's included, stays outside the VPN. If mitmproxy exits, the VPN goes
-down with it, so the phone is never left offline; if the app is killed, Android drops the VPN.
-
 ### App Development
 
 Building Android apps on the phone, and taking APKs apart. Turning it on (⋮ → **Modules** → **App
@@ -730,7 +664,7 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   four times without that and eight with it. (Claude Code still asks you about the command.) It was set
   against a longer one of ours on the phone, task by task (`tools/cinder-lab.py`), and did better: 15
   of 16 against 7 of 8, in fewer turns, with no call it had no use for. Modules' own instructions
-  (Phone Use, Network Monitor) aren't passed on, so it doesn't know their commands. Nor is it told
+  (Phone Use, App Development) aren't passed on, so it doesn't know their commands. Nor is it told
   to sign its commits "Co-Authored-By: Claude Code", as Claude Code tells a model at the top of
   every conversation: it isn't. And of Claude Code's note on where it's running, the bridge leaves
   out the advice on handling downloaded archives and `curl` form values (some 560 characters,

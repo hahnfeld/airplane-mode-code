@@ -734,7 +734,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         }
 
         /**
-         * Ends both sessions, whatever modules are running (the phone screen, watching traffic), the
+         * Ends both sessions, whatever modules are running (the phone screen, the offline model's bridge), the
          * keep-alive service and the app: ⋮ → Stop, or the notification's Stop.
          */
         fun stop(ctx: Context) {

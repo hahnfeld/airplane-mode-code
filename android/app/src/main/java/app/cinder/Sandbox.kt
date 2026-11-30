@@ -376,6 +376,10 @@ class Sandbox(private val ctx: Context) {
                 copyAsset("helpers/$dir/$name", File(target, name), executable = true)
             }
         }
+        // What a module the app no longer has left behind ([Modules.retired]).
+        Modules.retired.forEach { File(root, it).delete() }
+        Modules.retiredHome.forEach { deleteTree(File(home, it)) }
+        Modules.retiredTmp.forEach { deleteTree(File(tmp, it)) }
         val on = Modules.enabled(ctx)
         for (module in Modules.all) {
             for ((dir, target) in listOf("bin" to bin, "libexec" to libexec)) {

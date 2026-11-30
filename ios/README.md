@@ -103,7 +103,7 @@ Out of the box Cinder Lite is a Claude Code runner and nothing more. What goes b
 - no words in what Claude is told at the start of each session, beyond that it exists;
 - nothing it could open on the phone.
 
-The Android app has three modules: Phone Use, Network Monitor and App Development. The iOS app has
+The Android app has three modules: Phone Use, App Development and Offline Model. The iOS app has
 **Phone Use** so far.
 
 - **Turning one on** adds its commands and its part of Claude's brief, and asks for whatever else it

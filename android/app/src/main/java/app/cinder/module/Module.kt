@@ -10,11 +10,10 @@ import app.cinder.prefs
 import app.cinder.module.dev.AppDevelopment
 import app.cinder.module.offline.OfflineModel
 import app.cinder.module.phone.PhoneUse
-import app.cinder.module.traffic.NetworkMonitor
 
 /**
  * An optional part of Cinder Lite, off until the user turns it on in ⋮ → Modules. The base app runs
- * Claude Code; a module adds one kind of reach on top: Phone Use, Network Monitor, App Development, Offline Model.
+ * Claude Code; a module adds one kind of reach on top: Phone Use, App Development, Offline Model.
  *
  * Each one is a package under app/cinder/module/ plus a folder under assets/modules/<id>/:
  *   bin/        helpers, in /usr/local/bin (on PATH) only while it's on
@@ -33,8 +32,7 @@ interface Module {
 
     /**
      * Manifest components only it uses, on only while the module is: an accessibility service the
-     * user never wanted doesn't sit in Settings, and a VPN service nothing asked for can't start.
-     * They're android:enabled="false" in the manifest until then.
+     * user never wanted doesn't sit in Settings. They're android:enabled="false" in the manifest until then.
      */
     val components: List<Class<*>> get() = emptyList()
 
@@ -112,7 +110,16 @@ class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true
 /** The modules, which are on, and switching them. */
 object Modules {
     /** In the order ⋮ → Modules lists them. */
-    val all: List<Module> = listOf(PhoneUse, NetworkMonitor, AppDevelopment, OfflineModel)
+    val all: List<Module> = listOf(PhoneUse, AppDevelopment, OfflineModel)
+
+    /**
+     * Network Monitor, which the app had until 2.6: what a phone that used it still holds. Its commands (they'd
+     * be on PATH and answered by nothing), what it captured, and the key of the certificate it had the user
+     * trust: with the key gone, that certificate can sign nothing, whether or not it's ever taken out of Settings.
+     */
+    val retired = listOf("bin/traffic", "libexec/cinder-traffic.py")
+    val retiredHome = listOf(".mitmproxy")
+    val retiredTmp = listOf("cinder-traffic")
 
     private const val KEY = "modules"
 

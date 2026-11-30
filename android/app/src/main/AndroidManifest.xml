@@ -73,18 +73,6 @@
                 android:resource="@xml/phone_accessibility" />
         </service>
 
-        <!-- Network Monitor: runs only during a capture (traffic start to traffic stop). Android asks for
-             VPN consent when the module is turned on and shows a key icon while it runs. -->
-        <service
-            android:name=".module.traffic.TrafficVpn"
-            android:enabled="false"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
-
         <!-- Hands a sandbox file to the app the user picks (xdg-open on a file): read-only, and only
              the file each grant names. -->
         <provider

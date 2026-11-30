@@ -45,7 +45,7 @@ extension CinderModule {
 
 /// Every module, which are on, and what that changes. As on Android.
 enum Modules {
-    /// In ⋮ → Modules order. Android has Phone Use, Network Monitor and App Development; the iOS app
+    /// In ⋮ → Modules order. Android has Phone Use, App Development and Offline Model; the iOS app
     /// has only the first so far, and a module it doesn't have isn't listed.
     static let all: [CinderModule] = [PhoneUse()]
 
