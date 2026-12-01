@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "16"
+VERSION = "17"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -38,6 +38,14 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/offline-lab.txt")
 #   phone is back online: a session begun offline tried the network again 3 of 4, against 0 of 4. In the app.
 #   curl named among what's installed, and a line for a phone that's online saying to use it for what the
 #   user asks for: went to the network for 8 of 8 requests, against 4 of 8. In the app.
+# December 2026, six questions about the world (the "know" task), which the model met with a question back ("which
+# Ella?"), "I am primarily a coding agent", or a curl of a search page that found nothing: 2 of 6 answered.
+#   The model alone (no instructions, tools, notes or thinking): 3 of 6. The reluctance is its own.
+#   Without thinking: 1 of 6. Without Claude Code's notes: 2 of 6, as with. With no tools offered: 4 of 6, and it called a tool named curl that wasn't there.
+#   A rule to answer from what it knows: 2 of 5, as without. That with "a helpful assistant and coding agent": 3 of 6.
+#   curl kept to an address the user gives: 3 of 6. Both: 4 of 6.
+#   Those, with the rule put firmly (it knows a lot; never ask what a well-known name means): 5 of 6, none by a
+#   tool. In the app. The one it missed it answered wrongly, where before it asked: Kandy as a city in Queensland.
 #   Adding up a number from each of six files across a compaction ("sums"): 1 or 2 of 5 however the model
 #   is told. A limit of the model, not of the wording: numbers swapped or made up in the summary, the Read
 #   tool's line number taken for the file's, a file short.
@@ -139,62 +147,9 @@ def with_plain(body, ctx):
 
 
 # name: (what it is, what it does to a request on its way to the bridge)
-# As installed, the model is "a coding agent", told to ask first if the request is unclear and, online, to use curl for
-# what the user asks for. So a question about the world gets a question back, "I am primarily a coding agent", or a
-# curl of a search page that finds nothing, though the model knows the answer.
-#   A rule to answer general questions from what it knows, with the rest as it was: no better (2 of 5 both ways).
-#   "A helpful assistant and coding agent" with that rule, or curl kept to an address the user gives: 3 of 6 each, as
-#   without. Both: 4 of 6. It still asked who Ella was with Sri Lanka in the same sentence, and made Kandy a library for R.
-# So what follows takes the request apart, to find which part of it the reluctance comes from.
-ROLE = ("You are Gemini Nano, a coding agent in", "You are Gemini Nano, a helpful assistant and coding agent in")
-ASKS = ("ask first if the request is unclear.", "ask first if a task is unclear.")
-KNOWS = "- Answer questions about the world (places, people, facts, how things work) from your own knowledge, without tools."
-SEARCH = "Online: use curl to fetch a page or file when the user gives its address. curl cannot search the web. Ask the user before installing packages."
-
-
-def with_role(body, ctx):
-    system_text(body, lambda system: system.replace(*ROLE).replace(*ASKS).replace("\n\n## Network", "\n" + KNOWS + "\n\n## Network", 1))
-
-
-def with_search(body, ctx):
-    # The bridge writes its line on the network under a heading with nothing after it, and leaves any other alone.
-    if ctx["online"]:
-        system_text(body, lambda system: system.rstrip() + "\n" + SEARCH if system.rstrip().endswith("## Network") else system)
-
-
-SURE = ("- You know a lot about the world: places, travel, history, science, language. Answer such questions directly from memory, without tools. "
-        "Never ask what a well-known name means: take its best-known meaning, say which, and answer.")
-
-
-def with_sure(body, ctx):
-    with_role(body, ctx)
-    system_text(body, lambda system: system.replace(KNOWS, SURE))
-    with_search(body, ctx)
-
-
-def with_quick(body, ctx):
-    """Without thinking first: Claude Code's effort, which the bridge takes for whether the model thinks, set to medium."""
-    body.setdefault("output_config", {})["effort"] = "medium"
-
-
-def with_bare(body, ctx):
-    """Without Claude Code's own notes around the user's words (the date, where it's running, its reminders)."""
-    for message in body.get("messages") or []:
-        content = message.get("content")
-        if message.get("role") == "user" and isinstance(content, list):
-            kept = [b for b in content if not (b.get("type") == "text" and b.get("text", "").lstrip().startswith(("<system-reminder>", "# Environment")))]
-            message["content"] = kept or content
-
-
-def with_notools(body, ctx):
-    body.pop("tools", None)
-    body.pop("tool_choice", None)
-
-
-def with_raw(body, ctx):
-    """The model with nothing of ours or Claude Code's: no instructions, no tools, no notes, no thinking."""
-    with_quick(body, ctx), with_bare(body, ctx), with_notools(body, ctx)
-    body["system"] = ""
+# The cost of telling the model to answer is an answer that's wrong: leave to say it isn't sure may cut those, or bring the hedging back.
+def with_unsure(body, ctx):
+    system_text(body, lambda system: system.replace("say which, and answer.", "say which, and answer. If unsure of a fact, say so instead of guessing it."))
 
 
 VARIANTS = {
@@ -204,14 +159,7 @@ VARIANTS = {
     "note": ("a word after the user's message when the network has changed under the conversation", with_note),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading),
-    "role": ("an assistant as well as a coding agent, told to answer questions about the world from what it knows", with_role),
-    "search": ("online, curl is for an address the user gives, and can't search the web", with_search),
-    "both": ("role and search together", lambda body, ctx: (with_role(body, ctx), with_search(body, ctx))),
-    "sure": ("both, and told never to ask what a well-known name means", with_sure),
-    "quick": ("without thinking first", with_quick),
-    "bare": ("without Claude Code's notes around the user's words", with_bare),
-    "notools": ("with no tools offered", with_notools),
-    "raw": ("the model alone: no instructions, tools, notes or thinking", with_raw),
+    "unsure": ("told to say so when it's unsure of a fact, instead of guessing", with_unsure),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
 PLAN = ["sums"]

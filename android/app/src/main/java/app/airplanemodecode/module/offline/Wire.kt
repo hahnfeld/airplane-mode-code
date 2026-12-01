@@ -248,8 +248,9 @@ const val NETWORK_HEADING = "## Network"
 // (That curl is there, and what it's for: asked "what is the title of the page at example.com?", the model would say
 // it had no way to browse the internet. Eight requests for something on the web, put eight ways, were gone to the
 // network for four times with a line that only said to ask before downloading, and eight with this and curl named
-// among what's installed.)
-const val NETWORK_ONLINE = "Online: use curl to fetch pages or files the user asks for. Ask the user before installing packages."
+// among what's installed. But "pages or files the user asks for" had it curl a search page for a question about a
+// place, and report on the nothing that came back: so curl is for an address the user gives, and can't search.)
+const val NETWORK_ONLINE = "Online: use curl to fetch a page or file when the user gives its address. curl cannot search the web. Ask the user before installing packages."
 const val NETWORK_OFFLINE = "Offline: use only installed tools. If a missing package or download is needed, stop, name it, and ask the user."
 
 /**

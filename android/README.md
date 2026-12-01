@@ -799,10 +799,10 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   prompt is about 7,000 characters written for Claude. A small model read it on every turn, and had
   to weigh it against the little that matters to it. In its place, `claude-offline` gives the model
   a short prompt of its own (`offline-brief.md`). It is in the form that Google asks for with this
-  model: sections headed `##`, under 150 words. It says what the model is, where it works and what
+  model: sections headed `##`, and short (about 170 words). It says what the model is, where it works and what
   is installed. It tells the model to act through tools, one per turn, and to continue while work
-  remains. It tells the model to answer in plain text, never through a command. It has one line about
-  the network. The app writes that line into every request, based on whether the phone has a
+  remains. It tells the model to answer in plain text, never through a command. It tells the model to answer
+  questions about the world from memory. It has one line about the network. The app writes that line into every request, based on whether the phone has a
   connection at that moment. The model is also not told to sign its commits "Co-Authored-By: Claude
   Code", as Claude Code tells a model at the start of every conversation, because it is not Claude
   Code's model. Claude Code also sends a note about where it is running. From that note, the bridge
@@ -869,7 +869,7 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 #### What was tried
 
 Each item below looks like an improvement but was not, or looks random but is not. All tests were
-on the Pixel 10 Pro's stable full model, in November 2026. Most used `tools/offline-lab.py` (see
+on the Pixel 10 Pro's stable full model, in November and December 2026. Most used `tools/offline-lab.py` (see
 below). The same conversation gets the same answer nearly every time. So each count is over
 different wordings, not repeats.
 
@@ -884,9 +884,18 @@ different wordings, not repeats.
   added after the user's next message: 3 of 4.
 - **Naming `curl`.** Asked about a web page as a question, the model said it had no way to browse
   the internet: 4 of 8 requests went to the network. With `curl` named among what is installed, and
-  a line saying what it is for when online: 8 of 8.
+  a line saying what it is for when online: 8 of 8. (The line is narrower now: see "Questions about
+  the world" below.)
 - **The instructions.** The present ones (after Gemini reviewed ours) against a longer set: 15 of 16
   tasks against 7 of 8, in fewer turns.
+- **Questions about the world.** Asked about a town or a train route, the model asked back ("which
+  Ella?"), said it was a coding agent, or fetched a search page that told it nothing: 2 of 6
+  questions answered. The model does this with no instructions at all (3 of 6), and more without
+  thinking (1 of 6). What helped was to say it firmly: the model is an assistant as well as a
+  coding agent, it knows a lot about the world, it must answer from memory, and it must never ask
+  what a well-known name means. Also, `curl` is for an address the user gives, and cannot search
+  the web. Together: 5 of 6, none through a tool. The cost: the one it missed, it answered wrongly
+  where before it asked.
 - **A line after every tool result** ("carry on: answer the user, or call the tool you need next"),
   to prevent empty replies: worse. The model answered after the first of six files.
 - **Temperature.** Google's advice for choosing tools on the phone is 0 to 0.2. Here, 0 did no
