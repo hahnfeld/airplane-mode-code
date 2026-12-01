@@ -24,7 +24,7 @@ stream-json and re-rendering the conversation in Jetpack Compose, it shows **Cla
 terminal UI in a real terminal emulator** (Termux's). Everything the TUI already does (model
 picker, permission prompts, `/resume`, slash commands) comes from Claude Code itself, so the app
 is just the sandbox, a verified downloader and a terminal: six Kotlin files at its core, each
-optional module in a package of its own, and a ~6 MB APK.
+optional add-on in a package of its own, and a ~6 MB APK.
 It installs as `app.cinderlite`, so it can sit alongside the original.
 
 > Unofficial and unaffiliated with Anthropic. Sideload only. arm64-v8a, Android 11+.
@@ -61,7 +61,7 @@ Cinder Lite provides a Linux environment for the binary to run in, and a termina
 | Shell | One-shot commands on Android's host shell | A real bash in the sandbox, kept alongside Claude |
 | Phone files | Upload/export buttons | Shared storage mounted at `/sdcard` |
 | Claude Code install | Latest from npm, unverified | Latest from npm, sha512-verified, then Claude Code's native install, updated daily |
-| Code | ~6,500 lines of Kotlin + JNI PTY library | ~2,100 lines in 6 Kotlin files, plus ~1,700 for two optional modules (Phone Use, App Development) and ~2,800 for the experimental Offline Model, each in its own package |
+| Code | ~6,500 lines of Kotlin + JNI PTY library | ~2,100 lines in 6 Kotlin files, plus ~1,700 for two optional add-ons (Phone Use, App Development) and ~2,800 for the experimental Offline Model, each in its own package |
 | Release APK | ~33 MB (debug) | ~6 MB, signed, R8-shrunk |
 
 **Removed:** the stream-json bridge and transcript UI, markdown/LaTeX rendering, model/effort/
@@ -88,7 +88,7 @@ the 32-bit proot loader.
   install progress, and preinstalls bash, git, ripgrep, Python, Node.js and common tools.
 - Sandbox helper scripts live as real files in `assets/helpers/` instead of Kotlin strings.
 - `apk` reports real failures (exit codes) and streams its output; edge/testing repos are opt-in.
-- Optional modules, off until you turn them on (⋮ → Settings): Phone Use, App Development and
+- Optional add-ons, off until you turn them on (⋮ → Settings → Add-ons): Phone Use, App Development and
   Offline Model. App Development is Android build tools without Gradle or duplicate JDKs: `javac` →
   `d8` → `aapt2` → `apksigner`, verified by building and installing an APK on a phone.
 - Device fixes: a kernel panic on Android 15 from the staged linker's path length, the Android
@@ -120,12 +120,12 @@ the 32-bit proot loader.
   conversation back up in the Claude tab; one from the phone's model carries its glyph) · Settings ·
   Quit (ends both, and closes the app)
 - **Settings** — a list like Android's own, each main row with a line glyph: Autocorrect (on/off) ·
-  each module's switch, with its choices under it while it's on · Reinstall sandbox
-  (a clean reset that keeps your login and `/workspace`, after you confirm; modules whose downloads
-  it deletes come back off) · the app's version. Back closes it
+  each add-on's switch, with its choices under it while it's on · Clean reinstall
+  (starts the sandbox over but keeps your login and files in `/workspace`, after you confirm; add-ons
+  whose downloads it deletes come back off) · the app's version. Back closes it
 - **Package management without root** — `apk add`, `npm -g`, `pip install`
-- **Optional modules** — each off until you turn it on in ⋮ → Settings, when it downloads what it
-  needs; see [below](#modules):
+- **Optional add-ons** — each off until you turn it on in ⋮ → Settings → Add-ons, when it downloads
+  what it needs; see [below](#add-ons):
   - **Phone Use** — adb-shell access through [Shizuku](https://shizuku.rikka.app/), and Claude
     driving apps on a separate phone screen in a picture-in-picture window
   - **App Development** — building Android apps on the phone, and taking APKs apart
@@ -208,25 +208,25 @@ a short host path (`files/lx/`) bound in there.
 | Alpine packages | `apk add <pkg>` (stable); `apk add <pkg>@edge` / `<pkg>@testing` for rolling ones |
 | Node modules | `npm install -g <pkg>` |
 | Python modules | `pip install <pkg>` |
-| Android build and APK decompile tools | the App Development module ([below](#app-development)) |
+| Android build and APK decompile tools | the App Development add-on ([below](#app-development)) |
 
 Nothing runs as device root. proot's `-0` is userspace fake root — no Magisk, no unlocked bootloader,
 no kernel involvement.
 
 <br>
 
-## Modules
+## Add-ons
 
-The base app runs Claude Code and nothing else. Three modules add more, each off until you turn it
-on in ⋮ → **Settings**:
+The base app runs Claude Code and nothing else. Three add-ons do more, each off until you turn it
+on in ⋮ → **Settings** → **Add-ons**:
 
-| Module | What Claude can do with it | What turning it on downloads |
+| Add-on | What Claude can do with it | What turning it on downloads |
 |---|---|---|
 | [Phone Use](#phone-use) | run `adb shell` commands through Shizuku, and use apps on a separate phone screen | nothing |
 | [App Development](#app-development) | build Android apps, and take APKs apart | ~450 MB of tools, plus a ~260 MB copy of the device's libraries |
 | [Offline Model](#offline-model-experimental) (experimental) | nothing new: it stands in for Claude when there's no network | nothing into the sandbox; AICore fetches its own model (a few GB) if it hasn't |
 
-A module that's off isn't there for Claude: its commands aren't in the sandbox, Claude's brief
+An add-on that's off isn't there for Claude: its commands aren't in the sandbox, Claude's brief
 doesn't mention it (only that it exists and where to turn it on), and its parts of the app are
 switched off in Android too, so its accessibility service doesn't show in Settings.
 
@@ -235,10 +235,10 @@ each, ticked as it's done. Only the current row has a line of text and a button 
 what to do if it's stuck shows only once it has failed, or you tapped its button and it still isn't
 done. The list looks again when you come back to the app; Details under it has the raw log. Every row is checked against what's really on the phone,
 so a list that was interrupted or failed (✗, with Retry) picks up at its first unticked row, and
-turning a module on again just ticks what's already there. The module's switch in ⋮ → Settings is
+turning an add-on back on just ticks what's already there. The add-on's switch in ⋮ → Settings is
 on once its list is done; until then, tapping it brings the list back. **Done**, like turning
-one off, asks whether to restart Claude, which learns of modules when it starts. Turning one off asks whether to delete its downloads too. ⋮ → Settings → Reinstall sandbox
-deletes them and turns every module off, for a clean start.
+one off, asks whether to restart Claude, which learns of add-ons when it starts. Turning one off asks whether to delete its downloads too. ⋮ → Settings → Clean reinstall
+deletes them and turns every add-on off, for a clean start.
 
 ### Phone Use
 
@@ -478,20 +478,20 @@ plus a ~260 MB copy of the device's own libraries, so allow a few minutes on wif
   can't run on an ARM phone, and neither can Gradle-based Android builds (the Android Gradle Plugin
   fetches x86-64 tools).
 - **Termux's Android binaries** (`termux-install <pkg>`, cross-compilers included). They need the
-  device's bionic libraries, which only the app can read, so turning the module on copies them into
-  the sandbox; `android-bootstrap` then points each binary at them.
+  device's bionic libraries, which only the app can read, so turning App Development on copies them
+  into the sandbox; `android-bootstrap` then points each binary at them.
 - **APK tools** (`apk-tools-install`): apktool (with `baksmali` and `smali` shims) and jadx, on
   Alpine's JDK.
 
 To install an APK it built, Claude uses `rish` if Phone Use is on (`pm install`, the APK piped in
 on stdin), and otherwise copies it to Downloads for you to open. If a piece goes missing later, its
-installer puts it back when run. Turning the module off removes
+installer puts it back when run. Turning the add-on off removes
 the commands from Claude's sight; you can keep the downloads, or delete them.
 
 ### Offline Model (experimental)
 
 Claude Code on the phone's own model, for when there's no network. Android's
-AICore runs Gemini Nano on the phone's AI chip; with this module on, Cinder Lite serves it to Claude
+AICore runs Gemini Nano on the phone's AI chip; while this add-on is on, Cinder Lite serves it to Claude
 Code in place of Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the
 phone with `ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or
 changed.
@@ -516,11 +516,11 @@ download one in the AICore app). `offline status` lists each model with its limi
 **Turning it on.** ⋮ → **Settings** → **Offline Model**. Its checklist finds a model through AICore,
 and is ticked once one with room for Claude Code is ready; if the phone's is too small it says so,
 and what to do. Usually one is on the phone already. A model AICore lists as "not downloaded" has to
-be asked for once, even one the phone has: the module asks by itself, and if that turns out to be a
+be asked for once, even one the phone has: the add-on asks by itself, and if that turns out to be a
 real download (a few GB) it leaves it for you to start, with ⋮ → Settings → Offline Model → **Get … (not
 downloaded)** or `offline download full`. How a download is going shows under the terminal.
 
-**Using it.** With the module on, the Claude tab looks each time Claude starts: if the phone has no
+**Using it.** While the add-on is on, the Claude tab looks each time Claude starts: if the phone has no
 working internet connection, it starts on the phone's model and says so. With a connection it starts
 as usual, on your Claude account. ⋮ → **Settings** has the one choice, under **Offline Model**:
 
@@ -531,14 +531,14 @@ as usual, on your Claude account. ⋮ → **Settings** has the one choice, under
 
 A session keeps the side it started on. If the connection goes or comes back while Claude is
 running, ⋮ → Restart Claude looks again. The two sides keep separate conversations: one begun on the
-phone's model is picked back up from ⋮ → Recent sessions (it carries the module's glyph) while the
-module is on, not by Claude.
+phone's model is picked back up from ⋮ → Recent sessions (it carries the add-on's glyph) while the
+add-on is on, not by Claude.
 
 What's different in a session on the phone's model:
 
 - **Six tools** (Bash, Read, Edit, Write, Glob, Grep), no MCP servers, plain permission prompts.
 - **Its own settings and history** (`/root/.claude-offline`). Your first-run answers and trusted
-  folders are copied in once; your Claude permissions, CLAUDE.md and hooks aren't used, and modules'
+  folders are copied in once; your Claude permissions, CLAUDE.md and hooks aren't used, and other add-ons'
   own commands (Phone Use, App Development) aren't known to it.
 - **`/model`** lists the phone's models that are ready, and a pick is kept for the next start.
 - **`/effort`** is whether the model thinks first: high and above, it does, and it starts at high.
@@ -566,7 +566,7 @@ offline status                 # the models AICore has, which are ready, and wha
 offline download full          # has AICore fetch one it lists as "not downloaded"
 offline set                    # the settings, and what each is now
 offline set model fast-preview # the model Claude starts on, until /model picks another
-offline check                  # proves the whole module on this phone, pass or fail (several minutes)
+offline check                  # proves the whole add-on on this phone, pass or fail (several minutes)
 offline check fast-preview     # …on another model
 offline check quick            # …without Claude Code: a minute or two
 offline test                   # measures every ready model: speed, and how long a prompt it takes
@@ -590,7 +590,7 @@ with status 78 when it couldn't start (no bridge, no model ready), which the Cla
 
 None of the models is named in Cinder Lite's code. AICore's API has no list of them: an app asks for
 a size and a release stage, and is told whether that one is there. But the sizes and stages are
-constants in Google's library, so the module reads them out of it (today full and fast, stable and
+constants in Google's library, so the add-on reads them out of it (today full and fast, stable and
 preview), asks AICore about every pairing, and builds the rest from the answers:
 
 | On a Pixel 10 Pro | `claude-offline …` | Claude Code calls it |
@@ -604,7 +604,7 @@ limit and features. `/model` inside Claude Code lists the ones that are ready, d
 way (up to four: Claude Code has that many entries to give them).
 
 AICore makes a model ready for an app only when the app asks, which is why one the AICore app shows
-as installed can read "not downloaded" here. The module asks when it starts, and lets go if AICore
+as installed can read "not downloaded" here. The add-on asks when it starts, and lets go if AICore
 answers with more than 32 MB to fetch. `offline status` notes what AICore said there was to fetch,
 and whether the phone was online. Tried on the Pixel 10 Pro with an app AICore had never seen, in
 airplane mode: the stable full model went from "not downloaded" to ready with nothing to fetch, a
@@ -638,7 +638,7 @@ few seconds after the asking. The preview full model, which that phone no longer
 
 #### What it adds to the app
 
-Part of this module is in the APK whether it's on or not: Google's ML Kit Prompt API is the only way
+Part of this add-on is in the APK whether it's on or not: Google's ML Kit Prompt API is the only way
 an app reaches AICore, and it's a library, not a download.
 
 - **Size.** About 1.3 MB of the release APK's 6 MB.
@@ -656,7 +656,7 @@ an app reaches AICore, and it's a library, not a download.
 
 #### Checking it on your phone
 
-`offline check` proves the module on the phone it's run on, with the phone's model and the real
+`offline check` proves the add-on on the phone it's run on, with the phone's model and the real
 Claude Code, a line of ok or FAIL for each thing, and PASSED or FAILED at the end:
 
 - **A** the bridge and the model: a streamed reply, a tool call there and back, and that ML Kit has
@@ -844,9 +844,9 @@ same key, or Android refuses to install it over the previous version — back th
 hand out debug builds: they're debuggable, so anyone with adb access to the phone could read the
 Claude Code login out of the app's storage.
 
-**Adding a module.** A module is a package under `app/src/main/java/app/cinder/module/` and a folder
-under `app/src/main/assets/modules/<id>/`: `bin/` (helpers, on PATH while it's on), `libexec/`
-(other files for the sandbox) and `brief.md` (what Claude is told about it). Its Kotlin object
+**Adding a module.** Add-ons are called modules in the code. A module is a package under
+`app/src/main/java/app/cinder/module/` and a folder under `app/src/main/assets/modules/<id>/`: `bin/`
+(helpers, on PATH while it's on), `libexec/` (other files for the sandbox) and `brief.md` (what Claude is told about it). Its Kotlin object
 implements `Module` (`module/Module.kt`), overriding what it needs: an install for the first time
 it's turned on, prelude lines, request files, activity hooks. List it in `Modules.all`.
 Manifest components only it uses get `android:enabled="false"` and go in its `components`. The base
@@ -857,7 +857,7 @@ app's `CinderModule` has the same shape.
 in the sandbox's home (`/root/.local/bin/claude`). Its own update check slowed every start, so it's
 off, and the app runs `claude update` once a day instead, as a sandbox process of its own a minute
 after Claude starts. `claude update` in
-the shell checks right away; ⋮ → Settings → Reinstall sandbox installs the latest release from scratch.
+the shell checks right away; ⋮ → Settings → Clean reinstall installs the latest release from scratch.
 
 **First run:** allow storage access, and notifications if you want Claude's alerts. Setup is a
 checklist: **Unpack Alpine Linux**; **Get Claude Code**, which says that Claude Code is Anthropic's
@@ -898,7 +898,7 @@ The APK bundles open-source components: proot (GPL-2.0), libtalloc (LGPL-3.0), l
 GPL-2.0; musl MIT; OpenSSL Apache-2.0; ca-certificates MPL-2.0; zlib), Termux terminal-view /
 terminal-emulator (Apache-2.0), the Kotlin standard library (Apache-2.0), the Shizuku API (MIT)
 and a subset of the Noto Sans Symbols 2 font (OFL-1.1). One part is not open source: Google's ML Kit
-Prompt API and the Play services libraries it brings, for the Offline Model module, under the ML Kit
+Prompt API and the Play services libraries it brings, for the Offline Model add-on, under the ML Kit
 Terms of Service and the Android SDK License. Exact versions, a
 per-package license list, links to corresponding source and the full license texts are in
 [`app/src/main/assets/licenses/`](app/src/main/assets/licenses/THIRD-PARTY-NOTICES.md), which ships

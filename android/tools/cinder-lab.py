@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """cinder-lab: tries changes to what the phone's model is given, without a new APK.
 
-Run it in Cinder Lite's Shell tab, with the Offline Model module on, and stay on Cinder Lite:
+Run it in Cinder Lite's Shell tab, with the Offline Model add-on on, and stay on Cinder Lite:
   python3 /sdcard/Download/cinder-lab.py                 the plan below (DEFAULT and PLAN)
   python3 /sdcard/Download/cinder-lab.py list            the ways of doing it and the tasks there are
   python3 /sdcard/Download/cinder-lab.py baseline plain tasks=sums,six reps=2
