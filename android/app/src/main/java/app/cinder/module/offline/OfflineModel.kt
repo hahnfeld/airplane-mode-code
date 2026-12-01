@@ -55,7 +55,7 @@ object OfflineModel : Module {
     override val summary = "Claude now starts on the phone's own model when there's no internet.\n" +
         "It's not Claude, and far weaker: keep tasks small.\n" +
         "It only works while Cinder Lite is on screen.\n" +
-        "To try it now: ⋮ → Settings → Always."
+        "To try it now: ⋮ → Settings → Offline Model → Always."
 
     /** When the Claude tab runs on the phone's model: [AUTO] (Claude starts with no internet) or [ALWAYS]. */
     private const val USE = "offline.use"
@@ -88,7 +88,7 @@ object OfflineModel : Module {
         // A model AICore offers this app but hasn't fetched for it: an app has to ask (Google's own
         // sample calls download() on this state), and the checklist only asks when no model is ready.
         states.filterValues { it == FeatureStatus.DOWNLOADABLE || it == FeatureStatus.DOWNLOADING }.keys.map { which ->
-            Choice("Get ${which.label}", chosen = false, restart = false) { confirmFetch(ctx, which) }
+            Choice("Get ${which.label}", chosen = false, restart = false, icon = R.drawable.ic_download) { confirmFetch(ctx, which) }
         }
 
     /** A model being fetched, as a line for under the terminal ([status]). */

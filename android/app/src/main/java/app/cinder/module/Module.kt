@@ -117,18 +117,19 @@ interface Module {
     fun resume(ctx: Context, args: String): String? = null
 
     /**
-     * Its own entries, listed under it in ⋮ → Settings while it's on. Asked on the main thread.
-     * Mostly alternatives, one of them in force, which take effect when Claude next starts: the app
-     * offers to restart it. One with [Choice.restart] false is something to do, there and then.
+     * Its own entries, on a screen of its own that its row in ⋮ → Settings opens while it's on. Asked on
+     * the main thread. Mostly alternatives, one of them in force, which take effect when Claude next starts:
+     * the app offers to restart it. One with [Choice.restart] false is something to do, there and then.
      */
     fun choices(ctx: Context): List<Choice> = emptyList()
 }
 
 /**
  * One of a module's entries in Settings: its label, whether it's the alternative in force, and
- * choosing it. [restart] says the choice only counts once Claude starts again; false for an action.
+ * choosing it. [restart] says the choice only counts once Claude starts again; false for an action,
+ * which has a glyph ([icon], a res/drawable) where an alternative has its radio button.
  */
-class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true, val choose: () -> Unit)
+class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true, val icon: Int? = null, val choose: () -> Unit)
 
 /** The modules, which are on, and switching them. */
 object Modules {

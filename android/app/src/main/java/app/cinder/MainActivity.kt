@@ -208,12 +208,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         super.onDestroy()
     }
 
-    /** Back closes Settings, or a module's checklist as Later does; otherwise it leaves the app, keeping the session (and the activity) around. */
+    /** Back steps back in Settings (an add-on's screen, then Settings), or closes a module's checklist as Later does; otherwise it leaves the app, keeping the session (and the activity) around. */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         val list = checklist
+        val open = settings
         when {
-            settings != null -> closeSettings()
+            open != null -> open.back()
             list?.module != null && list.running == null -> later()
             else -> moveTaskToBack(true)
         }

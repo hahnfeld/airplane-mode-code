@@ -120,9 +120,9 @@ the 32-bit proot loader.
   conversation back up in the Claude tab; one from the phone's model carries its glyph) · Settings ·
   Quit (ends both, and closes the app)
 - **Settings** — a list like Android's own, each main row with a line glyph: Autocorrect (on/off) ·
-  each add-on's switch, with its choices under it while it's on · Clean reinstall
+  each add-on's switch (one with options, Offline Model, opens a screen of them) · Clean reinstall
   (starts the sandbox over but keeps your login and files in `/workspace`, after you confirm; add-ons
-  whose downloads it deletes come back off) · the app's version. Back closes it
+  whose downloads it deletes come back off) · the app's version. Back goes back a screen
 - **Package management without root** — `apk add`, `npm -g`, `pip install`
 - **Optional add-ons** — each off until you turn it on in ⋮ → Settings → Add-ons, when it downloads
   what it needs; see [below](#add-ons):
@@ -236,7 +236,7 @@ what to do if it's stuck shows only once it has failed, or you tapped its button
 done. The list looks again when you come back to the app; Details under it has the raw log. Every row is checked against what's really on the phone,
 so a list that was interrupted or failed (✗, with Retry) picks up at its first unticked row, and
 turning an add-on back on just ticks what's already there. The add-on's switch in ⋮ → Settings is
-on once its list is done; until then, tapping it brings the list back. **Done**, like turning
+on once its list is done; until then, tapping its name brings the list back. **Done**, like turning
 one off, asks whether to restart Claude, which learns of add-ons when it starts. Turning one off asks whether to delete its downloads too. ⋮ → Settings → Clean reinstall
 deletes them and turns every add-on off, for a clean start.
 
@@ -522,7 +522,7 @@ downloaded)** or `offline download full`. How a download is going shows under th
 
 **Using it.** While the add-on is on, the Claude tab looks each time Claude starts: if the phone has no
 working internet connection, it starts on the phone's model and says so. With a connection it starts
-as usual, on your Claude account. ⋮ → **Settings** has the one choice, under **Offline Model**:
+as usual, on your Claude account. ⋮ → **Settings** → **Offline Model** opens the one choice:
 
 | ⋮ → Settings → Offline Model | The Claude tab runs on the phone's model |
 |---|---|
