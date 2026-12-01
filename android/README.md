@@ -1097,9 +1097,10 @@ install. Every update must be signed with the same key. Otherwise, Android refus
 over the previous version. So keep a backup of the keystore. Do not give out debug builds. They are debuggable, so anyone with adb access to the
 phone could read the Claude Code login from the app's storage.
 
-**Releases.** [`release.yml`](../.github/workflows/release.yml) builds and signs the APK on GitHub,
-with the key kept in the repository's secrets. Pushing a tag like `v2.7.0` makes a draft release
-with the APK attached.
+**Releases.** [`release.yml`](../.github/workflows/release.yml) builds, tests and signs the APK on
+GitHub, with the key kept in the repository's secrets. To publish a version, write its notes in
+`.github/release-notes.md`. Then either push a tag like `v2.7.0`, or open Actions → Release → Run
+workflow on `main` and tick **release**. The workflow makes the release, with the APK attached.
 
 **Adding a module.** In the code, add-ons are called modules. A module is a package under
 `app/src/main/java/app/airplanemodecode/module/`, and a folder under `app/src/main/assets/modules/<id>/`. The
