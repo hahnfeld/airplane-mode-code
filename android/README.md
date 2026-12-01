@@ -122,7 +122,9 @@ the 32-bit proot loader.
 - **Settings** — a list like Android's own, each main row with a line glyph: Autocorrect (on/off) ·
   each add-on's switch (one with options, Offline Model, opens a screen of them) · Clean reinstall
   (starts the sandbox over but keeps your login and files in `/workspace`, after you confirm; add-ons
-  whose downloads it deletes come back off) · the app's version. Back goes back a screen
+  whose downloads it deletes come back off) · the app's version, which opens **Credits**: Cinder, whose
+  work this app is built on (with a link to it), Claude Code, the open-source parts and their licenses,
+  and all the notices in full. Back goes back a screen
 - **Package management without root** — `apk add`, `npm -g`, `pip install`
 - **Optional add-ons** — each off until you turn it on in ⋮ → Settings → Add-ons, when it downloads
   what it needs; see [below](#add-ons):
