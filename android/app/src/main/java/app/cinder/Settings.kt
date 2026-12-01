@@ -53,7 +53,7 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
             // On, with its checklist unfinished: the row brings the checklist back, the switch turns it off.
             val unfinished = on && !module.isReady(activity, sandbox)
             val toggle = { if (on) activity.turnOff(module) else activity.turnOn(module) }
-            row(module.icon, module.title, if (unfinished) "Finish setup" else null, Switch(activity).apply { isChecked = on },
+            row(module.icon, module.title, if (unfinished) "Finish setup" else module.about, Switch(activity).apply { isChecked = on },
                 onEnd = toggle.takeIf { unfinished }) { if (unfinished) activity.turnOn(module) else toggle() }
             // Its own entries, under it: alternatives, one of them chosen, and actions (Get…), which have no button.
             if (on) for (choice in module.choices(activity)) {

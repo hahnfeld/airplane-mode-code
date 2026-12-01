@@ -30,6 +30,8 @@ interface Module {
     val title: String
     /** What it lets Claude do, in a few words, for Claude's brief while it's off. */
     val blurb: String
+    /** What it does, for the user: a few words under its name in Settings. */
+    val about: String
     /** Its glyph in Settings (a res/drawable). */
     val icon: Int
 
