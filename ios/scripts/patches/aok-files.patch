@@ -1,5 +1,5 @@
-Cinder Lite's change to iSH-AOK. build-engine.sh applies it to copies of these files and leaves the
-submodule as it is. It adds an aok_files option, which Cinder Lite turns off, so the binary doesn't
+This app's change to iSH-AOK. build-engine.sh applies it to copies of these files and leaves the
+submodule as it is. It adds an aok_files option, which the app turns off, so the binary doesn't
 carry /AOK's tests, tools, docs, book and bundled add-ons (~50 MB) that the app never uses.
 
 --- a/meson.build

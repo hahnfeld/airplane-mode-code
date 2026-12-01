@@ -2,7 +2,7 @@ import UIKit
 
 /// One row of a `Checklist`. `done` says whether it's done, from the state it leaves in the sandbox or
 /// the system, so it's asked again whenever the list is looked at: a list that was interrupted, failed
-/// or is opened again starts at its first row that isn't. As on Android (`app.cinder.Step`), a row is
+/// or is opened again starts at its first row that isn't. As on Android (its `Step`), a row is
 /// work that happens by itself (`wait`: the sandbox's setup, or the app, is doing it), a `download`
 /// that starts once the list's one Download tap is given, or something only the user can do (`ask`: a
 /// button that opens Settings, a page or a prompt). `optional` rows can be skipped.

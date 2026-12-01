@@ -5,9 +5,9 @@ import UIKit
 /// through Shizuku and a second screen; the commands are the same.
 ///
 /// What it changes in the app while it's on: the sandbox may open `ictrl:` links (`phone start` starts
-/// the runner with one), and it gets /root/.cinder/keep-alive whenever Keep running in background is
-/// on, since `phone start` refuses without it: Cinder Lite is in the background while Claude works
-/// another app. Off, the pairing key `phone` keeps (/root/.cinder/ictrl.json) is deleted too, so the
+/// the runner with one), and it gets /root/.app-requests/keep-alive whenever Keep running in background is
+/// on, since `phone start` refuses without it: the app is in the background while Claude works
+/// another app. Off, the pairing key `phone` keeps (/root/.app-requests/ictrl.json) is deleted too, so the
 /// sandbox can't reach iCTRL's runner until the user allows it again.
 final class PhoneUse: AppModule {
     let id = "phone"
@@ -18,13 +18,13 @@ final class PhoneUse: AppModule {
     private var observer: NSObjectProtocol?
     private var flag: URL { Sandbox.shared.requests.appendingPathComponent("keep-alive") }
 
-    /// Keep running in background (`phone` needs Cinder Lite awake while Claude works another app),
+    /// Keep running in background (`phone` needs the app awake while Claude works another app),
     /// iCTRL, and its runner: what only the user can do. `phone setup` says the same in the sandbox.
     func steps() -> [Step] {
         [
-            Step("Keep running in background", "Claude works other apps while Cinder Lite is in the background. iOS " +
+            Step("Keep running in background", "Claude works other apps while this app is in the background. iOS " +
                  "keeps it awake with location updates (the coarsest kind, never kept or sent anywhere) and shows " +
-                 "the location indicator meanwhile. If location is off for Cinder Lite, this opens Settings.",
+                 "the location indicator meanwhile. If location is off for this app, this opens Settings.",
                  .ask("Turn on", {
                      if KeepAlive.shared.denied, let settings = URL(string: UIApplication.openSettingsURLString) {
                          UIApplication.shared.open(settings)
@@ -45,10 +45,10 @@ final class PhoneUse: AppModule {
 
     var summary: String? {
         "Ask Claude to do something on the phone. It runs phone start; the first time, iCTRL asks whether to " +
-        "allow \"Cinder Lite\": tap Allow."
+        "allow \"Airplane Mode Code\": tap Allow."
     }
 
-    private static let readme = URL(string: "https://github.com/hahnfeld/cinder-lite/blob/main/ios/README.md#phone-use-claude-uses-apps-on-your-iphone")!
+    private static let readme = URL(string: "https://github.com/hahnfeld/airplane-mode-code/blob/main/ios/README.md#phone-use-claude-uses-apps-on-your-iphone")!
     private static var hasICTRL: Bool { URL(string: "ictrl://").map(UIApplication.shared.canOpenURL) ?? false }
 
     /// Whether iCTRL's runner listens on 127.0.0.1:8200, as `phone` reaches it: the last answer, asking

@@ -1,5 +1,5 @@
-// Cinder Lite: boots iSH-AOK's emulator. Adapted from iSH-AOK's -[AppDelegate boot] and
-// -[TerminalViewController startSession] (GPL-3.0), reduced to what Cinder Lite needs.
+// This app: boots iSH-AOK's emulator. Adapted from iSH-AOK's -[AppDelegate boot] and
+// -[TerminalViewController startSession] (GPL-3.0), reduced to what the app needs.
 #import "GuestKernel.h"
 #include <resolv.h>
 #include <arpa/inet.h>

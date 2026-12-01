@@ -372,7 +372,7 @@ NSString *ISHPasteSequence(NSString *text, BOOL bracketed, BOOL execute) {
 }
 
 - (void)sendInput:(NSData *)input {
-    // Cinder Lite: everything typed or pasted passes the filter first (autocorrect, and Enter on a
+    // This app: everything typed or pasted passes the filter first (autocorrect, and Enter on a
     // finished session); it returns what to send on, or nil to send nothing.
     if (self.inputFilter != nil) {
         input = self.inputFilter(input);

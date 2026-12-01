@@ -21,7 +21,7 @@ window.onload = async function() {
     term.decorate(document.getElementById('terminal'));
 };
 
-// Cinder Lite: Noto Sans Symbols 2 (a 70 KB cut) behind the system monospace font, for the symbols
+// This app: Noto Sans Symbols 2 (a 70 KB cut) behind the system monospace font, for the symbols
 // no iOS monospace font has, Claude Code's ⏵⏵ mode marker among them. hterm draws in its own frame,
 // so the font is declared in its CSS, by absolute URL.
 var termCss = `

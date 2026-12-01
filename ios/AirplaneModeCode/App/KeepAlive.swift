@@ -3,7 +3,7 @@ import UIKit
 
 /// ⋮ → Keep running in background. iOS suspends an app soon after it leaves the screen, and with
 /// it the emulator and Claude mid-task. An app receiving location updates keeps running, so while
-/// this is on and a session runs, Cinder Lite asks for them: the coarsest accuracy, nothing kept or
+/// this is on and a session runs, the app asks for them: the coarsest accuracy, nothing kept or
 /// sent anywhere, and iOS shows its location indicator meanwhile. Off by default.
 ///
 /// Never indefinitely, as on Android: a forgotten session must not drain the battery. It lapses an
@@ -34,7 +34,7 @@ final class KeepAlive: NSObject, CLLocationManagerDelegate {
         Notifier.shared.requestPermission()
     }
 
-    /// Whether iOS refused location to Cinder Lite (Settings → Cinder Lite → Location to change it).
+    /// Whether iOS refused location to the app (Settings → Airplane Mode Code → Location to change it).
     var denied: Bool { [.denied, .restricted].contains(manager.authorizationStatus) }
 
     /// On, and iOS lets it work. Posted as `changed` when that changes (Phone Use tells the sandbox).

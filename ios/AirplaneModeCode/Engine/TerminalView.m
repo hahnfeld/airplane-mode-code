@@ -97,7 +97,7 @@ struct rowcol {
 @synthesize tokenizer;
 @synthesize canBecomeFirstResponder;
 
-// Cinder Lite creates this view in code, not from a storyboard: same setup as awakeFromNib.
+// This app creates this view in code, not from a storyboard: same setup as awakeFromNib.
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame]))
         [self commonInit];

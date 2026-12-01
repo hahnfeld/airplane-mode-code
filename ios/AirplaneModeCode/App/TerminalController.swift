@@ -15,8 +15,8 @@ enum Tab {
 
     var argv: [String] {
         switch self {
-        // First-run setup, then Claude Code with Cinder Lite's brief and hooks (Guest/libexec).
-        case .claude: return ["/bin/sh", "/usr/local/libexec/cinder-claude"]
+        // First-run setup, then Claude Code with the app's brief and hooks (Guest/libexec).
+        case .claude: return ["/bin/sh", "/usr/local/libexec/app-claude"]
         // Not a login shell: Alpine's /etc/profile would reset PATH and drop the sandbox's tools.
         // $SHELL is bash once installed, busybox sh before that, so a shell works for recovery too.
         case .shell: return ["/bin/sh", "-c", "cd /workspace && exec \"$SHELL\""]
@@ -111,7 +111,7 @@ final class TerminalController: UIViewController {
 
     /// Unpacks the sandbox (first launch only), boots it, and starts Claude. Claude Code's own
     /// setup (base tools, and Claude Code once the user agrees to its download) runs in the Claude
-    /// tab, from cinder-claude, while setup's checklist shows how far it's got.
+    /// tab, from app-claude, while setup's checklist shows how far it's got.
     private func start() {
         let setup = setupChecklist()
         if !setup.look().complete { open(setup) }
@@ -148,7 +148,7 @@ final class TerminalController: UIViewController {
     // MARK: Checklists
 
     /// First-run setup, the same rows as Android's: the app unpacks Alpine and downloads Claude Code
-    /// (once the user taps Download); cinder-setup, in the Claude tab, installs it and then the base
+    /// (once the user taps Download); app-setup, in the Claude tab, installs it and then the base
     /// tools. Each row is checked against the guest's own files (fakefs keeps them as real files under
     /// root/data).
     private func setupChecklist() -> Checklist {
@@ -164,12 +164,12 @@ final class TerminalController: UIViewController {
                               done: { (try? fm.attributesOfItem(atPath: sandbox.guestFile("/root/.local/bin/claude").path)) != nil })
         claudeCode.progress = { fm.fileExists(atPath: file("claude-installer").path) ? "Installing…" : read("progress") }
         let base = Step("Install the base tools", "bash, Python, Node.js, git and the usual command-line tools. In the " +
-                        "emulator this takes several minutes; keep Cinder Lite open.", done: {
+                        "emulator this takes several minutes; keep the app open.", done: {
             let db = installed()
             return ["bash", "python3", "nodejs", "tzdata"].allSatisfy { db.contains("\nP:\($0)\n") }
         })
-        let list = Checklist("Setting up Cinder Lite", [Step("Unpack Alpine Linux", done: { sandbox.isBootstrapped }), claudeCode, base])
-        // cinder-claude reports a failure in setup-error and waits for Enter; a Claude tab that's gone
+        let list = Checklist("Setting up Airplane Mode Code", [Step("Unpack Alpine Linux", done: { sandbox.isBootstrapped }), claudeCode, base])
+        // app-claude reports a failure in setup-error and waits for Enter; a Claude tab that's gone
         // (⋮ → Stop) has stopped setup too. What happened is in the Claude tab (Details).
         list.failure = { [weak self] in
             read("setup-error") ?? (self?.booted == true && self?.sessions[.claude]?.running != true ? "Setup stopped." : nil)
@@ -184,10 +184,10 @@ final class TerminalController: UIViewController {
         return list
     }
 
-    /// Shown before Claude Code is downloaded; the Android app says the same. Claude Code isn't Cinder
-    /// Lite's to hand out: it's Anthropic's, under its own license. So its download is the user's call,
+    /// Shown before Claude Code is downloaded; the Android app says the same. Claude Code isn't this
+    /// app's to hand out: it's Anthropic's, under its own license. So its download is the user's call,
     /// made by a tap, never automatic.
-    private static let claudeNotice = "Cinder Lite runs Claude Code, but doesn't include it. Claude Code is " +
+    private static let claudeNotice = "Airplane Mode Code runs Claude Code, but doesn't include it. Claude Code is " +
         "Anthropic's software, distributed separately under its own license (© Anthropic PBC, all rights " +
         "reserved). Its use is subject to Anthropic's legal agreements: " +
         "https://code.claude.com/docs/en/legal-and-compliance\n\nTap Download to get the latest " +
@@ -333,7 +333,7 @@ final class TerminalController: UIViewController {
     }
 
     #if DEBUG
-    /// Simulator testing, where nothing can type or tap. Files written to Library/Cinder/debug/ (in the
+    /// Simulator testing, where nothing can type or tap. Files written to Library/Sandbox/debug/ (in the
     /// app's container, on the Mac): `type` is typed into the terminal that's showing, as the
     /// keyboard would (through autocorrect and Enter-to-restart); `menu` taps the button it names in the
     /// dialog showing or the checklist showing, or else picks the ⋮ item it names.
@@ -450,13 +450,13 @@ final class TerminalController: UIViewController {
         guard on else { keepAlive.enabled = false; return }
         keepAlive.turnOn()
         if keepAlive.denied {
-            alert("Location is off", "Cinder Lite stays awake in the background by receiving location updates (the " +
-                  "coarsest kind, never stored or sent anywhere). Allow location for Cinder Lite in Settings → " +
-                  "Cinder Lite → Location, then come back.")
+            alert("Location is off", "The app stays awake in the background by receiving location updates (the " +
+                  "coarsest kind, never stored or sent anywhere). Allow location for it in Settings → " +
+                  "Airplane Mode Code → Location, then come back.")
         } else {
-            alert("Keep running in background", "While a session runs, Cinder Lite now keeps going when you leave " +
+            alert("Keep running in background", "While a session runs, the app now keeps going when you leave " +
                   "it, so Claude can finish a task (or, with Phone Use, work other apps). iOS shows the location " +
-                  "indicator meanwhile; Cinder Lite only asks for location to stay awake, and doesn't keep or " +
+                  "indicator meanwhile; the app only asks for location to stay awake, and doesn't keep or " +
                   "send it. It uses more battery: turn it off here when you don't need it.")
         }
     }
@@ -465,7 +465,7 @@ final class TerminalController: UIViewController {
         let sheet = UIAlertController(title: "Reinstall sandbox?",
                                       message: "Everything installed in the sandbox is removed, the latest Claude Code is " +
                                       "installed again, and every module turns off. Your login, settings and /workspace are " +
-                                      "kept. Cinder Lite closes; open it again to set up.", preferredStyle: .alert)
+                                      "kept. The app closes; open it again to set up.", preferredStyle: .alert)
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.showKeyboard() })
         sheet.addAction(UIAlertAction(title: "Reinstall", style: .destructive) { _ in
             for module in Modules.enabled { Modules.set(module, on: false) }   // a clean start, as on Android

@@ -3,8 +3,8 @@ import Foundation
 /// ⋮'s items, in order: title, checked (nil when it isn't a toggle), action.
 typealias MenuItem = (title: String, checked: Bool?, run: () -> Void)
 
-/// A part of Cinder Lite that's off until the user turns it on (⋮ → Modules), so the base app stays a
-/// plain Claude Code runner. The same design as the Android app's `app.cinder.module.Module`, with only
+/// A part of the app that's off until the user turns it on (⋮ → Modules), so the base app stays a
+/// plain Claude Code runner. The same design as the Android app's `Module`, with only
 /// the members iOS's modules use so far (Android's also has requests and PATH entries, for modules iOS
 /// doesn't have); iOS has Phone Use only.
 ///
@@ -80,7 +80,7 @@ enum Modules {
     /// The brief's line about modules, before the enabled ones' own parts. Android's says the same.
     static var briefLine: String {
         let list = all.map { "\($0.title) (\(isOn($0) ? "on" : "off")): \($0.blurb)" }.joined(separator: "; ")
-        return "- Cinder Lite has optional modules, which the user turns on in its ⋮ menu → Modules: \(list). " +
+        return "- This app has optional modules, which the user turns on in its ⋮ menu → Modules: \(list). " +
             "If a task needs one that's off, tell the user how to turn it on rather than working around it."
     }
 }

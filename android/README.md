@@ -669,7 +669,7 @@ leaves the reason on screen, and tries again when you press Enter.
 
 #### Models
 
-Airplane Mode Code's code does not name any model. AICore's API has no list of models. An app asks for a
+The app's code does not name any model. AICore's API has no list of models. An app asks for a
 size and a release stage, and AICore says if that model is there. But the sizes and stages are
 constants in Google's library. So the add-on reads them from the library (today: full and fast,
 stable and preview). It asks AICore about every pair, and builds the rest from the answers:

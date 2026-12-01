@@ -34,7 +34,7 @@ func take(_ file: URL) -> Data? {
     return data
 }
 
-/// The sandbox's requests to the app: files in /root/.cinder, each name to its handler, with one
+/// The sandbox's requests to the app: files in /root/.app-requests, each name to its handler, with one
 /// watcher for the folder (Android's SessionService has the same table). Anything else there, such as
 /// a request still being written under another name, is left alone.
 enum Requests {
@@ -54,7 +54,7 @@ enum Requests {
     }
 }
 
-/// xdg-open on a file: /root/.cinder/open-request names it, and it opens in iOS's preview, whose share
+/// xdg-open on a file: /root/.app-requests/open-request names it, and it opens in iOS's preview, whose share
 /// button hands it to the app the user picks. Never to an app chosen for them, since anything in the
 /// sandbox can call xdg-open; hidden files (logins, keys) aren't handed out.
 final class FileOpener: NSObject, QLPreviewControllerDataSource {
@@ -93,8 +93,8 @@ final class FileOpener: NSObject, QLPreviewControllerDataSource {
     func previewController(_: QLPreviewController, previewItemAt _: Int) -> QLPreviewItem { file! as NSURL }
 }
 
-/// Claude Code's hooks (cinder-settings.json, through cinder-notify) write each event to
-/// /root/.cinder/notify-request.
+/// Claude Code's hooks (app-settings.json, through app-notify) write each event to
+/// /root/.app-requests/notify-request.
 /// Stop notifies only for turns that ran a minute or more; Notification does when Claude needs
 /// something (permission, a question), but not its idle "waiting for your input" reminder, which
 /// would ping after every reply. Nothing is posted while the app is on screen.
@@ -168,7 +168,7 @@ final class ClaudeInstaller: NSObject, URLSessionDownloadDelegate {
     func start() {
         guard watcher == nil else { return }
         // A download this process isn't running was cut short (the app was killed mid-way): its last
-        // progress line would keep cinder-setup waiting for it, so setup asks again instead.
+        // progress line would keep app-setup waiting for it, so setup asks again instead.
         try? FileManager.default.removeItem(at: dl.appendingPathComponent("progress"))
         watcher = DirectoryWatcher(dl) { [weak self] in
             guard let self else { return }
@@ -216,7 +216,7 @@ final class ClaudeInstaller: NSObject, URLSessionDownloadDelegate {
     }
 
     /// Checks the archive's sha512 and copies `package/claude` out of it, to `installer` last
-    /// (cinder-setup waits for that name).
+    /// (app-setup waits for that name).
     private func unpack(_ archive: URL, to installer: URL) throws {
         defer { try? FileManager.default.removeItem(at: archive) }
         report("Checking the download…")
@@ -235,7 +235,7 @@ final class ClaudeInstaller: NSObject, URLSessionDownloadDelegate {
         return Data(hash.finalize()).base64EncodedString()
     }
 
-    /// What cinder-setup shows while it waits.
+    /// What app-setup shows while it waits.
     private func report(_ line: String) {
         try? line.write(to: dl.appendingPathComponent("progress"), atomically: true, encoding: .utf8)
     }

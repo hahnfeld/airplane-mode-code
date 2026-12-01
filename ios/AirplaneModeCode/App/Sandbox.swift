@@ -3,11 +3,11 @@ import Foundation
 /// The app's own Linux sandbox: iSH-AOK's emulator on an Alpine root, in the app's private
 /// storage. Laid out like the Android app's, with the same guest paths:
 ///
-///     Library/Cinder/
+///     Library/Sandbox/
 ///       root/         the Alpine root (fakefs: data/ + meta.db), unpacked once from the bundle
 ///       host/bin      /usr/local/bin       helper commands (xdg-open, and enabled modules' helpers)
 ///       host/libexec  /usr/local/libexec   setup and launch scripts, Claude's brief and hooks
-///       host/cinder   /root/.cinder        requests the app watches (notifications)
+///       host/requests /root/.app-requests  requests the app watches (notifications)
 ///       host/dl       /usr/local/dl        the verified Claude Code installer, while installing
 ///     Documents/      /workspace           Claude's working directory, shown in the Files app
 final class Sandbox {
@@ -23,12 +23,12 @@ final class Sandbox {
 
     private init() {
         let fm = FileManager.default
-        let base = fm.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Cinder")
+        let base = fm.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Sandbox")
         root = base.appendingPathComponent("root")
         let host = base.appendingPathComponent("host")
         bin = host.appendingPathComponent("bin")
         libexec = host.appendingPathComponent("libexec")
-        requests = host.appendingPathComponent("cinder")
+        requests = host.appendingPathComponent("requests")
         downloads = host.appendingPathComponent("dl")
         workspace = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
         stamp = base.appendingPathComponent(".bootstrap-v1")
@@ -63,12 +63,12 @@ final class Sandbox {
     }
 
     private var mounts: [String: URL] {
-        ["/usr/local/bin": bin, "/usr/local/libexec": libexec, "/root/.cinder": requests, "/usr/local/dl": downloads,
+        ["/usr/local/bin": bin, "/usr/local/libexec": libexec, "/root/.app-requests": requests, "/usr/local/dl": downloads,
          "/workspace": workspace]
     }
 
     /// The host folders whose files the sandbox can see by name: the root and the mounts, but not
-    /// /root/.cinder (hidden; it holds the app's requests and iCTRL's pairing key).
+    /// /root/.app-requests (hidden; it holds the app's requests and iCTRL's pairing key).
     var visible: [URL] { [guestFile("/"), bin, libexec, downloads, workspace] }
 
     /// The real file behind a path in the sandbox, through the same mounts as boot.
@@ -86,7 +86,7 @@ final class Sandbox {
     /// Back to a fresh install: the root, with everything installed into it, Claude Code's binaries,
     /// and the helper folders (rewritten at launch, whatever the sandbox left in them). As on Android,
     /// the login, settings and history stay: /root (but Claude Code itself) is moved aside first and
-    /// cinder-setup puts it back. /workspace isn't in the root.
+    /// app-setup puts it back. /workspace isn't in the root.
     private func reset() throws {
         let fm = FileManager.default
         for dir in [bin, libexec] {
@@ -98,7 +98,7 @@ final class Sandbox {
             let home = guestFile("/root")
             if fm.fileExists(atPath: home.path) {
                 try fm.moveItem(at: home, to: keep)
-                for path in [".local/share/claude", ".local/bin/claude", ".cinder"] {
+                for path in [".local/share/claude", ".local/bin/claude", ".app-requests"] {
                     try? fm.removeItem(at: keep.appendingPathComponent(path))
                 }
             }
@@ -126,14 +126,14 @@ final class Sandbox {
             else { for name in files(in: helpers) { try? FileManager.default.removeItem(at: bin.appendingPathComponent(name)) } }
         }
         for (from, to) in dirs {
-            for name in files(in: from) where name != "cinder-brief.md" {
+            for name in files(in: from) where name != "app-brief.md" {
                 try? install(Data(contentsOf: from.appendingPathComponent(name)), as: to.appendingPathComponent(name))
             }
         }
         func text(_ path: String) -> String { (try? String(contentsOf: guest.appendingPathComponent(path), encoding: .utf8)) ?? "" }
-        let brief = text("libexec/cinder-brief.md") + Modules.briefLine + "\n" +
+        let brief = text("libexec/app-brief.md") + Modules.briefLine + "\n" +
             Modules.enabled.map { text("modules/\($0.id)/brief.md") }.joined()
-        try? install(Data(brief.utf8), as: libexec.appendingPathComponent("cinder-brief.md"))
+        try? install(Data(brief.utf8), as: libexec.appendingPathComponent("app-brief.md"))
     }
 
     /// A bundled folder's files, without dotfiles (the build takes out .claude and __pycache__).
@@ -176,7 +176,7 @@ final class Sandbox {
             // Claude Code runs on Bun, whose JIT only adds work in an emulator: the code it compiles is
             // emulated like any other. In testing, a one-line `claude -p` went from ~15 s to ~10 s.
             "BUN_JSC_useJIT=0",
-            // No telemetry, error reports or update check; cinder-claude runs `claude update` once a day
+            // No telemetry, error reports or update check; app-claude runs `claude update` once a day
             // instead. Not CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, though it starts faster: it turns off
             // feature flags, and with them /remote-control. Same as the Android app.
             "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "DISABLE_AUTOUPDATER=1",

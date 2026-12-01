@@ -6,3 +6,7 @@ app's name or wording), edit the text in these files to match the app, then run,
 Playwright installed:
 
     node render.js ../
+
+Then reduce each picture to 64 colours, as the committed ones are, to keep it small:
+
+    python3 -c "import glob; from PIL import Image as I; [I.open(f).convert('RGB').quantize(64, method=I.Quantize.MEDIANCUT, dither=I.Dither.NONE).save(f, optimize=True) for f in glob.glob('../*.png')]"

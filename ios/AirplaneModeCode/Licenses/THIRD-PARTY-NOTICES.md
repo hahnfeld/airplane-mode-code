@@ -1,14 +1,17 @@
-# Third-party software in Cinder Lite for iOS
+# Third-party software in Airplane Mode Code for iOS
 
-Cinder Lite for iOS is GPL-3.0 (`GPL-3.0.txt`; the repository's `ios/LICENSE`), because it is built on
+Airplane Mode Code for iOS is GPL-3.0 (`GPL-3.0.txt`; the repository's `ios/LICENSE`), because it is built on
 iSH-AOK. The full source of this app, including the exact iSH-AOK commit it builds, is at
-https://github.com/hahnfeld/cinder-lite (`ios/`).
+https://github.com/hahnfeld/airplane-mode-code (`ios/`).
+
+The project began as a fork of [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator,
+which first ran Claude Code on Alpine Linux on a phone.
 
 ## Bundled components
 
 | Component | Used for | License | Source |
 |---|---|---|---|
-| iSH-AOK, commit `651f974a` | the emulator (`libish`, `libish_emu`, `libfakefs`, built from source) and, adapted, the terminal and devices in `CinderLite/Engine/` (Terminal, TerminalView, ScrollbarView, DelayedUITask, URLDevice) and `terminal/term.*`. Copyright Theodore Dubois, Michael Miller and the iSH and iSH-AOK contributors | GPL-3.0 (`GPL-3.0.txt`), with iSH's additional permission for app stores (below) | https://github.com/emkey1/ish-AOK |
+| iSH-AOK, commit `651f974a` | the emulator (`libish`, `libish_emu`, `libfakefs`, built from source) and, adapted, the terminal and devices in `AirplaneModeCode/Engine/` (Terminal, TerminalView, ScrollbarView, DelayedUITask, URLDevice) and `terminal/term.*`. Copyright Theodore Dubois, Michael Miller and the iSH and iSH-AOK contributors | GPL-3.0 (`GPL-3.0.txt`), with iSH's additional permission for app stores (below) | https://github.com/emkey1/ish-AOK |
 | hterm (libapps) | the terminal emulator in the web view (`hterm_all.js`) | BSD-3-Clause (`hterm-libapps-LICENSE.txt`) | https://chromium.googlesource.com/apps/libapps, as vendored in iSH-AOK `deps/libapps` |
 | libarchive | unpacking the Alpine root and Claude Code's npm package | BSD-2-Clause (`libarchive-COPYING.txt`) | https://github.com/libarchive/libarchive, as vendored in iSH-AOK `deps/libarchive` |
 | liblzma (XZ Utils) 5.8.3 | `.xz` support in libarchive | 0BSD (`0BSD-liblzma.txt`) | https://tukaani.org/xz/, as vendored in iSH-AOK `deps/liblzma-static` |

@@ -8,7 +8,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
-// Cinder Lite annotates inputFilter below; the rest of this header predates nullability.
+// This app annotates inputFilter below; the rest of this header predates nullability.
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 
 struct tty;
@@ -24,7 +24,7 @@ struct tty;
 
 - (int)sendOutput:(const void *)buf length:(int)len;
 - (void)sendInput:(NSData *)input;
-// Cinder Lite: input that skips inputFilter (what the filter itself types, like autocorrect's fixes).
+// This app: input that skips inputFilter (what the filter itself types, like autocorrect's fixes).
 - (void)sendRawInput:(NSData *)input;
 @property (copy, nullable) NSData * _Nullable (^inputFilter)(NSData * _Nonnull input);
 

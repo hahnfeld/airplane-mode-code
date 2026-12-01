@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds iSH-AOK's emulator core (libish.a, libish_emu.a, libfakefs.a) for the iOS device or the
-# Simulator, with only what Cinder Lite needs: the arm64 guest, and none of the optional native
+# Simulator, with only what the app needs: the arm64 guest, and none of the optional native
 # shells, editors or GPU support, nor /AOK's built-in tests, tools and docs. Called by the Xcode project's Engine target; can also be run by
 # hand:  ios/scripts/build-engine.sh iphonesimulator|iphoneos <output dir>
 set -euo pipefail
@@ -73,7 +73,7 @@ for file in $(cd "$patched" && find . -type f | sed 's|^\./||'); do
 done
 rm -rf "$patched"
 
-# Only what Cinder Lite runs: the arm64 guest, none of the native shells, editors or GPU, and none
+# Only what the app runs: the arm64 guest, none of the native shells, editors or GPU, and none
 # of /AOK's tests, tools, docs and add-ons (aok_files, from the patch). A change here sets up afresh.
 options="-Dguest_archs=arm64 -Dgpu=disabled -Dnative_rust=disabled -Dnative_helix=disabled
     -Dnative_bash=disabled -Dnative_zsh=disabled -Dnative_dash=disabled -Daok_files=disabled"

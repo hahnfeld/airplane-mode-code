@@ -11,8 +11,9 @@ nothing per token. An add-on keeps Claude Code working with no internet, on Andr
 phones that have Google's AICore: Google Pixel 9 and later, Samsung Galaxy S25 and later, and
 recent flagship phones from OnePlus, Xiaomi, OPPO, vivo, Honor and Motorola.
 
-I used to work for an airline, and I built this app for people who travel. The name says what it
-is for: using Claude Code on flights, and in other places, without a laptop.
+I used to work for an airline, and I built this app for people who travel. That is where the name
+comes from. The app is for using Claude Code on flights, and in other places where you have no
+laptop.
 
 This is an independent project. It is not affiliated with or endorsed by Anthropic.
 

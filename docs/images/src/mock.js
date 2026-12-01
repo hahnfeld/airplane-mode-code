@@ -129,8 +129,8 @@ const lists = {
     steps: [
       { title: 'Install Shizuku', button: 'Get Shizuku', detail: 'A free app Phone Use works through' },
       { title: 'Start Shizuku', button: 'Open Shizuku', detail: 'Its app walks you through it. Then come back.', help: "Says it's running already? Start it again anyway." },
-      { title: 'Allow Cinder Lite in Shizuku', button: 'Allow', help: 'Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Cinder Lite in Shizuku.' },
-      { title: 'Turn on phone screen access', button: 'Open Settings', detail: 'Turn on "Cinder Lite phone screen"', help: '"Restricted setting"? Settings → Apps → Cinder Lite → ⋮ → Allow restricted settings.' },
+      { title: 'Allow Airplane Mode Code in Shizuku', button: 'Allow', help: 'Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Airplane Mode Code in Shizuku.' },
+      { title: 'Turn on phone screen access', button: 'Open Settings', detail: 'Turn on "Airplane Mode Code phone screen"', help: '"Restricted setting"? Settings → Apps → Airplane Mode Code → ⋮ → Allow restricted settings.' },
     ],
     states: [
       { done: [true, true] },
@@ -144,8 +144,8 @@ const lists = {
     summary: 'Claude can now build Android apps, and take APKs apart.',
     steps: [
       { title: "Copy the phone's libraries", work: true, detail: 'About 260 MB, from the phone itself' },
-      { title: 'Install the build tools', work: true, download: true, detail: 'About 450 MB in all. Keep Cinder Lite open.' },
-      { title: 'Install apktool and jadx', work: true, download: true, detail: 'About 450 MB in all. Keep Cinder Lite open.' },
+      { title: 'Install the build tools', work: true, download: true, detail: 'About 450 MB in all. Keep the app open.' },
+      { title: 'Install apktool and jadx', work: true, download: true, detail: 'About 450 MB in all. Keep the app open.' },
     ],
     states: [
       { done: [true] },
@@ -157,7 +157,7 @@ const lists = {
   offline: {
     title: 'Turning on Offline Model', module: 'Offline Model',
     diagram: { nodes: ['terminal', 'phone', 'model'], links: [0, 1] },
-    summary: "Claude now starts on the phone's own model when there's no internet.\nIt's not Claude, and far weaker: keep tasks small.\nIt only works while Cinder Lite is on screen.\nTo try it now: ⋮ → Settings → Offline Model → Always.",
+    summary: "Claude now starts on the phone's own model when there's no internet.\nIt's not Claude, and far weaker: keep tasks small.\nIt only works while the app is on screen.\nTo try it now: ⋮ → Settings → Offline Model → Always.",
     steps: [
       { title: 'Find Gemini Nano', work: true, help: `Needs AICore (Pixel 9+) and a locked bootloader.\n${PREVIEW}` },
       { title: 'Get a model ready', work: true, download: true, detail: 'AICore downloads one: a few GB. Wi-Fi is best.', help: PREVIEW },
@@ -165,16 +165,16 @@ const lists = {
     states: [
       { done: [true] },
       { done: [true], agreed: true, failed: [1, 'Too small: Gemini Nano (4,096). Claude Code needs 8,000 tokens.'] },
-      { done: [false], failed: [0, 'AICore has no model for Cinder Lite.'] },
+      { done: [false], failed: [0, 'AICore has no model for Airplane Mode Code.'] },
       { done: [true, true], complete: true },
     ],
   },
   'first-run': {
-    title: 'Setting up Cinder Lite',
+    title: 'Setting up Airplane Mode Code',
     diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [0, 1, 2] },
     steps: [
       { title: 'Unpack Alpine Linux', work: true },
-      { title: 'Get Claude Code', work: true, download: true, detail: "Anthropic's software, not part of Cinder Lite. About 240 MB. Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)." },
+      { title: 'Get Claude Code', work: true, download: true, detail: "Anthropic's software, not part of Airplane Mode Code. About 240 MB. Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)." },
       { title: 'Install the base tools', work: true, detail: 'bash, Python, Node.js, git and more' },
     ],
     states: [
@@ -188,7 +188,7 @@ const lists = {
 const RESTART = { title: 'Restart Claude?', message: 'It takes effect when Claude restarts; this conversation stays in ⋮ → Recent sessions.', buttons: ['Later', 'Restart'] };
 Object.assign(lists, {
   reinstall: {
-    title: 'Setting up Cinder Lite',
+    title: 'Setting up Airplane Mode Code',
     diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [1, 2, 3] },
     steps: [{ title: 'Clear the old setup', work: true }, ...lists['first-run'].steps],
     states: [
