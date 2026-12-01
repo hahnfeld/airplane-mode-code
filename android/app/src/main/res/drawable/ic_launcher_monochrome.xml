@@ -6,33 +6,33 @@
     android:viewportHeight="108">
     <!-- Android 13+ themed icon: same drawing in one colour; the system tints it. -->
     <path
-        android:pathData="M42.5,43.61L42.5,36.5A6.5,6.5 0 0 1 49,30L64,30A6.5,6.5 0 0 1 70.42,35.49"
+        android:pathData="M42.5,42.85L42.5,36.5A6.5,6.5 0 0 1 49,30L64,30A6.5,6.5 0 0 1 70.26,34.77"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.3"
+        android:strokeWidth="4.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M70.5,56.73L70.5,71.5A6.5,6.5 0 0 1 64,78L49,78A6.5,6.5 0 0 1 42.5,71.5L42.5,64.43"
+        android:pathData="M70.5,57.51L70.5,71.5A6.5,6.5 0 0 1 64,78L49,78A6.5,6.5 0 0 1 42.5,71.5L42.5,65.17"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.3"
+        android:strokeWidth="4.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M52.5,71L60.5,71"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.3"
+        android:strokeWidth="4.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M78.1,44.26C77.06,40.85 74.41,40.59 70.48,41.78L41.47,50.65L32.32,43.16L28.79,44.24L33.05,55.37L43.87,58.5L72.88,49.63C76.8,48.43 78.92,46.92 78.1,44.26Z"
+        android:pathData="M78.1,44.26C77,40.67 74.33,40.35 70.41,41.55L41.4,50.42L32.32,43.16L28.79,44.24L33.05,55.37L43.94,58.73L72.95,49.86C76.87,48.66 78.97,47.11 78.1,44.26Z"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.3"
+        android:strokeWidth="4.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M62.3,52.86L56.61,62.32L52.69,63.52L54.85,55.14"
+        android:pathData="M62.37,53.1L56.61,62.32L52.69,63.52L54.92,55.38"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.3"
+        android:strokeWidth="4.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

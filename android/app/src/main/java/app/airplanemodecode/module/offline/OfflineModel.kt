@@ -43,7 +43,7 @@ object OfflineModel : Module {
     private const val STATUS = "offline.status"
     /** Whether the model a session would start on has the context Claude Code needs, as last found. */
     private const val ROOMY = "offline.roomy"
-    private const val NO_MODEL = "AICore has no model for Airplane Mode Code."
+    private const val NO_MODEL = "AICore has no model for this app."
     /** Where more models are, for a phone with none, or none big enough: AICore's Developer Preview. */
     private const val PREVIEW = "More models: Developer options → AICore Settings → Developer Preview."
 
@@ -102,7 +102,7 @@ object OfflineModel : Module {
         android.app.AlertDialog.Builder(ctx)
             .setTitle("Get ${which.label}?")
             .setMessage("If the phone has it already, it's ready in a few seconds. If not, AICore downloads it: a few GB, " +
-                "so Wi-Fi is best. How it's going shows under the terminal, and the model is kept by AICore, not Airplane Mode Code.")
+                "so Wi-Fi is best. How it's going shows under the terminal, and the model is kept by AICore, not this app.")
             .setPositiveButton("Get it") { _, _ -> fetch(ctx.applicationContext, which) }
             .setNegativeButton("Not now", null)
             .show()

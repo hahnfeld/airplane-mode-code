@@ -726,7 +726,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
          * app's to hand out: it's Anthropic's (© Anthropic PBC), under its own license. So its download, the
          * latest from npm, is the user's call, made by a tap, never automatic.
          */
-        private const val CLAUDE_NOTICE = "Anthropic's software, not part of Airplane Mode Code. About 240 MB. " +
+        private const val CLAUDE_NOTICE = "Anthropic's software, not part of this app. About 240 MB. " +
             "Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)."
 
         /** The two terminals the app keeps, each with its own session: switching keeps both alive. */

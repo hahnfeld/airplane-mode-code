@@ -254,7 +254,7 @@ The drawing lights up as each part is done. Below it, there is one short row for
 Airplane Mode Code installs, and for each thing that only you can allow. Each row gets a tick when it is
 done.
 
-<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Install Shizuku, Start Shizuku and Allow Airplane Mode Code in Shizuku are ticked. The current row, Turn on phone screen access, has an Open Settings button. Turn off and Later are at the bottom.">
+<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Install Shizuku, Start Shizuku and Allow this app in Shizuku are ticked. The current row, Turn on phone screen access, has an Open Settings button. Turn off and Later are at the bottom.">
 
 - Only the current row has a line of text and a button, such as **Open Settings** or **Allow**.
 - Help for a stuck row appears only after the row fails. It also appears if you tapped the button
@@ -333,7 +333,7 @@ root.
      (Google Play, GitHub and others).
    - **Start Shizuku** opens Shizuku. Start it with Wireless debugging. The Shizuku app shows you
      how.
-   - **Allow Airplane Mode Code in Shizuku** shows Shizuku's own permission prompt.
+   - **Allow this app in Shizuku** shows Shizuku's own permission prompt.
    - **Turn on phone screen access** opens the accessibility service settings (see below).
 2. Rows that are already done have a tick. So if Shizuku is running, you see only the rows that are
    left.
@@ -1077,9 +1077,9 @@ signing.keyAlias=release
 signing.keyPassword=…
 ```
 
-Without those lines, `assembleRelease` makes an unsigned APK. Every update must be signed with the
-same key. Otherwise, Android refuses to install it over the previous version. So keep a backup of
-the keystore. Do not give out debug builds. They are debuggable, so anyone with adb access to the
+Without those lines, `assembleRelease` makes `app-release-unsigned.apk`, which a phone will not
+install. Every update must be signed with the same key. Otherwise, Android refuses to install it
+over the previous version. So keep a backup of the keystore. Do not give out debug builds. They are debuggable, so anyone with adb access to the
 phone could read the Claude Code login from the app's storage.
 
 **Releases.** [`release.yml`](../.github/workflows/release.yml) builds and signs the APK on GitHub,

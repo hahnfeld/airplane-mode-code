@@ -34,7 +34,7 @@ object PhoneUse : Module {
         Step.ask("Start Shizuku", "Open Shizuku", "Its app walks you through it. Then come back.",
             help = "Says it's running already? Start it again anyway.",
             done = { ShizukuBridge.isInstalled(ctx) && ShizukuBridge.isRunning() }) { ShizukuBridge.open(it) },
-        Step.ask("Allow Airplane Mode Code in Shizuku", "Allow",
+        Step.ask("Allow this app in Shizuku", "Allow",
             help = "Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Airplane Mode Code in Shizuku.",
             done = { ShizukuBridge.hasPermission() }) {
             if (ShizukuBridge.unanswered()) {

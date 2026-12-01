@@ -848,7 +848,7 @@ class Nano(
     private fun explain(code: Int?, error: Throwable): String = when (code) {
         GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "The answer was cut off because the app left the screen: the phone's " +
             "model only works while the app is open. Keep it open and send: continue"
-        GenAiException.ErrorCode.BUSY -> "Android is limiting how much Airplane Mode Code may use the phone's model right now (AICore's " +
+        GenAiException.ErrorCode.BUSY -> "Android is limiting how much the app may use the phone's model right now (AICore's " +
             "quota for an app). Nothing was lost: wait a minute, then send your message again. (offline status says more.)"
         GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "Android's battery allowance for the phone's model is used " +
             "up for now (AICore's quota for an app); it comes back by itself. Nothing was lost. (offline status says more.)"

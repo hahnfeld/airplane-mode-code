@@ -129,7 +129,7 @@ const lists = {
     steps: [
       { title: 'Install Shizuku', button: 'Get Shizuku', detail: 'A free app Phone Use works through' },
       { title: 'Start Shizuku', button: 'Open Shizuku', detail: 'Its app walks you through it. Then come back.', help: "Says it's running already? Start it again anyway." },
-      { title: 'Allow Airplane Mode Code in Shizuku', button: 'Allow', help: 'Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Airplane Mode Code in Shizuku.' },
+      { title: 'Allow this app in Shizuku', button: 'Allow', help: 'Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Airplane Mode Code in Shizuku.' },
       { title: 'Turn on phone screen access', button: 'Open Settings', detail: 'Turn on "Airplane Mode Code phone screen"', help: '"Restricted setting"? Settings → Apps → Airplane Mode Code → ⋮ → Allow restricted settings.' },
     ],
     states: [
@@ -174,7 +174,7 @@ const lists = {
     diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [0, 1, 2] },
     steps: [
       { title: 'Unpack Alpine Linux', work: true },
-      { title: 'Get Claude Code', work: true, download: true, detail: "Anthropic's software, not part of Airplane Mode Code. About 240 MB. Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)." },
+      { title: 'Get Claude Code', work: true, download: true, detail: "Anthropic's software, not part of this app. About 240 MB. Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)." },
       { title: 'Install the base tools', work: true, detail: 'bash, Python, Node.js, git and more' },
     ],
     states: [

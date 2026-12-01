@@ -291,7 +291,7 @@ object ShizukuBridge {
                         .putExtra(PhoneScreenActivity.EXTRA_FROM_TERMINAL, MainActivity.visible)
                         .putExtra(PhoneScreenActivity.EXTRA_LANDSCAPE, landscape))
                     until(10_000) { PhoneScreenActivity.failure?.let { error(it) }; live() != null }
-                    live() ?: error("Android didn't open the phone screen. Open Airplane Mode Code and try again.")
+                    live() ?: error("Android didn't open the phone screen. Come back to the app and try again.")
                 }
                 print("phone screen open: display ${screen.displayId}, ${screen.spec.width}x${screen.spec.height}\n")
                 if (PhoneAccessibility.instance == null) { remind(ctx); print("Note: $NO_ACCESSIBILITY\n") }
@@ -466,7 +466,7 @@ object ShizukuBridge {
         if (now - reminded < 60_000) return
         reminded = now
         // A toast shows two lines at most.
-        val text = "Claude needs Settings → Accessibility → Airplane Mode Code phone screen turned on"
+        val text = "Turn on Settings → Accessibility → Airplane Mode Code phone screen"
         main.post { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
     }
 
@@ -476,11 +476,11 @@ object ShizukuBridge {
     /** The bound [ShellService], binding it (and asking for Shizuku permission) if needed. */
     private fun connect(ctx: Context): IShellService {
         synchronized(binding) {
-            check(server != null) { "Phone Use is off. Turn it on in Airplane Mode Code: ⋮ → Settings → Phone Use" }
+            check(server != null) { "Phone Use is off. Turn it on: ⋮ → Settings → Phone Use" }
             // Shizuku hands its connection to an app when the app comes to the front, so after Shizuku
             // starts, Airplane Mode Code picks it up once the user switches away and back.
             if (!isRunning()) error("Shizuku isn't running. Start it in the Shizuku app. If it's already running, " +
-                "switch to another app and back to Airplane Mode Code.")
+                "switch to another app and back.")
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                 val answered = CountDownLatch(1)
                 var granted = false
