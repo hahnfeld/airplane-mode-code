@@ -12,90 +12,112 @@ tags:
 
 **Claude Code with no laptop, and the internet optional.**
 
-This is the real Claude Code CLI, installed on your Android phone and running there. It isn't a
-remote control for a session on another computer, or a chat app that calls the API. It's
-Anthropic's own, unmodified program in a small Linux system on the phone, with its own screen,
-tools, slash commands, login and updates, as on a laptop. Sign in with `/login` and use the Claude
-plan you already pay for: no API key, no per-token billing.
+<!-- screenshot wanted: Claude Code running in the app on an Android phone, mid-task, with the keys row visible. A real screen capture from the owner's phone, not a drawing. -->
 
-So a seat on a plane, a gate, a train or a hotel room is enough to fix a bug, write a script, sort
-out files, or build an app. With no signal at all, the experimental
-[Offline Model](#offline-model-experimental) add-on keeps Claude Code going on the phone's own
-built-in model, on phones that have one: a smaller helper, not Claude.
+This app installs the real Claude Code CLI on your Android phone. Claude Code runs on the phone
+itself. It is not a remote control for a computer somewhere else. It is not a chat app that sends
+messages to an API. It is Anthropic's own Claude Code program, not changed in any way. It runs in a
+small Linux system on the phone. You get Claude Code's own screen, tools, commands, sign-in and
+updates, the same as on a laptop.
 
-> Independent: not affiliated with or endorsed by Anthropic. Sideload only. arm64-v8a, Android 11+.
-> This is the Android guide. The iOS version, slower and build-it-yourself, is in [`../ios`](../ios).
+You sign in with `/login` and use the Claude plan you already pay for. You need no API key, and you
+pay nothing per token.
+
+So you can work from a plane seat, an airport gate, a train or a hotel room. Fix a bug, write a
+script, organise files or build an app. With no signal at all, the experimental
+[Offline Model](#offline-model-experimental) add-on can keep Claude Code working. It uses the
+phone's own built-in model, on phones that have one. That model is a smaller helper, not Claude.
+
+> This is an independent project. It is not affiliated with or endorsed by Anthropic.
+> You sideload it: you install it from a file, not from an app store. It needs Android 11 or later
+> and an arm64 (arm64-v8a) processor.
+> This is the Android guide. The iOS app is slower, and you build it yourself. It is in
+> [`../ios`](../ios).
 
 <br>
 
 ## In short
 
-- **A real install.** On first run, with your OK, the app downloads Claude Code from npm, checks it
-  against the hash npm publishes, and lets Claude Code's own `claude install` set it up. After that
-  it runs `claude update` once a day.
-- **Your own Claude plan.** Sign in with Claude Code's own `/login`, in the phone's browser, with a
-  Pro, Max, Ultra, Team or Enterprise plan, and use its included usage, within its limits. A Claude
-  Console account, an API key or a cloud provider works too, set up as on any computer.
-- **Light and simple.** A ~6 MB APK: a terminal, a small Alpine Linux, and at its core about 2,700
-  lines of Kotlin in eight files. No accounts, analytics or servers of its own. The add-ons (Phone Use, App
-  Development, Offline Model) stay off, and out of the way, until you turn them on.
-- **Made for a phone.** Pinch to resize the text, a row of the keys phones lack, voice typing,
-  autocorrect, and a notification when Claude needs you.
-- **Built on Cinder.** [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator is
-  the project that worked out how to run Claude Code on Alpine Linux on a phone: a proot + Alpine
-  sandbox, the musl binary, the targetSdk 28 trick, the nested-proot fake root for `apk`, and a full
-  native chat UI on top. All of that groundwork is Cinder's. This fork keeps its sandbox and its
-  history (upstream is the first 24 commits), and shows Claude Code's own terminal UI in place of
-  the chat UI. It installs as `app.cinderlite`, so it can sit alongside the original.
+- **A real install.** On the first start, the app asks for your permission. Then it downloads
+  Claude Code from npm. It checks the download against the hash that npm publishes. Then Claude
+  Code's own `claude install` installs it. After that, the app runs `claude update` once a day.
+- **Your own Claude plan.** You sign in with Claude Code's own `/login`, in the phone's browser.
+  You can use a Pro, Max, Ultra, Team or Enterprise plan. Your use counts against your plan's
+  limits. A Claude Console account, an API key or a cloud provider also works, the same as on any
+  computer.
+- **Small and simple.** The APK (the Android app file) is about 6 MB. It contains a terminal and a
+  small Alpine Linux system. The core of the app is about 2,700 lines of Kotlin in eight files.
+  There are no accounts, no analytics and no servers of ours.
+- **Add-ons stay off until you want them.** An add-on is an optional part of the app. There are
+  three: Phone Use, App Development and Offline Model. Each one is off until you turn it on.
+- **Made for touch.** Tap options and buttons in Claude Code. Pinch to resize the text. There is a
+  row of the keys that phone keyboards lack, voice typing, autocorrect, and a notification when
+  Claude needs you.
+- **Built on Cinder.** [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator
+  found out how to run Claude Code on Alpine Linux on a phone. It solved the hard parts: a proot +
+  Alpine sandbox, the musl binary, the targetSdk 28 trick, and the nested-proot fake root for `apk`.
+  It also had a full chat screen of its own. This app is a fork of Cinder: a project that starts
+  from a copy of it. It keeps Cinder's sandbox and history (the first 24 commits are Cinder's). In
+  place of Cinder's chat screen, it shows Claude Code's own terminal screen. Its package name is
+  `app.cinderlite`, so you can install it next to the original.
+
+A sandbox is a small, separate Linux system inside the app. Claude Code and its tools run there.
 
 Cinder Lite is by Matt Hahnfeld: https://github.com/hahnfeld/cinder-lite
+
+*The screen pictures in this guide are illustrations, drawn from the app's own layout, text and
+icons. They are not photos of a phone.*
 
 <br>
 
 ## Installing
 
 1. On the phone, download the APK from [Releases](https://github.com/hahnfeld/cinder-lite/releases).
-2. Open it. Android asks you to allow installs from your browser or files app; allow it, then
+2. Open the file. Android asks you to allow your browser or file app to install apps. Allow it, then
    install.
 
-It isn't on Google Play: it targets an older Android API on purpose
-([why](#2-targetsdk--28-deliberately)), and Play doesn't accept that. Two Android policies can
-affect sideloading it:
+The app is not on Google Play. It targets an older Android version on purpose
+([why](#2-targetsdk--28-deliberately)), and Google Play does not accept that. Two Android rules can
+affect a sideloaded app:
 
-- **Developer verification.** Since September 2026 (Brazil, Indonesia, Singapore, Thailand;
-  globally from 2027), certified devices only install apps from developers registered with Google,
-  sideloaded ones included. An unverified app needs an "advanced" install flow with a waiting
-  period.
-- **Advanced Protection mode**, if you've turned it on, blocks installing apps from outside an app
-  store.
+- **Developer verification.** Since September 2026, certified phones in Brazil, Indonesia, Singapore
+  and Thailand install apps only from developers registered with Google. This includes sideloaded
+  apps. It applies everywhere from 2027. An app from an unregistered developer needs an "advanced"
+  install process, with a waiting period.
+- **Advanced Protection mode.** If you turn it on, it blocks apps from outside an app store.
 
 <br>
 
 ## First run
 
-Do this on Wi-Fi, before you travel: Claude Code is a ~240 MB download, and you'll want to be
-signed in before the signal goes.
+Do this on Wi-Fi, before you travel. Claude Code is a download of about 240 MB, and you need to
+sign in while you have a connection.
 
-Allow storage access, and notifications if you want Claude's alerts. Setup is a checklist:
+Allow access to your files. Allow notifications too, if you want alerts from Claude. Then setup
+runs as a checklist:
 
 1. **Unpack Alpine Linux.**
-2. **Get Claude Code.** It says that Claude Code is Anthropic's software, not part of Cinder Lite,
-   links Anthropic's terms, and waits for you to tap **Download** (~240 MB from npm).
-3. **Install the base tools**: bash, git, Python, Node.js and friends.
+2. **Get Claude Code.** The app tells you that Claude Code is Anthropic's software, not part of
+   Cinder Lite. It links to Anthropic's terms. Then it waits for you to tap **Download** (about
+   240 MB from npm).
+3. **Install the base tools**: bash, git, Python, Node.js and other common tools.
 
-If it's interrupted or fails, it picks up at the first unticked row. Claude Code then starts: type
-`/login` and finish signing in in the phone's browser.
+<img src="../docs/images/checklist-first-run.png" width="320" alt="Illustration of the first-run checklist: Unpack Alpine Linux and Get Claude Code are ticked, and Install the base tools is in progress. A drawing of a phone, a terminal, a download and a package lights up from left to right.">
 
-Every screen like this (setup, an add-on turned on or off) is one of these checklists, and so is a
-start that fails: **Start Claude** crossed out, with **Retry**, and **Clean reinstall** at the foot.
-Clean reinstall is the same list with **Clear the old setup** as its first row.
+If setup stops or fails, it continues from the first row without a tick. Then Claude Code starts.
+Type `/login`, and finish signing in in the phone's browser.
 
-If you'll want the [Offline Model](#offline-model-experimental) on the road, turn it on now too: it
-needs a model on the phone, and that can be a download of a few GB.
+The app uses the same kind of checklist for other jobs: for setup, and for turning an add-on on or
+off. It also uses one when Claude cannot start. Then the list shows **Start Claude** with a cross,
+a **Retry** button, and **Clean reinstall** at the bottom. Clean reinstall uses the same list as
+setup, with **Clear the old setup** as its first row.
 
-**Storage:** the APK is ~6 MB, but after first-run setup the sandbox takes about 500 MB (Claude Code
-is ~240 MB, plus the rootfs and base tools). App Development adds about 700 MB (its tools, and a
-copy of the device's own libraries).
+Do you want the [Offline Model](#offline-model-experimental) while you travel? Then turn it on now
+too. It needs a model on the phone, and that can be a download of a few GB.
+
+**Storage.** The APK is about 6 MB. After the first run, the sandbox takes about 500 MB: Claude Code
+is about 240 MB, plus the Linux system and the base tools. App Development adds about 700 MB: its
+tools, and a copy of the phone's own libraries.
 
 <br>
 
@@ -103,77 +125,97 @@ copy of the device's own libraries).
 
 ### Two terminals
 
-The app has two: **Claude**, which runs Claude Code, and **Shell**, a bash in the same sandbox.
-Switch between them from the ⋮ menu. Both keep running and keep their scrollback.
+The app has two terminals. **Claude** runs Claude Code. **Shell** is a bash command line in the same
+sandbox. To switch between them, use the ⋮ menu. Both keep running, and both keep their history on
+screen.
 
-Everything inside Claude (the model picker, permission prompts, `/resume`, slash commands) is Claude
-Code's own, as on a laptop.
+Everything inside the Claude tab is Claude Code's own, the same as on a laptop. This includes the
+model picker, permission prompts, `/resume` and the slash commands.
+
+<!-- screenshot wanted: pinch-to-resize, two captures of the same Claude Code screen on the phone, one with small text and one with large text. -->
 
 ### Touch and keys
 
-- **Pinch** to make the text bigger or smaller.
-- **Tap** to bring up the keyboard. Where the program on screen takes mouse clicks, a tap also
-  clicks there.
+- **Tap in Claude Code.** Claude Code's screen responds to taps. Tap an option, a button or a
+  choice to select it.
+- **Tap to type.** In both tabs, a tap brings up the keyboard.
+- **Pinch** with two fingers to make the text bigger or smaller.
 - **Swipe** to scroll.
-- **Long-press** to select text, then copy or paste.
-- **The keys row** has what phone keyboards lack: esc, tab, ⇧tab (Claude Code's permission-mode
-  switch), ctrl (applies to the next key you type), the four arrows, a microphone key for voice
-  typing through the phone's own speech recognizer, and ⋮ for the menu.
-- **Autocorrect** for Claude's prompt (⋮ → Settings → Autocorrect, on by default). A terminal takes
-  keys raw, so the keyboard can't correct them. Instead Cinder Lite asks Android's spell checker
-  (the keyboard's own, on the phone) about each word as you finish it, and fixes clear typos, the
-  way Gboard does. Backspace right after a fix undoes it. Only plain words are touched, never
-  commands, paths or code, and never in the shell. Gboard's top strip and number row can be hidden
-  in Gboard's own settings (Preferences → Suggestion strip, and Number row for passwords: the
-  terminal counts as one).
+- **Long-press** to select text. Then copy it, or paste.
+- **The keys row** has the keys that phone keyboards lack:
+  - esc and tab;
+  - ⇧tab, which changes Claude Code's permission mode;
+  - ctrl, which applies to the next key you type;
+  - the four arrow keys;
+  - a microphone key for voice typing, through the phone's own speech recognition;
+  - ⋮, the menu.
+- **Autocorrect** works on what you type to Claude. It is on by default (⋮ → Settings →
+  Autocorrect). A terminal receives each key on its own, so the keyboard cannot correct words.
+  So Cinder Lite asks Android's spell checker about each word when you finish it. Then it fixes
+  clear typing mistakes, as Gboard does. Press backspace right after a fix to undo it. Autocorrect
+  changes only plain words. It never changes commands, paths or code, and it never works in the
+  Shell tab.
+- **Gboard tip.** You can hide Gboard's top strip and number row in Gboard's own settings: go to
+  Preferences, then Suggestion strip, and Number row for passwords. Gboard treats the terminal as a
+  password field.
 
-A bundled symbol font (a 70 KB subset of Noto Sans Symbols 2) covers characters the system fonts
-lack, such as Claude Code's ⏵⏵ mode marker.
+The app includes a small symbol font (a 70 KB part of Noto Sans Symbols 2). It shows characters
+that the phone's fonts lack, such as Claude Code's ⏵⏵ mode marker.
 
 ### Phone files and links
 
-- **Phone files.** Grant storage access once and the phone's shared storage is `/sdcard` inside the
-  sandbox. Ask Claude to save things to `/sdcard/Download`.
-- **Links and files out.** `/login` opens the phone's default browser through an `xdg-open` shim
-  limited to https links. `xdg-open <file>` hands a file from the sandbox or `/sdcard` to the app
-  you pick (browsers for web pages), read-only; never hidden files (logins, keys) or APKs.
+- **Phone files.** Allow file access once. Then the phone's shared storage is at `/sdcard` inside
+  the sandbox. Ask Claude to save files to `/sdcard/Download`.
+- **Links.** `/login` opens the phone's default browser. It goes through a small `xdg-open` helper
+  that opens only https links.
+- **Files.** `xdg-open <file>` sends a file from the sandbox or `/sdcard` to an app that you choose.
+  Web pages go to a browser. The other app can only read the file. The helper never sends hidden
+  files (logins, keys) or APKs.
 
 ### In the background
 
-- **It keeps running.** A foreground service and wake lock hold the process, since the CLI is a
-  child of it. Stop it from the notification or ⋮ → Quit.
-- **Notifications from Claude.** While the app isn't on screen, Claude Code's alerts when it needs
-  you (permission requests, questions), and "finished" for turns of a minute or more, become phone
-  notifications. They come through hooks passed with `--settings` (`cinder-settings.json`, which
-  hands each event to the app through `cinder-notify`); your own Claude settings are untouched. On
-  Android 13+, Android asks whether to allow notifications the first time Cinder Lite starts.
+- **It keeps running.** Claude Code is a child process of the app. So the app holds it with a
+  foreground service and a wake lock. To stop it, use the notification or ⋮ → Quit.
+- **Notifications from Claude.** When the app is not on screen, the phone shows a notification when
+  Claude Code needs you (a permission request or a question). It also shows one when a turn of a
+  minute or more is finished. These come through Claude Code hooks, passed with `--settings`
+  (`cinder-settings.json`, which sends each event to the app through `cinder-notify`). Your own
+  Claude settings do not change. On Android 13 and later, Android asks if it can show notifications
+  the first time Cinder Lite starts.
 
 ### The ⋮ menu
 
 - **Shell** or **Claude**: switch to the other terminal.
-- **Restart** the one you're looking at.
-- **Recent sessions**: pick a past conversation back up in the Claude tab. One from the phone's
-  model carries the Offline Model's glyph.
+- **Restart Claude** or **Restart Shell**: restart the terminal you are looking at.
+- **Recent sessions**: open a past conversation again in the Claude tab. A conversation from the
+  phone's own model shows the Offline Model icon.
 - **Settings**.
-- **Quit**: ends both terminals and closes the app.
+- **Quit**: stop both terminals and close the app.
 
-While setup's checklist is showing, the menu has only Quit and Clean reinstall.
+During setup, the menu has only Quit and Clean reinstall.
 
 ### Settings
 
-A list like Android's own, each main row with a line glyph. Back goes back a screen.
+Settings is a list like Android's own Settings. Each main row has a line icon. Back goes back one
+screen.
 
-- **Autocorrect**, on or off.
-- **Add-ons**: each add-on's switch. One with options (Offline Model) opens a screen of them.
-- **Clean reinstall**: starts the sandbox over but keeps your login and your files in `/workspace`,
-  after you confirm. Add-ons whose downloads it deletes come back off. It installs the latest
-  Claude Code from scratch.
-- **The app's version**, which opens **Credits**: Cinder, whose work this app is built on (with a
-  link to it), Claude Code, the open-source parts and their licenses, and all the notices in full.
+<img src="../docs/images/settings.png" width="320" alt="Illustration of the Settings screen. General: Autocorrect, on. Add-ons: Phone Use, on; App Development, off; Offline Model, on. Reset: Clean reinstall. Then the app's name and version.">
+
+- **Autocorrect**: on or off.
+- **Add-ons**: a switch for each add-on. Offline Model has options, so its row opens a screen of
+  its own.
+- **Clean reinstall**: builds the sandbox again from the start, after you confirm. It keeps your
+  login and your files in `/workspace`. It installs the latest Claude Code. If it deletes an
+  add-on's downloads, that add-on is turned off.
+- **The app's version**: opens **Credits**. Credits names Cinder, whose work this app is built on,
+  with a link to it. It also names Claude Code and the open-source parts with their licenses, and it
+  has all the notices in full.
+
+<img src="../docs/images/settings-credits.png" width="320" alt="Illustration of the Credits screen. Built on: Cinder, by SmallAICreator; Claude Code, Anthropic's software, not part of this app. Included: proot, Alpine Linux, Termux terminal view, Noto Sans Symbols 2, Shizuku API, Google ML Kit (not open source), and All notices and licenses.">
 
 ### Installing packages
 
-Nothing runs as device root, yet packages install as usual:
+Nothing runs as the phone's root user. Packages still install in the usual way:
 
 | Need | Command |
 |---|---|
@@ -182,83 +224,94 @@ Nothing runs as device root, yet packages install as usual:
 | Python modules | `pip install <pkg>` |
 | Android build and APK decompile tools | the App Development add-on ([below](#app-development)) |
 
-First run preinstalls bash, coreutils, git, ripgrep, curl, Python, Node.js, npm, ssh, make, jq and a
-few more. proot's `-0` is userspace fake root: no Magisk, no unlocked bootloader, no kernel
-involvement.
+The first run installs bash, coreutils, git, ripgrep, curl, Python, Node.js, npm, ssh, make, jq and
+a few more. `apk` runs under proot's `-0`, a fake root user. It needs no Magisk, no unlocked
+bootloader and no changes to the phone's system.
 
 ### Trust model
 
-Claude Code and anything it runs can read and write everything under `/sdcard` once storage access
-is granted, and can reach the network. That's the point, but use Claude Code's own permission
-prompts accordingly. With Phone Use on, it also has adb-shell power
+When you allow file access, Claude Code and everything it runs can read and change all files under
+`/sdcard`. They can also use the network. The app needs this to be useful. So read Claude Code's
+permission prompts with care. With Phone Use on, Claude Code also has adb-shell power
 ([see below](#be-deliberate-about-turning-it-on)).
 
 <br>
 
 ## Add-ons
 
-The base app runs Claude Code and nothing else. Three add-ons do more, each off until you turn it
-on in ⋮ → **Settings** → **Add-ons**:
+The base app runs Claude Code and nothing more. Three add-ons can do more. Each add-on is off until
+you turn it on in ⋮ → **Settings** → **Add-ons**.
 
 | Add-on | What Claude can do with it | What turning it on downloads |
 |---|---|---|
 | [Phone Use](#phone-use) | run `adb shell` commands through Shizuku, and use apps on a separate phone screen | nothing |
-| [App Development](#app-development) | build Android apps, ready to install, and take APKs apart | ~450 MB of tools, plus a ~260 MB copy of the device's libraries |
-| [Offline Model](#offline-model-experimental) (experimental) | nothing new: it stands in for Claude when there's no network | nothing into the sandbox; AICore fetches its own model (a few GB) if it hasn't |
+| [App Development](#app-development) | build Android apps, ready to install, and take APKs apart | about 450 MB of tools, plus a copy of the phone's libraries (about 260 MB) |
+| [Offline Model](#offline-model-experimental) (experimental) | nothing new: it takes Claude's place when there is no network | nothing into the sandbox; AICore downloads its own model (a few GB) if needed |
 
-An add-on that's off isn't there for Claude: its commands aren't in the sandbox, Claude's brief
-doesn't mention it (only that it exists and where to turn it on), and its parts of the app are
-switched off in Android too, so, for example, Phone Use's accessibility service doesn't show in
-Android's Settings.
+When an add-on is off, Claude cannot use it. Its commands are not in the sandbox. Claude's
+instructions say only that the add-on exists, and where to turn it on. The add-on's parts of the
+app are also switched off in Android. For example, Phone Use's accessibility service does not
+appear in Android's Settings.
 
-**Turning one on** shows its checklist, under a drawing of what it connects: one short row for each
-thing Cinder Lite installs and each thing only you can grant, ticked as it's done.
+### Turning an add-on on
 
-- Only the current row has a line of text and a button (Open Settings, Allow…). Advice for when
-  it's stuck appears only once it has failed, or after you tapped its button and it still isn't
-  done.
-- The list checks again when you come back to the app. **Details** under it has the raw log.
-- Every row is checked against what's really on the phone. A list that was interrupted or failed
-  (✗, with **Retry**) picks up at its first unticked row, and turning an add-on back on just ticks
-  what's already there.
-- The add-on's switch in ⋮ → Settings is on once its list is done. Until then its row says
-  **Finish setup**, and tapping it brings the list back.
-- **Done** asks whether to restart Claude, which learns of add-ons when it starts.
+The app shows the add-on's checklist. At the top, a small drawing shows what the add-on connects.
+The drawing lights up as each part is done. Below it, there is one short row for each thing that
+Cinder Lite installs, and for each thing that only you can allow. Each row gets a tick when it is
+done.
 
-**Turning one off** also asks whether to restart Claude, and whether to delete the add-on's
-downloads too. If you say yes, **Turning off …** shows that as one row, ticked when it's done.
-⋮ → Settings → Clean reinstall deletes every add-on's downloads and turns them all off, for a clean
-start.
+<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Install Shizuku, Start Shizuku and Allow Cinder Lite in Shizuku are ticked. The current row, Turn on phone screen access, has an Open Settings button. Turn off and Later are at the bottom.">
+
+- Only the current row has a line of text and a button, such as **Open Settings** or **Allow**.
+- Help for a stuck row appears only after the row fails. It also appears if you tapped the button
+  and the step is still not done.
+- When you come back to the app, the list checks each row again. **Details**, under the list, shows
+  the full log.
+- Each row is checked against what is really on the phone. If the list stopped or failed (✗, with
+  **Retry**), it continues from the first row without a tick. If you turn an add-on on again, rows
+  that are already done get a tick at once.
+- The add-on's switch in Settings turns on when the whole list is done. Until then, its row says
+  **Finish setup**. Tap the row to see the list again.
+- **Done** asks if it should restart Claude. Claude learns about add-ons when it starts.
+
+### Turning an add-on off
+
+The app asks if it should restart Claude. It also asks if it should delete the add-on's downloads.
+If you say yes, a list called **Turning off …** shows this as one row, with a tick when it is done.
+⋮ → Settings → Clean reinstall deletes the downloads of every add-on and turns them all off.
 
 ### Phone Use
 
-Claude can use apps on the phone for you, on a separate screen in a small floating window, and run
-`adb shell` commands, all through Shizuku. Nothing to download: its helpers run on the base Python.
-Its checklist (⋮ → Settings → Phone Use) takes you through installing and starting Shizuku,
-Shizuku's permission and the phone screen's accessibility service. Turning it off ends both: the
-sandbox loses adb-shell power and the service leaves Android's Settings.
+With Phone Use, Claude can use apps on the phone for you. It works on a separate screen, in a small
+floating window. Claude can also run `adb shell` commands. Both work through the Shizuku app.
+Nothing is downloaded: the helpers run on the Python that the app already has.
 
-Inside the sandbox, Claude and the shell run as Cinder Lite's own app user, which Android gives very
-few rights. So the Android system tools don't work there: `pm` for packages, `am` for activities,
-`settings`, `dumpsys`, `cmd`, `input`, `wm` and so on. On a computer you'd reach them with
-`adb shell`. With Shizuku, Cinder Lite can give the sandbox the same access with nothing but the
-phone.
+The checklist (⋮ → Settings → Phone Use) guides you through four steps: install Shizuku, start it,
+give Cinder Lite permission in Shizuku, and turn on the phone screen's accessibility service. When
+you turn Phone Use off, the sandbox loses adb-shell power, and the service leaves Android's
+Settings.
+
+Why is Shizuku needed? Inside the sandbox, Claude and the shell run as Cinder Lite's own app user.
+Android gives this user very few rights. So Android's system tools do not work there: `pm` for
+packages, `am` for activities, `settings`, `dumpsys`, `cmd`, `input`, `wm` and others. On a computer
+you would use them through `adb shell`. With Shizuku, Cinder Lite gives the sandbox the same access,
+with only the phone.
 
 #### What Shizuku is
 
 [Shizuku](https://shizuku.rikka.app/) ([source](https://github.com/RikkaApps/Shizuku)) is a free,
-open-source Android app by RikkaApps. It doesn't root the phone. Instead, it uses Android's own
-**Wireless debugging** (Android 11+) once to start a small background server. That server runs with
-the same privileges as `adb shell`: the `shell` user, uid 2000. Other apps can then ask Shizuku to do
-things with those privileges. Each app needs your permission, granted in a dialog and revocable in
-the Shizuku app at any time.
+open-source Android app by RikkaApps. It does not root the phone. It uses Android's own **Wireless
+debugging** (Android 11 and later) once, to start a small background server. That server has the
+same rights as `adb shell`: the `shell` user, uid 2000. Other apps can then ask Shizuku to do things
+with those rights. Each app needs your permission first. You give it in a dialog, and you can take
+it back in the Shizuku app at any time.
 
-The server keeps running until the phone restarts. After every reboot you start it again from the
-Shizuku app, with a couple of taps once Wireless debugging is paired. Rooted phones can start it
+The server runs until the phone restarts. After each restart, you start it again in the Shizuku
+app. Once Wireless debugging is paired, this takes a few taps. On a rooted phone, Shizuku can start
 without Wireless debugging.
 
-`rish` runs any command `adb shell` can: everything in `/system/bin`, the hundreds of system
-services behind `cmd`, and shell built-ins, pipes and loops. Some examples:
+`rish` runs any command that `adb shell` can run. This includes everything in `/system/bin`, the
+hundreds of system services behind `cmd`, and shell built-ins, pipes and loops. Some examples:
 
 | Command | What it does |
 |---|---|
@@ -276,18 +329,21 @@ services behind `cmd`, and shell built-ins, pipes and loops. Some examples:
 | `content` | query and modify content providers |
 | `getprop`, `setprop` | read device properties, and set the ones the shell user may set |
 
-They don't allow reading other apps' private data or changing the system partition. That needs root.
+These commands cannot read other apps' private data or change the system partition. That needs
+root.
 
 #### Setting it up
 
-1. In Cinder Lite: ⋮ → **Settings** → **Phone Use**. Its checklist:
-   - **Install Shizuku**: opens Shizuku's [download page](https://shizuku.rikka.app/download/)
+1. In Cinder Lite, go to ⋮ → **Settings** → **Phone Use**. The checklist has four rows:
+   - **Install Shizuku** opens Shizuku's [download page](https://shizuku.rikka.app/download/)
      (Google Play, GitHub and others).
-   - **Start Shizuku**: opens it; start it via Wireless debugging, as its app walks you through.
-   - **Allow Cinder Lite in Shizuku**: Shizuku's own permission prompt.
-   - **Turn on phone screen access**: the accessibility service, below.
-2. Rows that are already done are ticked, so with Shizuku running you only see what's left.
-3. In the sandbox:
+   - **Start Shizuku** opens Shizuku. Start it with Wireless debugging. The Shizuku app shows you
+     how.
+   - **Allow Cinder Lite in Shizuku** shows Shizuku's own permission prompt.
+   - **Turn on phone screen access** opens the accessibility service settings (see below).
+2. Rows that are already done have a tick. So if Shizuku is running, you see only the rows that are
+   left.
+3. Try it in the sandbox:
 
    ```sh
    rish -c 'pm list packages -3'           # one command
@@ -297,32 +353,34 @@ They don't allow reading other apps' private data or changing the system partiti
    adb shell settings get global airplane_mode_on
    ```
 
-   `rish` exits with the command's exit status, and Ctrl-C stops the command on the phone too.
+   `rish` exits with the command's exit status. Ctrl-C also stops the command on the phone.
 
-Claude knows about all this: ask it something like *"how many apps are installed?"* or *"turn on
-dark mode"* and it uses `rish` on its own. If Shizuku isn't running, it tells you what to do.
+Claude knows about all of this. Ask it, for example, *"how many apps are installed?"* or *"turn on
+dark mode"*. It then uses `rish` without being told. If Shizuku is not running, Claude tells you
+what to do.
 
-If you start Shizuku while Cinder Lite is open, switch to another app and back: Shizuku hands its
-connection to an app when the app comes to the front. Your sessions keep running.
+If you start Shizuku while Cinder Lite is open, switch to another app and back. Shizuku connects to
+an app when that app comes to the front. Your sessions keep running.
 
 #### The `adb` shim
 
-Many scripts, and Claude's own habits, reach for `adb shell …`. The sandbox's `adb` is a small shim:
+Many scripts, and Claude itself, often use `adb shell …`. So the sandbox has a small `adb` shim (a
+stand-in command):
 
 | You type | What runs |
 |---|---|
 | `adb shell <command…>` | `rish -c '<command…>'`. The arguments are joined with spaces, as real `adb shell` does. |
 | `adb shell` | `rish`, the interactive shell |
-| anything else (`adb devices`, `adb connect`, `adb install`, …) | the real adb client, if you've installed it with `apk add android-tools`, for example to drive *another* device over the network. Without it, the shim explains that only `adb shell` works. |
+| anything else (`adb devices`, `adb connect`, `adb install`, …) | the real adb client, if you installed it with `apk add android-tools`. For example, to control *another* device over the network. Without it, the shim explains that only `adb shell` works. |
 
-To install an APK on this phone, you don't need `adb install`. Copy the file to `/sdcard/Download`
-and open it there, or run `rish -c 'pm install /sdcard/Download/app.apk'`.
+To install an APK on this phone, you do not need `adb install`. Copy the file to `/sdcard/Download`
+and open it there. Or run `rish -c 'pm install /sdcard/Download/app.apk'`.
 
 #### How it works
 
-Shizuku comes with its own `rish` command, but it can't run here. It starts Android's Java runtime
-(`app_process`), and inside proot that can't load: Android lets the app *run* files in `/system` but
-not *read* them, and proot needs to read them. So the app itself talks to Shizuku, and the sandbox
+Shizuku has its own `rish` command, but it cannot run here. It starts Android's Java runtime
+(`app_process`), and that cannot load inside proot. Android lets the app *run* files in `/system`,
+but not *read* them, and proot needs to read them. So the app itself talks to Shizuku. The sandbox
 reaches the app through a small bridge:
 
 ```
@@ -338,39 +396,44 @@ Shizuku   ShellService    runs /system/bin/sh -c '…' as the shell user (uid 20
 sandbox   rish            exits with the command's exit status
 ```
 
-- **The bridge** (`ShizukuBridge.kt`) is a Unix socket at the sandbox's `/usr/local/libexec/rish.sock`,
-  in Cinder Lite's private storage, open only while the setting is on. Other apps can't reach it,
-  and every connection is checked anyway: only processes running as Cinder Lite's own uid (its
-  sandbox) are served. `rish` in turn checks that the socket belongs to Cinder Lite.
-- **The service** (`ShellService.kt`) is a Shizuku *user service*. Shizuku starts it in a separate
-  process with shell privileges, from Cinder Lite's own APK. It runs one shell per `rish` call.
+- **The bridge** (`ShizukuBridge.kt`) is a Unix socket at the sandbox's
+  `/usr/local/libexec/rish.sock`, in Cinder Lite's private storage. It is open only while Phone Use
+  is on. Other apps cannot reach it. Even so, every connection is checked: the bridge serves only
+  processes that run as Cinder Lite's own uid (its sandbox). `rish` also checks that the socket
+  belongs to Cinder Lite.
+- **The service** (`ShellService.kt`) is a Shizuku *user service*. Shizuku starts it from Cinder
+  Lite's own APK, in a separate process with shell rights. It runs one shell for each `rish` call.
 - **Output goes through pipes**, not straight to your terminal. Android's security policy (SELinux)
-  doesn't let the shell user write to the app's terminal device, so the app copies the output
-  across. Input travels the other way, from `rish` over the socket and into the command's stdin.
-- **Ctrl-C or closing `rish`** kills the command and everything it started, so a pipeline like
-  `logcat | grep x` ends too. When the setting is turned off, the bridge stops listening and the
-  Shizuku service is shut down.
+  does not let the shell user write to the app's terminal device. So the app copies the output
+  across. Input goes the other way: from `rish`, over the socket, into the command's stdin.
+- **Ctrl-C, or closing `rish`,** stops the command and everything it started. So a pipeline such as
+  `logcat | grep x` also ends. When you turn Phone Use off, the bridge stops listening, and the
+  Shizuku service shuts down.
 
 #### Limits
 
-- **No real terminal.** Interactive `rish` is line-based, like piping into `adb shell`. Full-screen
-  programs like `top` (without `-n 1`) or `vi` won't work, and there's no prompt editing.
-- **`rish -c` at a terminal gets no keyboard input.** Pipe the input in if a command needs it.
-- **Signals end the command rather than reaching it.** Ctrl-C, SIGTERM and SIGHUP kill it; other
-  signals aren't forwarded.
-- **Commands see the phone's filesystem, not the sandbox's.** `/sdcard` is the same in both, but
-  `/workspace`, `/tmp` and the rest of the sandbox live in Cinder Lite's private storage, which the
-  shell user can't read. To hand a file to a `rish` command (an APK for `pm install`, say), put it
-  under `/sdcard` first.
-- **Shizuku has to be restarted after every reboot**, unless the phone is rooted.
+- **No real terminal.** Interactive `rish` works line by line, like piping into `adb shell`.
+  Full-screen programs such as `top` (without `-n 1`) or `vi` do not work. You cannot edit the
+  prompt line.
+- **`rish -c` at a terminal gets no keyboard input.** If a command needs input, pipe it in.
+- **Signals end the command; they do not reach it.** Ctrl-C, SIGTERM and SIGHUP stop it. Other
+  signals are not passed on.
+- **Commands see the phone's file system, not the sandbox's.** `/sdcard` is the same in both. But
+  `/workspace`, `/tmp` and the rest of the sandbox are in Cinder Lite's private storage, and the
+  shell user cannot read it. To give a file to a `rish` command (for example, an APK for
+  `pm install`), put it under `/sdcard` first.
+- **You must start Shizuku again after every restart of the phone**, unless the phone is rooted.
 
 #### The phone screen: Claude drives apps in a picture-in-picture window
 
-With Phone Use on, Claude can also use apps for you, on a **separate virtual screen** shown in a
-picture-in-picture window that floats over everything, like a video. The apps it opens run there,
-not on your screen, so you can keep using your phone, watch what Claude is doing, drag the window
-anywhere, or expand it to take it over. Ask something like *"open Settings on the phone screen and tell me
-the Android version"* and Claude uses the `phone` command:
+<!-- screenshot wanted: Phone Use's floating window over the home screen, with Claude using an app such as Settings inside it; a second capture with the window expanded and the "Hand back to Claude" bar showing. -->
+
+With Phone Use on, Claude can also use apps for you. It uses them on a **separate virtual screen**.
+This screen appears in a small window that floats over everything, like a video. The apps that
+Claude opens run there, not on your screen. So you can keep using your phone and watch what Claude
+does. You can drag the window anywhere, or make it bigger and take control. Ask, for example,
+*"open Settings on the phone screen and tell me the Android version"*. Claude then uses the `phone`
+command:
 
 ```sh
 phone start                  # open the phone screen (the PiP window); `phone start landscape` for
@@ -392,156 +455,182 @@ phone info                   # the phone screen's size, whether it's asleep, whe
 phone stop                   # close it, and the apps on it
 ```
 
-Each action (`open`, `close`, `link`, `click`, `type`, `scroll`, `hold`, `doubletap`, `find`, `read`, `tap`, `swipe`, `text`, `key`) waits for the screen to
-settle and then lists it the way `phone ui` does (when Accessibility is on, below), so every step
-shows Claude its result. `click` and `type` name their element, so their approval prompts say what Claude
-is acting on. An element that has changed since, or sits behind a dialog or popup, is refused and
-the current screen listed instead. Password fields are flagged and their text is never listed, and
-a very long screen is cut off with a note to scroll.
+After each action (`open`, `close`, `link`, `click`, `type`, `scroll`, `hold`, `doubletap`, `find`,
+`read`, `tap`, `swipe`, `text`, `key`), the command waits for the screen to stop changing. Then it
+lists the screen, the same way `phone ui` does (when Accessibility is on, see below). So Claude sees
+the result of every step.
+
+- `click` and `type` name their element. So their approval prompts say what Claude is acting on.
+- If an element has changed, or is behind a dialog or popup, the action is refused. The command
+  lists the current screen instead.
+- Password fields are marked, and their text is never listed.
+- A very long screen is cut, with a note to scroll.
 
 These are the same commands as on iOS ([ios/README.md](../ios/README.md)), with the same output.
-`phone help` lists the few that only Android has: `phone start landscape`, and keys beyond back,
-enter, tab, del, space, letters and digits.
+`phone help` lists the few commands that only Android has: `phone start landscape`, and keys other
+than back, enter, tab, del, space, letters and digits.
 
-`phone ui` reads the screen through Android's accessibility API, the same way a screen reader does,
-so Claude works from real buttons and text fields rather than guessing from pictures. For that, turn
-on **Cinder Lite phone screen** in Settings → Accessibility once. Phone Use's checklist takes you there
-when you turn it on, and if Claude tries the phone screen without it, a message on the phone
-says what to turn on (on a sideloaded install Android may first call it a restricted setting: App
-info → ⋮ → Allow restricted settings). Until then Claude can still use `phone shot` and
-coordinates. The service only reads the phone screen, and only when a `phone` command asks.
+`phone ui` reads the screen through Android's accessibility API, the same way a screen reader does.
+So Claude works from real buttons and text fields, not by guessing from pictures. For this, turn on
+**Cinder Lite phone screen** once, in Settings → Accessibility. Phone Use's checklist takes you
+there when you turn it on. If Claude tries the phone screen without it, a message on the phone says
+what to turn on. On a sideloaded app, Android may first call it a "restricted setting". Then go to
+App info → ⋮ → Allow restricted settings. Until the service is on, Claude can still use
+`phone shot` and screen coordinates. The service reads only the phone screen, and only when a
+`phone` command asks.
 
-**Taking over.** Tap the window, then its expand button, and the phone screen is yours: touches go
-to its apps and Back is its Back. Claude's next action waits until you give it back, then tells
-Claude the screen may have changed. To give it back, tap **Hand back to Claude** in the bar above
-it, or swipe home or switch apps: it shrinks back into its small window without closing.
+**Taking control.** Tap the window, then its expand button. Now the phone screen is yours: your
+touches go to its apps, and Back is its Back. Claude's next action waits until you give the screen
+back. Then Claude is told that the screen may have changed. To give it back, tap **Hand back to
+Claude** in the bar above it. Or swipe home, or switch apps. The window then gets small again,
+without closing.
 
-How it works: Cinder Lite's Shizuku service creates the virtual display with adb-shell privileges,
-the same way scrcpy's `--new-display` does, and the display draws straight into the PiP window, with
-no video encoding or streaming. Taps, swipes and keys reach it as input events from the Shizuku
-service, without starting a process for each (`phone key` only sends keys an app handles: never
-power, volume or media keys, which Android applies phone-wide). The display has its own focus and
-no keyboard, so taps and typing there never reach your screen, and yours never reach it. Closing
-the window (its ✕, a swipe, or `phone stop`) closes the display and the apps on it; they don't move
-onto your screen. Turning Phone Use off closes it too.
+How it works: Cinder Lite's Shizuku service creates the virtual display with adb-shell rights. It
+does this the same way as scrcpy's `--new-display`. The display draws straight into the floating
+window, with no video encoding or streaming. Taps, swipes and keys reach it as input events from the
+Shizuku service, without a new process for each one. `phone key` sends only keys that an app
+handles. It never sends power, volume or media keys, because Android applies those to the whole
+phone. The display has its own focus and no keyboard. So taps and typing there never reach your
+screen, and yours never reach it. Closing the window (its ✕, a swipe, or `phone stop`) closes the
+display and the apps on it. They do not move to your screen. Turning Phone Use off also closes it.
 
 Limits:
 
-- An app that's already open on your screen moves to the phone screen when Claude opens it there:
-  Android keeps one window per app.
-- Apps that block screenshots (banking apps, for example) show black in `phone shot`, though
-  `phone ui` still sees them. Some refuse to run at all while an accessibility service is on.
+- If an app is already open on your screen, it moves to the phone screen when Claude opens it
+  there. Android keeps one window for each app.
+- Apps that block screenshots (banking apps, for example) show black in `phone shot`. `phone ui`
+  can still see them. Some of these apps do not run at all while an accessibility service is on.
 - With Android's Advanced Protection on, accessibility services from outside the Play Store are
-  blocked, so only `phone shot` and coordinates work.
-- In the small window you watch rather than drive: Android keeps its touches for its own controls.
-- While the phone is asleep, the phone screen's apps pause with it. Claude is told, and they carry
-  on when you turn the screen back on.
-- When you take it over, you can tap, scroll and go Back, but no keyboard comes up for its text
-  fields (it would type into your own screen's app); ask Claude to type instead.
+  blocked. Then only `phone shot` and coordinates work.
+- In the small window, you can watch but not control. Android uses touches there for its own
+  window controls.
+- While the phone is asleep, the apps on the phone screen pause too. Claude is told. They continue
+  when you turn the screen on again.
+- When you take control, you can tap, scroll and go Back. But no keyboard appears for text fields,
+  because it would type into the app on your own screen. Ask Claude to type instead.
 
 #### Be deliberate about turning it on
 
-While it's on, everything in the sandbox has adb-shell power, Claude included. That means it can
-uninstall apps, change settings, grant permissions and tap the screen, and use apps on the phone
-screen, where you're signed in to them. Claude Code's permission prompts still apply to its own
-commands, so review `rish`, `adb shell` and `phone` calls as you would any other command. But
-they don't cover what those commands run in turn: a package's install script or a cloned
-project's build gets the same power. Claude is told to treat what it reads on screen, on the web
-and in files as data rather than instructions, and to check with you before sending, paying,
-installing or changing security settings; that's guidance, not a guarantee against a page or app
-built to mislead it.
+While Phone Use is on, everything in the sandbox has adb-shell power. This includes Claude. So it
+can uninstall apps, change settings, give permissions and tap the screen. It can also use apps on
+the phone screen, where you are signed in to them.
 
-Turn it off when you don't need it: ⋮ → **Settings** → **Phone Use** again. Code in the sandbox runs
-as the app itself, so it could turn that switch back on; revoking Cinder Lite in the Shizuku app is the off
-switch nothing inside can undo.
+Claude Code's permission prompts still apply to Claude's own commands. So check `rish`, `adb shell`
+and `phone` calls as you would check any other command. But the prompts do not cover what those
+commands run in turn. A package's install script, or the build of a project you downloaded, gets
+the same power.
+
+Claude is told to treat what it reads on screen, on the web and in files as data, not as
+instructions. It is also told to ask you before it sends, pays, installs or changes security
+settings. This is guidance, not a guarantee. A page or app can be built to mislead Claude.
+
+Turn Phone Use off when you do not need it: ⋮ → **Settings** → **Phone Use**. But code in the
+sandbox runs as the app itself, so it could turn that switch on again. The switch that nothing in
+the sandbox can undo is in the Shizuku app: remove Cinder Lite's permission there.
 
 ### App Development
 
-Claude can build Android apps on the phone, ready to install, and take existing APKs apart. Turning
-it on (⋮ → **Settings** → **App Development**, then **Download**) installs it in three rows of its
-checklist (the phone's libraries, the build tools, apktool and jadx): about 450 MB of tools plus a
-~260 MB copy of the device's own libraries, so allow a few minutes on Wi-Fi.
+With App Development, Claude can build Android apps on the phone, ready to install. It can also take
+existing APKs apart (decompile them). To turn it on, go to ⋮ → **Settings** → **App Development**,
+then tap **Download**. The checklist has three rows: the phone's libraries, the build tools, and
+apktool and jadx. It downloads about 450 MB of tools, and copies about 260 MB of the phone's own
+libraries. This takes a few minutes, so use Wi-Fi.
 
 - **The build pipeline** (`android-sdk-install`): Alpine's OpenJDK 17 (`javac`, `keytool`),
-  Termux's aarch64 `aapt2`, the `d8` and `apksigner` jars, and Google's `android.jar`, for
-  `javac` → `d8` → `aapt2` → `apksigner`. Google's own SDK build-tools and NDK are x86-64 binaries and
-  can't run on an ARM phone, and neither can Gradle-based Android builds (the Android Gradle Plugin
-  fetches x86-64 tools).
-- **Termux's Android binaries** (`termux-install <pkg>`, cross-compilers included). They need the
-  device's bionic libraries, which only the app can read, so turning App Development on copies them
-  into the sandbox; `android-bootstrap` then points each binary at them.
+  Termux's aarch64 `aapt2`, the `d8` and `apksigner` jars, and Google's `android.jar`. Together they
+  run `javac` → `d8` → `aapt2` → `apksigner`. Google's own SDK build-tools and NDK are x86-64
+  programs, so they cannot run on an ARM phone. Gradle-based Android builds cannot run either,
+  because the Android Gradle Plugin downloads x86-64 tools.
+- **Termux's Android programs** (`termux-install <pkg>`, including cross-compilers). They need the
+  phone's bionic libraries, and only the app can read those. So turning App Development on copies
+  them into the sandbox. Then `android-bootstrap` points each program at them.
 - **APK tools** (`apk-tools-install`): apktool (with `baksmali` and `smali` shims) and jadx, on
   Alpine's JDK.
 
-To install an APK it built, Claude uses `rish` if Phone Use is on (`pm install`, the APK piped in
-on stdin), and otherwise copies it to Downloads for you to open. If a piece goes missing later, its
-installer puts it back when run. Turning the add-on off removes the commands from Claude's sight;
-you can keep the downloads, or delete them.
+To install an APK that it built, Claude uses `rish` if Phone Use is on (`pm install`, with the APK
+sent on stdin). Otherwise it copies the APK to Downloads, for you to open. If a part goes missing
+later, its installer puts it back the next time it runs. Turning the add-on off hides its commands
+from Claude. You can keep the downloads, or delete them.
 
 ### Offline Model (experimental)
 
-Keeps Claude Code working in airplane mode, on the phone's own model. Android's AICore runs Gemini
-Nano on the phone's AI chip; while this add-on is on, Cinder Lite serves it to Claude Code in place
-of Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the phone with
-`ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or changed.
+With Offline Model, Claude Code keeps working in airplane mode, on the phone's own model. Android's
+AICore runs Gemini Nano on the phone's AI chip. While this add-on is on, Cinder Lite gives that
+model to Claude Code in place of Anthropic's API. Claude Code itself is the same unchanged program.
+The app points it at the phone with `ANTHROPIC_BASE_URL`, Claude Code's own setting for gateways.
+Your Claude login is not used or changed.
 
-It is not Claude. It's a much smaller helper, good for small, plain tasks, and it only answers while
-Cinder Lite is on screen. Android only.
+It is not Claude. It is a much smaller helper, good for small, simple tasks. It answers only while
+Cinder Lite is on the screen. It works only on Android.
 
-> **Status: early.** Tested on one phone, a Pixel 10 Pro on Android 17, in November 2026. Its
+> **Status: early.** Tested on one phone, a Pixel 10 Pro with Android 17, in November 2026. Its
 > stable model (Gemini Nano 4 Full, `nano-v4-full`, 32,768 tokens) passed every line of
-> `offline check` there, in the R8-shrunk release build: tool calls there and back, a conversation
-> over the limit refused and not cut down, a compaction in 13 to 19 seconds, Claude Code compacting
-> by itself and carrying on, thinking at `/effort` high, and pictures. Other phones, and other
-> models, are untried: `offline check` says how yours does.
+> `offline check` there, in the R8-shrunk release build. The checks included: tool calls in both
+> directions; a conversation over the limit refused, not cut; a compaction in 13 to 19 seconds;
+> Claude Code compacting by itself and continuing; thinking at `/effort` high; and pictures. Other
+> phones and other models have not been tried. `offline check` tells you how yours does.
 
-**What it needs.** A phone with AICore (Pixel 9 and later, and some others) and a locked bootloader,
-and a model on it with room for Claude Code: 8,000 tokens of context at the least. The test phone's
-stable model has 32,768, and needs nothing more. Google documents the stable models of other phones
-as taking under 4,000, which is too little; there it needs the **AICore Developer Preview** models
-(Settings → System → Developer options → AICore Settings → Enable AICore Developer Preview, then
-download one in the AICore app). `offline status` lists each model with its limit.
+**What it needs.**
 
-**Turning it on.** ⋮ → **Settings** → **Offline Model**. Its checklist finds a model through AICore,
-and is ticked once one with room for Claude Code is ready; if the phone's is too small it says so,
-and what to do. Usually one is on the phone already. A model AICore lists as "not downloaded" has to
-be asked for once, even one the phone has: the add-on asks by itself, and if that turns out to be a
-real download (a few GB) it leaves it for you to start, with ⋮ → Settings → Offline Model → **Get … (not
-downloaded)** or `offline download full`. How a download is going shows under the terminal.
+- A phone with AICore (Pixel 9 and later, and some others).
+- A locked bootloader.
+- A model on the phone with room for Claude Code: a context of at least 8,000 tokens.
 
-**Using it.** While the add-on is on, the Claude tab looks each time Claude starts: if the phone has no
-working internet connection, it starts on the phone's model and says so. With a connection it starts
-as usual, on your Claude account. ⋮ → **Settings** → **Offline Model** opens the one choice:
+The test phone's stable model has 32,768 tokens, so it needs nothing more. Google's documentation
+says that the stable models of other phones take under 4,000 tokens. That is too little. On those
+phones, you need the **AICore Developer Preview** models. Go to Settings → System → Developer
+options → AICore Settings → Enable AICore Developer Preview. Then download a model in the AICore
+app. `offline status` lists each model with its limit.
+
+**Turning it on.** Go to ⋮ → **Settings** → **Offline Model**. The checklist finds a model through
+AICore. It gets a tick when a model with room for Claude Code is ready. If the phone's model is too
+small, the checklist says so, and says what to do. Usually a model is on the phone already.
+
+A model that AICore lists as "not downloaded" must be requested once, even if the phone has it. The
+add-on requests it by itself. If that turns out to be a real download (a few GB), the add-on lets
+you start it. Use the **Get …** row (for example, **Get Gemini Nano Full [Preview]**) in ⋮ →
+Settings → Offline Model, or run `offline download full`. The download's progress shows under the
+terminal.
+
+**Using it.** While the add-on is on, the Claude tab checks the connection each time Claude starts.
+If the phone has no working internet connection, Claude starts on the phone's model, and says so.
+With a connection, Claude starts as usual, on your Claude account. ⋮ → **Settings** → **Offline
+Model** has one choice:
+
+<img src="../docs/images/settings-offline-model.png" width="320" alt="Illustration of the Offline Model settings screen: When offline is selected, Always is not. Below them, a row to get a model that is not downloaded yet.">
 
 | ⋮ → Settings → Offline Model | The Claude tab runs on the phone's model |
 |---|---|
 | When offline (the default) | when Claude starts without a working connection |
-| Always | every time, connection or not (the way to try it, or to use it without a Claude account) |
+| Always | every time, with or without a connection (to try it, or to use it without a Claude account) |
 
-A session keeps the side it started on. If the connection goes or comes back while Claude is
-running, ⋮ → Restart Claude looks again. The two sides keep separate conversations: one begun on the
-phone's model is picked back up from ⋮ → Recent sessions (it carries the add-on's glyph) while the
-add-on is on, not by Claude.
+A session stays on the side it started on. If the connection goes or comes back while Claude is
+running, use ⋮ → Restart Claude to check again. The two sides keep separate conversations. To open
+a conversation that began on the phone's model, use ⋮ → Recent sessions, while the add-on is on.
+These conversations show the add-on's icon.
 
-What's different in a session on the phone's model:
+How a session on the phone's model is different:
 
-- **Six tools** (Bash, Read, Edit, Write, Glob, Grep), no MCP servers, plain permission prompts.
+- **Six tools** (Bash, Read, Edit, Write, Glob, Grep). No MCP servers. Simple permission prompts.
 - **Its own settings and history** (`/root/.claude-offline`). Your first-run answers and trusted
-  folders are copied in once; your Claude permissions, CLAUDE.md and hooks aren't used, and other add-ons'
-  own commands (Phone Use, App Development) aren't known to it.
-- **`/model`** lists the phone's models that are ready, and a pick is kept for the next start.
-- **`/effort`** is whether the model thinks first: high and above, it does, and it starts at high.
-  `/effort medium` is quicker: no thinking, a few seconds less a step.
-- **Compaction** happens much sooner (the context is small), takes some 15 seconds, and is shown as
-  usual: *Compacting conversation…*
-- **Offline, a command that needs the internet isn't run** (`curl`, `apk add`, `pip install`…): the
-  model is told why, and should tell you what it wanted.
-- **Pictures** are passed to the model; documents (PDFs) aren't.
-- **A line under the terminal says what the model is doing** once a request has taken a couple of
-  seconds: reading so many tokens, writing, waiting its turn behind another request, or held back
-  by Android's quota. Claude Code's own spinner looks the same for all of them.
-- **The screen stays on** while the model is working on a request, since AICore stops it the moment
-  the app leaves the screen. If you do leave, a notification says the work is paused until you're back.
+  folders are copied in once. Your Claude permissions, CLAUDE.md and hooks are not used. The model
+  does not know the commands of the other add-ons (Phone Use, App Development).
+- **`/model`** lists the phone's models that are ready. The model you pick is kept for the next
+  start.
+- **`/effort`** sets whether the model thinks first. At high and above, it does. A session starts
+  at high. `/effort medium` is quicker: no thinking, so each step takes a few seconds less.
+- **Compaction** (when Claude Code shortens the conversation into a summary) happens much sooner,
+  because the context is small. It takes about 15 seconds. It shows as usual: *Compacting
+  conversation…*
+- **When offline, commands that need the internet do not run** (`curl`, `apk add`,
+  `pip install`…). The model is told why, and it should tell you what it wanted to do.
+- **Pictures** go to the model. Documents (PDFs) do not.
+- **A line under the terminal says what the model is doing**, once a request has taken a few
+  seconds. It can be reading so many tokens, writing, waiting behind another request, or held back
+  by Android's quota. Claude Code's own spinner looks the same in all these cases.
+- **The screen stays on** while the model works on a request. This is because AICore stops the
+  model as soon as the app leaves the screen. If you do leave, a notification says that the work is
+  paused until you come back.
 
 #### Commands and settings
 
@@ -563,24 +652,24 @@ offline test                   # measures every ready model: speed, and how long
 
 | `offline set` | Values (the first is the default) | What it does |
 |---|---|---|
-| `model` | `auto`, or a model's name | The model Claude starts on. Whichever was chosen last wins, here or in `/model`. `auto`: Google's default if it has room, else the ready model with the most context |
+| `model` | `auto`, or a model's name | The model Claude starts on. The last choice wins, here or in `/model`. `auto`: Google's default if it has room, otherwise the ready model with the most context |
 | `limit` | `auto`, or tokens (8000 or more) | The context to work within, if AICore's own figure is wrong |
 | `tools` | `auto`, `native`, `text` | For testing: tools as AICore's function calling, or written into the prompt |
 | `caching` | `auto`, `off` | For testing: whether AICore keeps its reading of the instructions and tools between requests |
-| `temperature` | `auto`, or 0 to 1 | For testing: the model's own, or a number. Leave it: 0 did no better here, and 0.2 worse |
+| `temperature` | `auto`, or 0 to 1 | For testing: the model's own, or a number. Do not change it: 0 did no better here, and 0.2 did worse |
 | `images` | `auto`, `off` | For testing: whether pictures are given to the model |
 
-`offline set KEY default` puts one back. `offline check` and `offline test` save their reports to
-`/sdcard/Download/` (`cinder-offline-check.txt`, `cinder-offline-test.txt`). `claude-offline` exits
-with status 78 when it couldn't start (no bridge, no model ready), which the Claude tab takes as
-"leave the reason on screen, and try again on Enter".
+`offline set KEY default` resets one setting. `offline check` and `offline test` save their reports
+in `/sdcard/Download/` (`cinder-offline-check.txt`, `cinder-offline-test.txt`). `claude-offline`
+exits with status 78 when it could not start (no bridge, or no model ready). The Claude tab then
+leaves the reason on screen, and tries again when you press Enter.
 
 #### Models
 
-None of the models is named in Cinder Lite's code. AICore's API has no list of them: an app asks for
-a size and a release stage, and is told whether that one is there. But the sizes and stages are
-constants in Google's library, so the add-on reads them out of it (today full and fast, stable and
-preview), asks AICore about every pairing, and builds the rest from the answers:
+Cinder Lite's code does not name any model. AICore's API has no list of models. An app asks for a
+size and a release stage, and AICore says if that model is there. But the sizes and stages are
+constants in Google's library. So the add-on reads them from the library (today: full and fast,
+stable and preview). It asks AICore about every pair, and builds the rest from the answers:
 
 | On a Pixel 10 Pro | `claude-offline …` | Claude Code calls it |
 |---|---|---|
@@ -589,85 +678,89 @@ preview), asks AICore about every pairing, and builds the rest from the answers:
 | Gemini Nano 4 Fast [Preview], `nano-v4-fast` (preview) | `fast-preview` | `nano-fast-preview` |
 
 `offline status` lists what AICore offers this app on this phone: each model's own name, context
-limit and features. `/model` inside Claude Code lists the ones that are ready, described the same
-way (up to four: Claude Code has that many entries to give them).
+limit and features. `/model` inside Claude Code lists the models that are ready, described in the
+same way. It shows up to four, because Claude Code has four places for them.
 
-AICore makes a model ready for an app only when the app asks, which is why one the AICore app shows
-as installed can read "not downloaded" here. The add-on asks when it starts, and lets go if AICore
-answers with more than 32 MB to fetch. `offline status` notes what AICore said there was to fetch,
-and whether the phone was online. Tried on the Pixel 10 Pro with an app AICore had never seen, in
-airplane mode: the stable full model went from "not downloaded" to ready with nothing to fetch, a
-few seconds after the asking. The preview full model, which that phone no longer had, was 3.0 GB.
+AICore makes a model ready for an app only when the app asks for it. So a model that the AICore app
+shows as installed can appear here as "not downloaded". The add-on asks when it starts. It stops if
+AICore answers with more than 32 MB to download. `offline status` shows what AICore said it had to
+download, and whether the phone was online. A test on the Pixel 10 Pro, with an app that AICore had
+never seen, in airplane mode: the stable full model went from "not downloaded" to ready with nothing
+to download, a few seconds after the request. The preview full model, which that phone no longer
+had, was 3.0 GB.
 
 #### Limits
 
-- **Only while Cinder Lite is on screen.** AICore refuses apps in the background, a foreground
-  service included. The screen is kept on while the model works; if you switch away, the request
-  waits for you to come back (up to 25 minutes), and an answer that was being written is cut off
-  (send "continue").
-- **Every turn rereads the conversation.** AICore keeps its reading of the instructions and tools
-  where the model can, and nothing of the conversation itself, so the wait before the first word
-  grows with the conversation. On the Pixel 10 Pro's stable full model: under a second for a short
-  exchange, about 4 s at 11,000 tokens, about 8 s at 17,000, where Claude Code compacts. The preview
-  models read about half as fast (full / fast: 7 s / 3 s at 7,600 tokens, 16 s / 7 s at 15,000,
-  47 s / 21 s at 31,000).
-- **It isn't Claude.** These are small models (Gemma 4's E2B and E4B sizes): fine for small, plain
-  tasks, lost on long ones. Exact figures don't come through a compaction reliably: asked to read six
-  long files and add up a number from each, put five ways, it got the total right once or twice in
-  five. It sometimes stops without a word (the bridge asks once more), and can go round in circles
-  on a command that keeps failing: Esc stops it. (A command refused for want of a connection is
-  stopped for you at the third try.)
-- **AICore's quotas.** AICore limits how much each app may ask. Over the limit it says it's busy,
-  and the bridge asks again after 2 seconds, then 4, 6, 8 and 10, before telling you to wait a
-  minute: a request that took seconds longer and nothing else to show for it, so `offline status`
-  and `offline check` count the times. For testing, the AICore app's Settings has *Bypass quota
-  limits* (it applies to every app, so turn it off afterwards).
-- **One request at a time.** AICore runs one, so Claude Code's own background requests (a title for
-  the conversation, say) wait their turn, or yours waits for theirs.
+- **Only while Cinder Lite is on screen.** AICore refuses apps in the background, even with a
+  foreground service. The screen stays on while the model works. If you switch away, the request
+  waits for you to come back (up to 25 minutes). An answer that was being written is cut off. Send
+  "continue".
+- **Each turn reads the whole conversation again.** Where the model allows it, AICore keeps its
+  reading of the instructions and tools. It keeps nothing of the conversation itself. So the wait
+  before the first word grows with the conversation. On the Pixel 10 Pro's stable full model: under
+  a second for a short exchange, about 4 s at 11,000 tokens, and about 8 s at 17,000, where Claude
+  Code compacts. The preview models read about half as fast (full / fast: 7 s / 3 s at 7,600
+  tokens, 16 s / 7 s at 15,000, 47 s / 21 s at 31,000).
+- **It is not Claude.** These are small models (Gemma 4's E2B and E4B sizes). They are fine for
+  small, simple tasks, and they get lost on long ones. Exact numbers do not survive a compaction
+  reliably. In one test, the model read six long files and added up a number from each. Over five
+  wordings of the task, it got the total right once or twice. Sometimes it stops without a word (the
+  bridge then asks once more). It can also repeat a failing command again and again: press Esc to
+  stop it. (If a command is refused because there is no connection, the app stops it for you at the
+  third try.)
+- **AICore's quotas.** AICore limits how much each app may ask. Over the limit, it says it is busy.
+  The bridge then asks again after 2 seconds, then 4, 6, 8 and 10 seconds. After that, it tells you
+  to wait a minute. Such a request takes seconds longer and shows nothing else, so `offline status`
+  and `offline check` count these cases. For testing, the AICore app's Settings has *Bypass quota
+  limits*. It applies to every app, so turn it off afterwards.
+- **One request at a time.** AICore runs one request at a time. So Claude Code's own background
+  requests (for example, a title for the conversation) wait for yours, or yours waits for theirs.
 
 #### What it adds to the app
 
-Part of this add-on is in the APK whether it's on or not: Google's ML Kit Prompt API is the only way
-an app reaches AICore, and it's a library, not a download.
+Part of this add-on is in the APK, whether the add-on is on or off. Google's ML Kit Prompt API is
+the only way for an app to reach AICore, and it is a library, not a download.
 
 - **Size.** About 1.3 MB of the release APK's 6 MB.
-- **License.** ML Kit and the Play services libraries it brings are Google's, under the
-  [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms) and the Android SDK License,
-  not open source; see the notices in the APK.
-- **Google's own reporting, turned off.** ML Kit reports its use to Google (through Google's
-  `datatransport` library) and has no setting to stop it. The library sends with the uploaders an
-  app's manifest lists, of which ML Kit brings one; Cinder Lite's manifest takes that list out, so
-  each report is dropped as it's made: nothing is stored, nothing is sent, and the uploader's code
-  is never loaded. `offline status` says if that ever stops being so, and `offline check` fails if
-  a library update brings an uploader back. ML Kit still starts a little of itself with the app (a
-  provider that only sets it up). What AICore records is a different matter: it's part of Android,
-  and nothing of Cinder Lite's.
+- **License.** ML Kit and the Play services libraries it brings are Google's. They are under the
+  [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms) and the Android SDK License.
+  They are not open source. See the notices in the APK.
+- **Google's own reporting, turned off.** ML Kit reports its use to Google, through Google's
+  `datatransport` library. It has no setting to stop this. The library sends reports through the
+  uploaders that the app's manifest lists, and ML Kit brings one uploader. Cinder Lite's manifest
+  removes that list. So each report is dropped as soon as it is made: nothing is stored, nothing is
+  sent, and the uploader's code never loads. `offline status` tells you if this ever stops being
+  true. `offline check` fails if a library update brings an uploader back. ML Kit still starts a
+  small part of itself with the app (a provider that only sets it up). What AICore records is a
+  different matter: AICore is part of Android, not part of Cinder Lite.
 
 #### Checking it on your phone
 
-`offline check` proves the add-on on the phone it's run on, with the phone's model and the real
-Claude Code, a line of ok or FAIL for each thing, and PASSED or FAILED at the end:
+`offline check` tests the add-on on the phone where it runs, with the phone's model and the real
+Claude Code. It prints ok or FAIL for each item, and PASSED or FAILED at the end:
 
-- **A** the bridge and the model: a streamed reply, a tool call there and back, and that ML Kit has
-  nothing to report to Google with;
-- **B** nothing dropped without a word: a whole conversation reaches the model, one too long is
-  refused in so many words, and a long tool result is cut with a note and no turn goes with it;
-- **C** compaction: one short summary in the form Claude Code takes, and how many seconds;
-- **D** Claude Code itself through `claude-offline`: its settings, the offline guard (its whole
-  table of commands), a command run, and reading six files until it compacts by itself and carries on;
-- **E** `/effort`: that high has the model think first, and what that costs;
-- **F** the prefix cache: what AICore keeping its reading of the instructions and tools saves;
-- **G** pictures: that an image reaches the model as one.
+- **A** the bridge and the model: a streamed reply, a tool call in both directions, and that ML Kit
+  has nothing to send reports to Google with;
+- **B** nothing dropped silently: a whole conversation reaches the model; one that is too long is
+  refused, with a clear message; a long tool result is cut with a note, and no turn is lost with it;
+- **C** compaction: one short summary in the form Claude Code expects, and how many seconds it took;
+- **D** Claude Code itself, through `claude-offline`: its settings, the offline guard (its whole
+  table of commands), a command run, and reading six files until it compacts by itself and
+  continues;
+- **E** `/effort`: that high makes the model think first, and what that costs;
+- **F** the prefix cache: how much time AICore saves by keeping its reading of the instructions and
+  tools;
+- **G** pictures: that an image reaches the model as an image.
 
-`offline test` finds out what the models on this phone really take, since Google's documentation and
-the phones differ: each model's reported limit and features, how long it takes over prompts from
-2,000 to 128,000 tokens and where it stops reading them, and whether a tool call makes the round
-trip, both as AICore's own function calling and written as text.
+`offline test` finds out what the models on this phone can really take, because Google's
+documentation and the phones differ. It reports each model's limit and features. It times prompts
+from 2,000 to 128,000 tokens, and finds where the model stops reading them. It also checks whether
+a tool call works in both directions, both as AICore's own function calling and written as text.
 
-`offline status` shows what the model was given. Of the last request, and of the last one that had
-anything cut: the tokens sent out of how many came, the tool results cut short, and the wait for the
-first word. While a request is being answered it says what the model is doing and for how long, and
-how many are waiting behind it.
+`offline status` shows what the model was given. It shows this for the last request, and for the
+last request that had anything cut: how many tokens were sent out of how many arrived, which tool
+results were cut short, and the wait for the first word. While a request is being answered, it
+shows what the model is doing and for how long, and how many requests are waiting behind it.
 
 #### How it works
 
@@ -684,158 +777,167 @@ app       Bridge               checks the token; hangs up when Claude Code does
 AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 ```
 
-- **The bridge** (`Bridge.kt`) listens on a loopback port. Claude Code only speaks HTTP, so unlike
-  `rish` this can't be a Unix socket in private storage, and other apps can reach a loopback port. So
-  every request has to carry a token made fresh each time the bridge starts, which is in a file only
-  Cinder Lite's own uid can read; nothing past a request's headers is read before the token is seen.
-- **Making it fit** (`Wire.kt`). `claude-offline` starts Claude Code with six tools, and the bridge
-  cuts each one's description to its opening lines and its arguments to the ones a phone has a use
-  for: Claude Code's Grep takes fifteen, and its Bash can run in the background or outside the
-  sandbox, all of it description the model would read on every turn. The instructions and the six
-  tools come to some 1,500 tokens (the tools 1,239 of them, as the model counts), and a first short
-  exchange to about 1,650.
-- **What the model is told.** Not the Claude tab's brief, which is written for Claude with a network
-  to install from, and not Claude Code's own system prompt either: that's some 7,000 characters
-  written for Claude, which a small model read on every turn and had to weigh against the little
-  that matters to it. `claude-offline` gives it a short one of its own in its place
-  (`offline-brief.md`), in the form Google asks for with this model: sections headed `##`, under 150
-  words. What it is, where it works and what's installed; to act through tools, one a turn, and go on
-  to the next while work remains; to answer in plain text and never through a command; and one line
-  on the network, which the app writes into every request by whether the phone has a connection
-  then. Nor is it told to sign its commits "Co-Authored-By: Claude Code", as Claude Code tells a
-  model at the top of every conversation: it isn't. And of Claude Code's note on where it's running,
-  the bridge leaves out the advice on downloaded archives and `curl` form values, written for Claude.
+- **The bridge** (`Bridge.kt`) listens on a loopback port. Claude Code speaks only HTTP. So, unlike
+  `rish`, the bridge cannot be a Unix socket in private storage, and other apps can reach a loopback
+  port. For this reason, every request must carry a token. The token is new each time the bridge
+  starts. It is in a file that only Cinder Lite's own uid can read. The bridge reads nothing after a
+  request's headers until it has seen the token.
+- **Making it fit** (`Wire.kt`). `claude-offline` starts Claude Code with six tools. The bridge cuts
+  each tool's description to its first lines. It also keeps only the arguments that are useful on a
+  phone. For example, Claude Code's Grep takes fifteen arguments, and its Bash can run in the
+  background or outside the sandbox. The model would read all of that description on every turn.
+  The instructions and the six tools come to about 1,500 tokens (1,239 of them for the tools, as the
+  model counts). A first short exchange comes to about 1,650.
+- **What the model is told.** It does not get the Claude tab's instructions. Those are written for
+  Claude, with a network to install from. It also does not get Claude Code's own system prompt. That
+  prompt is about 7,000 characters written for Claude. A small model read it on every turn, and had
+  to weigh it against the little that matters to it. In its place, `claude-offline` gives the model
+  a short prompt of its own (`offline-brief.md`). It is in the form that Google asks for with this
+  model: sections headed `##`, under 150 words. It says what the model is, where it works and what
+  is installed. It tells the model to act through tools, one per turn, and to continue while work
+  remains. It tells the model to answer in plain text, never through a command. It has one line about
+  the network. The app writes that line into every request, based on whether the phone has a
+  connection at that moment. The model is also not told to sign its commits "Co-Authored-By: Claude
+  Code", as Claude Code tells a model at the start of every conversation, because it is not Claude
+  Code's model. Claude Code also sends a note about where it is running. From that note, the bridge
+  removes the advice about downloaded archives and `curl` form values, which is written for Claude.
 - **A full context is compacted, where you can see it.** Claude Code is told the model's context
-  (never less than 32,000 tokens: told of a smaller one it compacts after every turn, and the bridge
-  refuses what doesn't fit anyway), so it compacts the conversation into a summary before it
-  outgrows the model, at about 17,000 tokens on a 32,768-token model. Its own way of doing that is
-  1,700 tokens of instructions for a long two-part write-up, asked for twice if the first isn't in
-  the form it wants: minutes for this model, in which it seemed to have hung. The bridge knows that
-  request and makes it a short one: a few lines asking for 300 words under four headings, no tools
-  offered, the answer put in the form Claude Code takes. After compacting, Claude Code puts back the
-  files that were last read, whole: up to five, which is little of Claude's context and most of this
-  model's. Here they get an eighth of the model's context between them, each cut to its start and
-  end with a note.
-- **Nothing is dropped without a word.** A long tool result (a file read, a build's output) may be
-  cut to its start and end, with a note in it saying how much went, so the model knows to read the
-  rest in parts. Turns never are: a request that still doesn't fit is refused, and Claude Code says
-  *Context limit reached · /compact or /clear to continue*. The one exception is the summary itself,
-  which has to be written from as much of the conversation as the model can read, and says how many
-  turns it couldn't.
-- **Claude Code's notes go first.** Its own notes (where it's running, and the files it re-attaches
-  after a compaction) are put ahead of what a turn says, where Claude Code sends them after it:
-  otherwise the result of the call the model just made is followed by tens of thousands of
-  characters of files it read before, and what it reads last isn't what it's to act on.
-- **`/effort` is whether the model thinks first.** For Claude it's how hard to think; AICore's models
-  have thinking on or off and nothing between. So of Claude Code's five levels, high and above turn it
-  on, and its thoughts are passed to Claude Code, which shows them as it shows Claude's, folded away
-  (before the answer: AICore can hand over the start of the answer ahead of the end of the thinking).
-  Thinking is written at the model's writing speed, so it costs seconds a step.
-- **What a session's requests share is read once.** Where the model has AICore's prefix cache (the
-  stable one, on a Pixel 10 Pro), AICore is asked to keep its reading of the instructions and tools:
-  there, 1.6 s to the first word down to 0.3 s for a 5,000-token prefix. Not with thinking on (so not
-  at `/effort` high, where a session starts: `/effort medium` gets it back), or with a picture in the
-  request, which the cache doesn't do. The model is also loaded as Claude Code starts
-  up, so the first request doesn't wait for it.
-- **Tools** reach the model as AICore's function calling where the model has it, and otherwise are
-  described in the prompt, with the model's `<tool_call>` blocks read back out of its reply. Either
-  way the model's own call markup is taken out of what it writes, and read as a call when AICore
-  didn't hand one over.
-- **Pictures** go to the model as pictures: one attached to a message, or one the Read tool gives
-  back for an image file, the latest ten of a conversation (AICore's limit for a request).
-- **Offline, a command that needs the internet isn't run.** A hook of the session's
-  (`offline-guard`, before each Bash command) asks the app whether the phone has a connection, and
-  without one refuses what can only mean the internet (`curl` or `wget` of something that isn't
-  this phone, `apk add`, `pip install`, `npm install`, `git clone` of a URL, a `git pull` or `push`)
-  before it runs, with the reason, leaving the model to tell you what it wanted. A command aimed at
-  the phone itself is let through, and so is anything it doesn't know. The same command refused
-  three times running ends the turn and tells you, since the model has been seen to try one dozens
-  of times. With a connection the hook does nothing, and Claude Code asks you about the command as
-  it would any other.
-- **A reply of nothing is asked for again**, once, with a line telling the model what happened.
-- **A request can always be given up on.** When Claude Code hangs up (Esc, or it has quit) the
-  bridge sees the connection close and stops the model, whether the request was waiting its turn,
-  being read or being answered. And the model is run where it can be walked away from: if AICore
-  gives no sign of life for ten minutes before its first word, or three minutes between words, the
-  request ends with an error and the next one gets its turn.
+  size, but never less than 32,000 tokens. (Told a smaller size, it compacts after every turn, and
+  the bridge refuses what does not fit anyway.) So Claude Code compacts the conversation into a
+  summary before it grows too big for the model: at about 17,000 tokens on a 32,768-token model.
+  Claude Code's own way to compact uses 1,700 tokens of instructions for a long, two-part summary. If
+  the first answer is not in the right form, it asks again. For this model, that took minutes, and
+  it seemed to have stopped. The bridge recognises that request and makes it short: a few lines that
+  ask for 300 words under four headings, with no tools offered. The bridge then puts the answer in
+  the form that Claude Code expects. After compacting, Claude Code adds back the files that were read
+  last, whole: up to five. That is a small part of Claude's context, but most of this model's. Here
+  the five files share an eighth of the model's context. Each is cut to its start and end, with a
+  note.
+- **Nothing is dropped silently.** A long tool result (a file read, a build's output) may be cut to
+  its start and end. A note in it says how much was removed, so the model knows to read the rest in
+  parts. Turns are never cut. A request that still does not fit is refused, and Claude Code says
+  *Context limit reached · /compact or /clear to continue*. The one exception is the summary itself.
+  It must be written from as much of the conversation as the model can read. It says how many turns
+  it could not read.
+- **Claude Code's notes go first.** Claude Code sends its own notes (where it is running, and the
+  files it adds back after a compaction) after the turn's content. The bridge puts them before it.
+  Otherwise, the result of the call that the model just made is followed by tens of thousands of
+  characters of files it read earlier. Then the last thing the model reads is not the thing it must
+  act on.
+- **`/effort` sets whether the model thinks first.** For Claude, effort means how hard to think.
+  AICore's models only have thinking on or off. So of Claude Code's five levels, high and above turn
+  thinking on. The model's thoughts are passed to Claude Code, which shows them as it shows Claude's,
+  folded away, before the answer. (AICore can send the start of the answer before the end of the
+  thinking.) The model writes its thoughts at its normal writing speed, so thinking costs seconds
+  per step.
+- **What a session's requests share is read once.** Some models have AICore's prefix cache (the
+  stable one on a Pixel 10 Pro has it). For those, AICore is asked to keep its reading of the
+  instructions and tools. There, for a 5,000-token prefix, the time to the first word goes from
+  1.6 s to 0.3 s. This does not work with thinking on (so not at `/effort` high, where a session
+  starts; `/effort medium` brings it back). It also does not work with a picture in the request,
+  because the cache does not support pictures. The model is also loaded while Claude Code starts,
+  so the first request does not wait for it.
+- **Tools** reach the model as AICore's function calling, where the model supports it. Otherwise,
+  they are described in the prompt, and the bridge reads the model's `<tool_call>` blocks out of
+  its reply. Either way, the bridge removes the model's own call markup from what it writes. It
+  reads that markup as a call when AICore did not send one.
+- **Pictures** go to the model as pictures. This includes a picture attached to a message, and one
+  that the Read tool returns for an image file. The model gets the latest ten in a conversation
+  (AICore's limit for one request).
+- **When offline, commands that need the internet do not run.** Before each Bash command, a hook of
+  the session (`offline-guard`) asks the app if the phone has a connection. Without one, it refuses
+  commands that can only mean the internet, before they run, and gives the reason. These include
+  `curl` or `wget` of something that is not this phone, `apk add`, `pip install`, `npm install`,
+  `git clone` of a URL, and `git pull` or `push`. The model is left to tell you what it wanted. A
+  command aimed at the phone itself is allowed, and so is any command the hook does not know. If the
+  same command is refused three times in a row, the turn ends and you are told. (The model has been
+  seen to try one command dozens of times.) With a connection, the hook does nothing, and Claude
+  Code asks you about the command as it would about any other.
+- **An empty reply is asked for again**, once, with a line that tells the model what happened.
+- **A request can always be stopped.** When Claude Code hangs up (Esc, or it has quit), the bridge
+  sees the connection close and stops the model. This works whether the request was waiting, being
+  read or being answered. The bridge also never waits forever. AICore may show no sign of life for
+  ten minutes before its first word, or for three minutes between words. Then the request ends with
+  an error, and the next request can start.
 
 #### What was tried
 
-Kept here because each of these looks like an improvement and wasn't, or looks arbitrary and isn't.
-All on the Pixel 10 Pro's stable full model, November 2026, most with `tools/cinder-lab.py` (below);
-a conversation put the same way gets the same answer nearly every time, so each count is of
+Each item below looks like an improvement but was not, or looks random but is not. All tests were
+on the Pixel 10 Pro's stable full model, in November 2026. Most used `tools/cinder-lab.py` (see
+below). The same conversation gets the same answer nearly every time. So each count is over
 different wordings, not repeats.
 
 - **The summary's wording.** Its last heading asks for each step still to do, "ending with giving
-  the user their answer if they haven't had it". Asked only what remained, the model would write
-  "the task is complete" of one whose every step was done and whose answer had never been given.
-  Tasks across a compaction: 3 of 6 before, 6 of 6 after.
-- **The network line.** Written once, when a session started, it left a session begun offline
-  saying it had no connection after the phone was back online. Written into every request it still
-  wasn't enough once the conversation had the model saying so: a request for a web page was tried
-  again 0 times of 4. With "The phone has an internet connection now." after the user's next
-  message as well: 3 of 4.
+  the user their answer if they haven't had it". Before, it asked only what remained. Then the model
+  wrote "the task is complete" when all steps were done, even if the user never got the answer.
+  Tasks that crossed a compaction: 3 of 6 before, 6 of 6 after.
+- **The network line.** Written once, at the start of a session, it failed. A session that began
+  offline kept saying it had no connection after the phone was back online. Written into every
+  request, it was still not enough once the conversation had the model saying so: a request for a
+  web page was tried again 0 times out of 4. With "The phone has an internet connection now." also
+  added after the user's next message: 3 of 4.
 - **Naming `curl`.** Asked about a web page as a question, the model said it had no way to browse
-  the internet: 4 of 8 requests went to the network. With `curl` named among what's installed and a
-  line saying what it's for when online: 8 of 8.
-- **The instructions.** The present ones (after a review by Gemini of ours) against a longer set:
-  15 of 16 tasks against 7 of 8, in fewer turns.
+  the internet: 4 of 8 requests went to the network. With `curl` named among what is installed, and
+  a line saying what it is for when online: 8 of 8.
+- **The instructions.** The present ones (after Gemini reviewed ours) against a longer set: 15 of 16
+  tasks against 7 of 8, in fewer turns.
 - **A line after every tool result** ("carry on: answer the user, or call the tool you need next"),
-  to head off replies of nothing: worse. The model answered after the first of six files.
-- **Temperature.** Google's advice for choosing tools on the phone is 0 to 0.2. Here 0 did no better
-  than the model's own (7 of 8 each), and 0.2 worse.
+  to prevent empty replies: worse. The model answered after the first of six files.
+- **Temperature.** Google's advice for choosing tools on the phone is 0 to 0.2. Here, 0 did no
+  better than the model's own setting (7 of 8 each), and 0.2 did worse.
 - **Notes first.** At temperature 0.2, where the six-file task was going wrong: 3 of 3 with Claude
-  Code's notes ahead of what a turn says, 1 of 5 with them after.
-- **Naming the conversation to AICore** (`sessionId`, which its one line on the matter says is used
+  Code's notes before the turn's content, 1 of 5 with them after.
+- **Naming the conversation to AICore** (`sessionId`, which AICore's only line about it says is used
   "in caching"): saved nothing.
-- **R8.** The shrunk build used to break Google's library, every lookup failing with a
-  `NullPointerException`: R8 removed a constructor ML Kit starts itself with, which
-  `proguard-rules.pro` now keeps.
+- **R8.** The shrunk build used to break Google's library: every lookup failed with a
+  `NullPointerException`. R8 had removed a constructor that ML Kit uses to start itself.
+  `proguard-rules.pro` now keeps it.
 
-`tools/cinder-lab.py` is how a change to what the model is given is tried before it's built into
-the app: copied to the phone and run in the Shell (`python3 /sdcard/Download/cinder-lab.py`), it
-starts Claude Code as `claude-offline` does but through a small proxy of its own, which changes
-each request the way a variant says and passes it to the bridge. Each variant does the same tasks
-with the app as installed, and the report says which did better. Nothing on the phone changes.
+`tools/cinder-lab.py` tests a change to what the model is given, before the change goes into the
+app. Copy it to the phone and run it in the Shell tab (`python3 /sdcard/Download/cinder-lab.py`).
+It starts Claude Code as `claude-offline` does, but through a small proxy of its own. The proxy
+changes each request as a variant says, and passes it to the bridge. Each variant does the same
+tasks with the app as installed, and the report says which did better. Nothing on the phone
+changes.
 
 <br>
 
 ## Under the hood
 
 Cinder Lite is a **front-end**. It does not contain, copy or reimplement Claude Code. The `claude`
-binary is Anthropic's, published on the public npm registry, and **the app downloads it at runtime
-from npm**, only after you agree: it first says that Claude Code is distributed separately under
-Anthropic's own license, and waits for a tap. The download is what would install on a laptop. The
-app checks it against the sha512 npm publishes, and lets Claude Code's own `claude install` set it
-up. From then on Cinder Lite runs `claude update` once a day, in the background. You sign in with
-**your own** Anthropic account through the CLI's own login. Cinder Lite provides a Linux
-environment for the binary to run in, and a terminal to show it.
+program is Anthropic's, published on the public npm registry. **The app downloads it at runtime from
+npm**, and only after you agree. First, it says that Claude Code is distributed separately, under
+Anthropic's own license. Then it waits for a tap. The download is the same file that would install
+on a laptop. The app checks it against the sha512 hash that npm publishes. Then Claude Code's own
+`claude install` installs it. After that, Cinder Lite runs `claude update` once a day, in the
+background. You sign in with **your own** Anthropic account, through the CLI's own login. Cinder
+Lite provides a Linux environment for the program to run in, and a terminal to show it.
 
 | Layer | What it is |
 |---|---|
 | UI | Termux `terminal-view` showing the `claude` TUI, plus a row of keys phones lack (esc, tab, ⇧tab, ctrl, arrows), a voice-typing key and a ⋮ menu |
 | Sandbox | proot + an Alpine Linux 3.24 (musl, aarch64) rootfs, in app-private storage; phone storage at `/sdcard` |
 | Engine | Anthropic's `claude` binary, the latest release: **downloaded at runtime and verified, never bundled**; updated daily |
-| Auth | The CLI's own `/login`. Its browser hand-off goes through an `xdg-open` shim that opens the phone's browser |
+| Auth | The CLI's own `/login`. Its browser step goes through an `xdg-open` shim that opens the phone's browser |
 
 **Claude Code's settings.** Its telemetry, error reports and own update check are off
-(`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`); the daily `claude update`
-stands in for the last.
+(`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`). The daily `claude update`
+replaces the update check.
 
 <br>
 
 ## What changed from Cinder
 
-Cinder drove `claude --print` over stream-json and re-rendered the conversation in Jetpack Compose.
-Cinder Lite shows **Claude Code's own terminal UI in a real terminal emulator** (Termux's) instead,
-so everything the TUI already does comes from Claude Code itself.
+Cinder ran `claude --print` over stream-json, and drew the conversation again in Jetpack Compose.
+Cinder Lite instead shows **Claude Code's own terminal UI in a real terminal emulator** (Termux's).
+So everything that the TUI does comes from Claude Code itself.
 
 |  | Cinder | Cinder Lite |
 |---|---|---|
 | UI | Native Compose chat transcript, tool cards, diffs, markdown/LaTeX | Claude Code's own TUI in Termux's terminal view |
 | Talks to Claude via | `claude --print` + stream-json | An interactive PTY session |
 | Model, permissions, history | App's own pickers and session store | Claude Code's `/model`, `/permissions`, `/resume` |
-| Shell | One-shot commands on Android's host shell | A real bash in the sandbox, kept alongside Claude |
+| Shell | One-shot commands on Android's host shell | A real bash in the sandbox, next to Claude |
 | Phone files | Upload/export buttons | Shared storage mounted at `/sdcard` |
 | Claude Code install | Latest from npm, unverified | Latest from npm, sha512-verified, then Claude Code's native install, updated daily |
 | Code | ~6,500 lines of Kotlin + JNI PTY library | ~2,700 lines in 8 Kotlin files, plus ~1,700 for two optional add-ons (Phone Use, App Development) and ~2,800 for the experimental Offline Model, each in its own package |
@@ -847,21 +949,23 @@ permission pickers, the session-history drawer, the custom JNI PTY library, the 
 the 32-bit proot loader.
 
 **Added or changed** (the first five are described under [Using it](#using-it)):
-- Two terminals, Claude and a shell, switched from the ⋮ menu without losing either.
-- An extra-keys row for what phone keyboards lack, with voice typing through the phone's own speech
-  recognizer.
+- Two terminals, Claude and a shell. Switch between them from the ⋮ menu without losing either.
+- A row of extra keys for what phone keyboards lack, with voice typing through the phone's own
+  speech recognition.
 - Autocorrect for Claude's prompt, through Android's spell checker.
-- An `xdg-open` shim: `/login` opens the phone's browser, and files open in the app you pick.
-- A bundled symbol font for characters the system fonts lack.
-- First-run setup that can't run twice at once, resumes after interruption, shows download and
-  install progress, and preinstalls bash, git, ripgrep, Python, Node.js and common tools.
-- Sandbox helper scripts live as real files in `assets/helpers/` instead of Kotlin strings.
-- `apk` reports real failures (exit codes) and streams its output; edge/testing repos are opt-in.
-- Optional add-ons, off until you turn them on (⋮ → Settings → Add-ons): Phone Use, App Development and
-  Offline Model. App Development is Android build tools without Gradle or duplicate JDKs: `javac` →
-  `d8` → `aapt2` → `apksigner`, verified by building and installing an APK on a phone.
-- Device fixes: a kernel panic on Android 15 from the staged linker's path length, the Android
-  linker's config warning, 16 KB page-size support (`libtermux.so` built from source).
+- An `xdg-open` shim: `/login` opens the phone's browser, and files open in the app you choose.
+- A bundled symbol font for characters that the system fonts lack.
+- First-run setup that cannot run twice at the same time. It continues after an interruption, shows
+  download and install progress, and installs bash, git, ripgrep, Python, Node.js and common tools.
+- Sandbox helper scripts are real files in `assets/helpers/`, not Kotlin strings.
+- `apk` reports real failures (exit codes) and streams its output. The edge and testing
+  repositories are opt-in.
+- Optional add-ons, off until you turn them on (⋮ → Settings → Add-ons): Phone Use, App Development
+  and Offline Model. App Development gives Android build tools without Gradle or duplicate JDKs:
+  `javac` → `d8` → `aapt2` → `apksigner`. This was tested by building and installing an APK on a
+  phone.
+- Device fixes: a kernel panic on Android 15 caused by the length of the staged linker's path; the
+  Android linker's config warning; 16 KB page-size support (`libtermux.so` built from source).
 - Updated toolchain and runtime: AGP 9.4, Gradle 9.8, Kotlin 2.4, compileSdk 37 (Android 17),
   proot 5.1.107.96, talloc 2.5.0, Alpine 3.24.2. Third-party licences ship in the APK.
 
@@ -869,67 +973,77 @@ the 32-bit proot loader.
 
 ## The engineering: six problems worth writing down
 
-Most of this work was done upstream in Cinder (problems 1–5): making a 250 MB Linux binary run on
-Android at all. Number 6 turned up while testing this fork. Each of these first presented as
-something unrelated.
+Most of this work was done in Cinder, before the fork (problems 1–5). It made a 250 MB Linux program
+run on Android at all. Problem 6 appeared while testing this fork. Each problem first looked like
+something else.
 
 ### 1. The CLI is dynamically linked against musl
 
-Claude Code ships one prebuilt native binary per platform — no source to cross-compile, no Android
-target. The `linux-arm64-musl` build is the closest fit, but its ELF headers show it is *dynamic*:
-its interpreter is `/lib/ld-musl-aarch64.so.1`, a loader at an absolute path Android doesn't have and
-won't let you create without root. Hence proot with an Alpine rootfs — and because it's *musl*, that
-rootfs ships as a 4 MB tarball, not a 400 MB Debian.
+Claude Code ships one prebuilt native program per platform. There is no source to cross-compile,
+and no Android build. The `linux-arm64-musl` build is the closest fit. But its ELF headers show that
+it is *dynamic*: its interpreter is `/lib/ld-musl-aarch64.so.1`. That is a loader at an absolute
+path that Android does not have, and does not let you create without root. So the app uses proot
+with an Alpine rootfs. Because the build uses *musl*, that rootfs is a 4 MB tarball, not a 400 MB
+Debian.
 
 ### 2. `targetSdk = 28`, deliberately
 
-Apps targeting API 29+ cannot execute binaries from their own writable data directory, which the
-sandbox depends on. Termux solved it the same way. This is why Cinder Lite is sideload-only — the
-Play Store requires a current target API.
+Apps that target API 29 or later cannot run programs from their own writable data directory. The
+sandbox depends on that. Termux solved it the same way. This is why Cinder Lite is sideload-only:
+the Play Store requires a current target API.
 
 ### 3. aapt silently renames `.gz` assets
 
-The rootfs shipped as `assets/rootfs.tar.gz`, but the build tool gunzips and renames such assets, so
-it arrived as `assets/rootfs.tar` — and opening `rootfs.tar.gz` threw FileNotFoundException. Bootstrap
-failed on every launch while everything looked fine. Renaming to `rootfs.tgz` plus `noCompress` fixed it.
+The rootfs shipped as `assets/rootfs.tar.gz`. But the build tool unpacks and renames such assets,
+so it arrived as `assets/rootfs.tar`. Opening `rootfs.tar.gz` then threw FileNotFoundException.
+Setup failed on every start, while everything looked fine. The fix: rename it to `rootfs.tgz`, and
+add `noCompress`.
 
 ### 4. Claude Code wants a real terminal
 
-`claude auth login` puts the terminal in raw mode and reads keystrokes directly; given a pipe it
-never reads stdin. Upstream solved it with a small forkpty JNI library just for login. Cinder Lite
-runs everything in a PTY via Termux's terminal-emulator, so the TUI, login and resizing all just work.
+`claude auth login` puts the terminal in raw mode and reads keystrokes directly. Given a pipe, it
+never reads stdin. Cinder solved this with a small forkpty JNI library, only for login. Cinder Lite
+runs everything in a PTY through Termux's terminal emulator. So the TUI, login and resizing all work
+as they should.
 
 ### 5. `apk` needs root and hard links, and Android allows neither
 
-Alpine's minirootfs ships no `/etc/resolv.conf`, so every request died with a DNS timeout until
-nameservers were written in from ConnectivityManager. apk also refuses to run unless it is root, and
-fakeroot needs a SysV IPC daemon that Android kernels (built without `CONFIG_SYSVIPC`) can't host, so
-`sudo` and the `apk` shim run it under a nested proot `-0` (userspace fake root) instead.
+Alpine's minirootfs has no `/etc/resolv.conf`. So every request failed with a DNS timeout, until the
+app wrote in nameservers from ConnectivityManager. apk also refuses to run unless it is root. And
+fakeroot needs a SysV IPC daemon, which Android kernels (built without `CONFIG_SYSVIPC`) cannot run.
+So `sudo` and the `apk` shim run apk under a nested proot `-0` (a fake root user, in user space)
+instead.
 
-That still left apk failing its database write with "Permission denied", which upstream put down to a
-SysV semaphore and treated as cosmetic, since every file is on disk by then. The real cause: SELinux
-denies hard links in an app's storage, and apk commits its database through one. Without the
-database apk forgot everything it installed, so `apk del` and `apk upgrade` didn't work and each
-`apk add` reinstalled shared dependencies. Cinder Lite runs proot with `--link2symlink`, as Termux's
-proot-distro does, which emulates hard links with symlinks, and apk keeps its records.
+After that, apk still failed to write its database, with "Permission denied". Cinder blamed a SysV
+semaphore and treated the error as cosmetic, because every file is on disk by then. The real cause:
+SELinux denies hard links in an app's storage, and apk saves its database through a hard link.
+Without the database, apk forgot everything it installed. So `apk del` and `apk upgrade` did not
+work, and each `apk add` installed shared dependencies again. Cinder Lite runs proot with
+`--link2symlink`, as Termux's proot-distro does. This imitates hard links with symlinks, and apk
+keeps its records.
 
 ### 6. A long linker path can panic Android 15 kernels
 
-`sudo`, `apk add` and every Termux binary run a copy of Android's `linker64` staged by the app.
-Android 15 kernels with 16 KB page-size compatibility check whether a `madvise()` comes from the
-linker by resolving its file path into a small buffer, and on some builds (seen on the
-`6.6.30-android15-8` emulator kernel) don't handle the path being too long: the kernel dereferences
-an error pointer and panics, rebooting the device. Upstream staged the linker at a 70+ character
-path. Cinder Lite keeps the guest path (`/usr/local/androidlibexec/linker64`) but stores the file at
-a short host path (`files/lx/`) bound in there.
+`sudo`, `apk add` and every Termux program run a copy of Android's `linker64` that the app puts in
+place. Android 15 kernels with 16 KB page-size compatibility check whether a `madvise()` call comes
+from the linker. To do this, they copy the linker's file path into a small buffer. Some builds (seen
+on the `6.6.30-android15-8` emulator kernel) do not handle a path that is too long. The kernel then
+dereferences an error pointer and panics, and the device restarts. Cinder put the linker at a path
+of more than 70 characters. Cinder Lite keeps the guest path (`/usr/local/androidlibexec/linker64`),
+but stores the file at a short host path (`files/lx/`) that is bound to it.
 
 <br>
 
 ## Building
 
-Needs JDK 17+, the Android SDK with platform 37 and NDK r30 (`30.0.16248370`, for the small
-`libtermux.so`), and **Git LFS** — `proot` and `rootfs.tgz` are LFS objects, and a clone without LFS
-builds an APK full of pointer files that fails on first run. Gradle 9.8 / AGP 9.4 / Kotlin 2.4.
+You need:
+
+- JDK 17 or later;
+- the Android SDK with platform 37, and NDK r30 (`30.0.16248370`, for the small `libtermux.so`);
+- **Git LFS**. `proot` and `rootfs.tgz` are LFS objects. A clone without LFS builds an APK full of
+  pointer files, and it fails on the first run.
+
+The build uses Gradle 9.8, AGP 9.4 and Kotlin 2.4.
 
 ```sh
 git lfs install            # once per machine
@@ -938,11 +1052,15 @@ git clone https://github.com/hahnfeld/cinder-lite.git && cd cinder-lite/android
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-**Tests.** `./gradlew :app:testDebugUnitTest` runs the unit tests, which are the Offline Model's:
-what the bridge makes of a request and of the model's answer (`WireTest`), the bridge itself over a
-real connection with a scripted engine in the model's place (`BridgeTest`), and the offline guard
-against its table of commands (`GuardTest`; `sh tools/guard-test.sh` runs the same table alone). The
-model can't be tested off a phone: `offline check`, in the Shell tab, is the test of that.
+**Tests.** `./gradlew :app:testDebugUnitTest` runs the unit tests. They test the Offline Model:
+
+- what the bridge makes of a request and of the model's answer (`WireTest`);
+- the bridge itself, over a real connection, with a scripted engine in place of the model
+  (`BridgeTest`);
+- the offline guard, against its table of commands (`GuardTest`; `sh tools/guard-test.sh` runs the
+  same table alone).
+
+The model cannot be tested away from a phone. `offline check`, in the Shell tab, is the test for it.
 
 **Signing.** Release builds are signed with the key named in `local.properties` (gitignored):
 
@@ -953,65 +1071,76 @@ cinder.keyAlias=cinder-lite
 cinder.keyPassword=…
 ```
 
-Without those lines `assembleRelease` produces an unsigned APK. Every update must be signed with the
-same key, or Android refuses to install it over the previous version — back the keystore up. Don't
-hand out debug builds: they're debuggable, so anyone with adb access to the phone could read the
-Claude Code login out of the app's storage.
+Without those lines, `assembleRelease` makes an unsigned APK. Every update must be signed with the
+same key. Otherwise, Android refuses to install it over the previous version. So keep a backup of
+the keystore. Do not give out debug builds. They are debuggable, so anyone with adb access to the
+phone could read the Claude Code login from the app's storage.
 
-**Adding a module.** Add-ons are called modules in the code. A module is a package under
-`app/src/main/java/app/cinder/module/` and a folder under `app/src/main/assets/modules/<id>/`: `bin/`
-(helpers, on PATH while it's on), `libexec/` (other files for the sandbox) and `brief.md` (what
-Claude is told about it). Its Kotlin object implements `Module` (`module/Module.kt`), overriding what it needs: an install for the first time
-it's turned on, prelude lines, request files, activity hooks. List it in `Modules.all`.
-Manifest components only it uses get `android:enabled="false"` and go in its `components`. The base
-(`MainActivity`, `SessionService`, `Sandbox`) only ever reaches a module through `Modules`. The iOS
-app's `CinderModule` has the same shape.
+**Adding a module.** In the code, add-ons are called modules. A module is a package under
+`app/src/main/java/app/cinder/module/`, and a folder under `app/src/main/assets/modules/<id>/`. The
+folder has:
 
-**Claude Code updates.** Nothing to do in the app: Claude Code lives in its standard native install
-in the sandbox's home (`/root/.local/bin/claude`). Its own update check slowed every start, so it's
-off, and the app runs `claude update` once a day instead, as a sandbox process of its own a minute
-after Claude starts. `claude update` in the shell checks right away; ⋮ → Settings → Clean reinstall
-installs the latest release from scratch.
+- `bin/`: helpers, on PATH while the module is on;
+- `libexec/`: other files for the sandbox;
+- `brief.md`: what Claude is told about the module.
 
-**Installing on Android 16–17.** Android 17 still installs apps targeting API 24+, so targetSdk 28 is
-fine, and the app has been tested on Android 17 (API 37). Two platform policies affect sideloading it,
-not the code (see also [Installing](#installing)):
-- *Developer verification.* Since September 2026 (Brazil, Indonesia, Singapore, Thailand; globally
-  from 2027), certified devices only install apps from developers registered with Google, including
-  sideloaded ones. Unverified apps need an "advanced" install flow with a waiting period. To avoid
-  that for your users, register in the Android Developer Console and register the `app.cinderlite`
-  package name with your release signing key.
-- *Advanced Protection mode*, if a user turns it on, blocks installing apps from outside an app store.
+The module's Kotlin object implements `Module` (`module/Module.kt`). It overrides only what it
+needs: an install for the first time it is turned on, prelude lines, request files, activity hooks.
+List it in `Modules.all`. Manifest components that only this module uses get
+`android:enabled="false"`, and go in its `components`. The base (`MainActivity`, `SessionService`,
+`Sandbox`) reaches a module only through `Modules`. The iOS app's `CinderModule` has the same shape.
 
-**16 KB page sizes.** Every 64-bit native binary the app ships is 16 KB-aligned, so it runs natively
-on 16 KB-page devices. That includes `libtermux.so`: Termux's published build (0.118.0) is 4 KB-aligned,
-so the app builds it from the same release's `termux.c` (`app/src/main/cpp/`) and packages that copy
-instead.
+**Claude Code updates.** The app needs no changes for these. Claude Code is in its standard native
+install, in the sandbox's home (`/root/.local/bin/claude`). Its own update check slowed every start,
+so it is off. Instead, the app runs `claude update` once a day, as a separate sandbox process, a
+minute after Claude starts. `claude update` in the shell checks at once. ⋮ → Settings → Clean
+reinstall installs the latest release from the start.
+
+**Installing on Android 16–17.** Android 17 still installs apps that target API 24 or later, so
+targetSdk 28 is fine. The app has been tested on Android 17 (API 37). Two platform rules affect
+sideloading it, not the code (see also [Installing](#installing)):
+
+- *Developer verification.* Since September 2026 (Brazil, Indonesia, Singapore, Thailand; everywhere
+  from 2027), certified devices install apps only from developers registered with Google. This
+  includes sideloaded apps. Unverified apps need an "advanced" install process with a waiting
+  period. To avoid this for your users, register in the Android Developer Console, and register the
+  `app.cinderlite` package name with your release signing key.
+- *Advanced Protection mode*, if a user turns it on, blocks apps from outside an app store.
+
+**16 KB page sizes.** Every 64-bit native program that the app ships is 16 KB-aligned. So it runs
+natively on devices with 16 KB pages. This includes `libtermux.so`. Termux's published build
+(0.118.0) is 4 KB-aligned, so the app builds it from the same release's `termux.c`
+(`app/src/main/cpp/`), and packages that copy instead.
 
 <br>
 
 ## Licensing and attribution
 
-Cinder Lite is by Matt Hahnfeld, forked from [Cinder](https://huggingface.co/SmallAICreator/cinder)
-by SmallAICreator. Both are MIT licensed; [`LICENSE`](../LICENSE) carries the original Cinder copyright notice
-alongside Cinder Lite's, as the MIT license requires.
+Cinder Lite is by Matt Hahnfeld. It is a fork of
+[Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator. Both are MIT licensed.
+[`LICENSE`](../LICENSE) carries the original Cinder copyright notice next to Cinder Lite's, as the
+MIT license requires.
 
 A few files in this repository are under other licenses: `app/src/main/cpp/termux.c` (Apache-2.0,
 unmodified from termux-app v0.118.0), the Gradle wrapper (Apache-2.0), and the bundled binaries in
 `app/src/main/assets/`.
 
-The APK bundles open-source components: proot (GPL-2.0), libtalloc (LGPL-3.0), libandroid-shmem
-(BSD-3-Clause), the unmodified Alpine Linux 3.24.2 minirootfs (busybox, apk-tools and others under
-GPL-2.0; musl MIT; OpenSSL Apache-2.0; ca-certificates MPL-2.0; zlib), Termux terminal-view /
-terminal-emulator (Apache-2.0), the Kotlin standard library (Apache-2.0), the Shizuku API (MIT)
-and a subset of the Noto Sans Symbols 2 font (OFL-1.1). One part is not open source: Google's ML Kit
-Prompt API and the Play services libraries it brings, for the Offline Model add-on, under the ML Kit
-Terms of Service and the Android SDK License. Exact versions, a
-per-package license list, links to corresponding source and the full license texts are in
-[`app/src/main/assets/licenses/`](app/src/main/assets/licenses/THIRD-PARTY-NOTICES.md), which ships
-inside the APK.
+The APK includes these open-source components: proot (GPL-2.0), libtalloc (LGPL-3.0),
+libandroid-shmem (BSD-3-Clause), the unmodified Alpine Linux 3.24.2 minirootfs (busybox, apk-tools
+and others under GPL-2.0; musl MIT; OpenSSL Apache-2.0; ca-certificates MPL-2.0; zlib), Termux
+terminal-view / terminal-emulator (Apache-2.0), the Kotlin standard library (Apache-2.0), the
+Shizuku API (MIT) and a subset of the Noto Sans Symbols 2 font (OFL-1.1).
 
-**Claude Code itself is not included.** It is Anthropic's software under its own terms
-(https://code.claude.com/docs/en/legal-and-compliance) and is downloaded at runtime by the user, from
+One part is not open source: Google's ML Kit Prompt API and the Play services libraries it brings,
+for the Offline Model add-on. They are under the ML Kit Terms of Service and the Android SDK
+License.
+
+Exact versions, a license list for each package, links to the matching source code and the full
+license texts are in
+[`app/src/main/assets/licenses/`](app/src/main/assets/licenses/THIRD-PARTY-NOTICES.md). This folder
+ships inside the APK.
+
+**Claude Code itself is not included.** It is Anthropic's software, under its own terms
+(https://code.claude.com/docs/en/legal-and-compliance). The user downloads it at runtime, from
 Anthropic's own npm package. Claude and Claude Code are trademarks of Anthropic PBC. This is an
-independent project, not affiliated with or endorsed by Anthropic.
+independent project. It is not affiliated with or endorsed by Anthropic.

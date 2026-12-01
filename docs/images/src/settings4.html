@@ -1,0 +1,107 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Settings credits mock</title>
+<link rel="stylesheet" href="common.css">
+<script src="glyphs.js"></script>
+<script src="notices.js"></script>
+<style>
+/* Settings.kt after the standards pass: dp for layout, sp for text (1 CSS px = 1 dp = 1 sp here).
+   Rows: 16dp start/end padding, min height 56dp, 16dp above/below the text column (AOSP settingslib_preference_frame);
+   glyph 24dp at 16dp, text at 72dp on every row; trailing widget 16dp after the text.
+   Headings: 14sp medium accent at 16dp, 24dp above (16 margin + 8 padding, androidx preference_category_material), 8dp below. */
+.bar { height: 56px; flex: none; background: #1D1A15; display: flex; align-items: center; }
+.bar .back { width: 48px; height: 48px; margin-left: 4px; margin-right: 20px; display: flex; align-items: center; justify-content: center; }
+.bar .title { font-size: 20px; }
+.list { flex: 1; overflow: hidden; }
+.h { font-size: 14px; font-weight: 500; color: #E07A3A; padding: 24px 16px 8px 16px; }
+.h.blank { visibility: hidden; }
+.gap { height: 32px; }
+.body { font-size: 14px; color: #CCCCCC; padding: 0 16px 8px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.row { display: flex; align-items: center; min-height: 56px; padding: 0 16px; }
+.row svg.g { margin-right: 32px; }
+.row .rb.lead { margin-left: -4px; margin-right: 28px; }
+.txt { flex: 1; min-width: 0; padding: 16px 0; }
+.txt.noicon { margin-left: 56px; }
+.ti { font-size: 16px; color: #fff; }
+.su { font-size: 14px; color: #CCCCCC; }
+.su.accent { color: #E07A3A; }
+.end { margin-left: 16px; }
+/* Two targets (SettingsLib preference_two_target.xml, layout-v31/v33): a 1dp x 32dp ?listDivider line 16dp after
+   the text, then the switch at the end of a frame at least 72dp wide (two_target_min_width), its own target. */
+.div { width: 1px; height: 32px; margin-left: 16px; background: rgba(255,255,255,.12); flex: none; }
+.frame { width: 72px; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; flex: none; }
+.frame .sw { margin-left: 0; }
+.tgt { outline: 1px dashed rgba(120,200,255,.0); }
+body.targets .tgt { outline-color: rgba(120,200,255,.7); outline-offset: -1px; }
+</style></head>
+<body>
+<div class="status"><span>12:30</span><span>▾ ▴ ▮</span></div>
+<div class="content">
+  <div class="bar"><div class="back" id="back"></div><div class="title t">Settings</div></div>
+  <div class="list" id="list"></div>
+</div>
+<div class="nav"><i></i></div>
+<script>
+const q = new URLSearchParams(location.search);
+const about = q.get('about') || 'gap', screen = q.get('screen') || 'main';
+if (q.get('h')) for (const e of [document.documentElement, document.body]) e.style.height = q.get('h') + 'px';
+if (q.get('targets')) document.body.classList.add('targets');
+function glyph(name, size, color) {
+  return `<svg class="g" width="${size}" height="${size}" viewBox="0 0 24 24"><path d="${G[name]}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+document.getElementById('back').innerHTML = glyph('back', 24, '#fff');
+const L = document.getElementById('list');
+const header = t => L.insertAdjacentHTML('beforeend', t ? `<div class="h t">${t}</div>` : `<div class="h t blank">&nbsp;</div>`);
+// row(icon, title, summary, end, accent, two): icon null with a radio end: it leads. two: the switch is a target of its own.
+function row(icon, title, summary, end, accent, two) {
+  const sw = on => `<div class="sw ${on ? 'on ' : ''}end"><div class="track"></div><div class="thumb"></div></div>`;
+  const rb = (on, cls) => `<div class="rb ${on ? 'on ' : ''}${cls}"><span></span></div>`;
+  const leading = !icon && end && end.startsWith('rb');
+  const lead = icon ? glyph(icon, 24, '#CCCCCC') : leading ? rb(end === 'rb-on', 'lead') : '';
+  let trail = end === 'sw-on' ? sw(true) : end === 'sw-off' ? sw(false) : (!leading && end) ? rb(end === 'rb-on', 'end') : '';
+  if (two) trail = `<div class="div"></div><div class="frame tgt">${trail.replace(' end"', '"')}</div>`;
+  L.insertAdjacentHTML('beforeend', `<div class="row tgt">${lead}<div class="txt${!icon && !leading ? ' noicon' : ''}"><div class="ti t">${title}</div>${summary ? `<div class="su t${accent ? ' accent' : ''}">${summary}</div>` : ''}</div>${trail}</div>`);
+}
+// Settings.kt main(), in order. State: Autocorrect on; Phone Use on with its checklist unfinished (two targets:
+// the row reopens the checklist, the switch turns it off); App Development off (no options: the whole row toggles);
+// Offline Model on and ready (two targets: the row opens its screen, the switch turns it off).
+if (screen === 'main') {
+  header('General');
+  row('autocorrect', 'Autocorrect', null, 'sw-on');
+  header('Add-ons');
+  if (q.get('state') === 'ready') row('phone_use', 'Phone Use', 'Let Claude use apps for you', 'sw-on');
+  else row('phone_use', 'Phone Use', 'Finish setup', 'sw-on', true, true);
+  row('app_development', 'App Development', 'Build and decompile apps', 'sw-off');
+  row('offline_model', 'Offline Model', 'Get basic help with no internet', 'sw-on', false, true);
+  header('Reset');
+  row('reinstall', 'Clean reinstall', 'Keeps your login and files');
+  if (about === 'heading') header('About'); else if (about === 'gap') L.insertAdjacentHTML('beforeend', '<div class="gap"></div>'); else header(null);
+  row('about', 'Cinder Lite', 'Version 2.7.0-lite');
+} else if (screen === 'credits') {
+  // Settings.kt credits(), its strings verbatim.
+  document.querySelector('.bar .title').textContent = 'Credits';
+  header('Built on');
+  row(null, 'Cinder', "By SmallAICreator, who worked out how to run Claude Code on Alpine Linux on a phone. This app is built on that work.");
+  row(null, 'Claude Code', "Anthropic's software, not part of this app: you download it at setup. This app isn't affiliated with Anthropic.");
+  header('Included');
+  row(null, 'proot', 'Runs Linux on Android · GPL-2.0');
+  row(null, 'Alpine Linux', 'The Linux system · GPL-2.0, MIT and others');
+  row(null, 'Termux terminal view', 'The terminal · Apache-2.0');
+  row(null, 'Noto Sans Symbols 2', "The terminal's symbols · SIL OFL 1.1");
+  row(null, 'Shizuku API', 'For Phone Use · MIT');
+  row(null, 'Google ML Kit', 'For Offline Model · not open source');
+  row(null, 'All notices and licenses', 'Versions, sources and full texts');
+  L.insertAdjacentHTML('beforeend', '<div class="gap"></div>');
+  row(null, 'Cinder Lite', 'Version 2.7.0-lite · MIT licensed<br>By Matt Hahnfeld');
+} else if (screen === 'notices') {
+  document.querySelector('.bar .title').textContent = 'Notices and licenses';
+  for (const [h, b] of NOTICES) { header(h); L.insertAdjacentHTML('beforeend', `<div class="body t"></div>`); L.lastChild.textContent = b; }
+} else {
+  // Settings.kt page(): Offline Model's choices, in its order: the alternatives, then a model to get.
+  document.querySelector('.bar .title').textContent = 'Offline Model';
+  row(null, 'When offline', null, 'rb-on');
+  row(null, 'Always', null, 'rb-off');
+  if (q.get('heading')) header('Models');
+  row('download', 'Get Gemini Nano Full [Preview]');
+}
+</script>
+</body></html>

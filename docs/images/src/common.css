@@ -1,0 +1,21 @@
+/* 1 CSS px = 1 dp (font scale 1.0, so sp = dp). Liberation Sans stands in for Roboto. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 412px; height: 915px; overflow: hidden; background: #15130F; }
+body { font-family: Roboto, "Liberation Sans", Arial, sans-serif; color: #fff; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
+.status { height: 24px; flex: none; background: #15130F; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 13px; color: #ddd; }
+.nav { height: 24px; flex: none; background: #1D1A15; display: flex; align-items: center; justify-content: center; }
+.nav i { display: block; width: 108px; height: 4px; border-radius: 2px; background: #888; }
+.content { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.t { line-height: 1.32; }
+svg.g { flex: none; display: block; overflow: visible; }
+/* platform Switch, Theme.Material (Material 1 look), accent #E07A3A */
+.sw { position: relative; width: 44px; height: 24px; flex: none; }
+.sw .track { position: absolute; left: 5px; top: 5px; width: 34px; height: 14px; border-radius: 7px; background: rgba(255,255,255,.30); }
+.sw .thumb { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #BDBDBD; box-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.sw.on .track { background: rgba(224,122,58,.5); }
+.sw.on .thumb { left: 24px; background: #E07A3A; }
+/* platform RadioButton */
+.rb { width: 32px; height: 32px; flex: none; display: flex; align-items: center; justify-content: center; }
+.rb span { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); display: flex; align-items: center; justify-content: center; }
+.rb.on span { border-color: #E07A3A; }
+.rb.on span::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #E07A3A; }

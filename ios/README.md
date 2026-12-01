@@ -2,13 +2,15 @@
 
 **Claude Code with no laptop, on an iPhone or iPad.**
 
-The real Claude Code CLI, installed on the iPhone and running there: Claude Code's own terminal UI,
-a shell beside it, and an Alpine Linux sandbox with `apk`, git, Python and Node.js. Sign in with
-`/login` and use the Claude plan you already pay for. It is the iOS port of
-[Cinder Lite for Android](../android/), with the same tabs, keys, menu and `phone` command.
+This app installs the real Claude Code CLI on an iPhone or iPad, and runs it there. You get Claude
+Code's own terminal screen, a shell next to it, and a small Alpine Linux system (the sandbox) with
+`apk`, git, Python and Node.js. You sign in with `/login` and use the Claude plan you already pay
+for. This is the iOS version of [Cinder Lite for Android](../android/). It has the same tabs, keys,
+menu and `phone` command.
 
-iOS is the slower of the two: it runs the sandbox in an emulator (below), and you build and
-sideload the app yourself. It has no Offline Model, so it needs a connection.
+The iOS app is slower than the Android app, because it runs the sandbox in an emulator (see below).
+You also build it and sideload it yourself: you install it from a file, not from the App Store. It
+has no Offline Model, so it needs an internet connection.
 
 Cinder Lite is by Matt Hahnfeld: https://github.com/hahnfeld/cinder-lite
 
