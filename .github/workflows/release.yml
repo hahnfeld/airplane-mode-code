@@ -1,4 +1,5 @@
-# Builds the signed Android APK. A tag like v2.7.0 also makes a draft release with the APK attached.
+# Builds the signed Android APK. A tag like v2.7.0, or a manual run on main with "release" ticked (which makes
+# the tag), also publishes the release for that version, with the notes in .github/release-notes.md.
 # The signing key lives in four repository secrets, never in the repo:
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 name: Release
@@ -7,6 +8,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish this build as the release for its version
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,11 +34,15 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      # A release is of main or of the version's own tag, and its notes are about this version.
       - name: Check the version
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release
         run: |
-          test "$GITHUB_REF_NAME" = "v$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" ||
-            { echo "::error::Tag $GITHUB_REF_NAME does not match versionName"; exit 1; }
+          version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          test "$GITHUB_REF_NAME" = "v$version" || test "$GITHUB_REF" = refs/heads/main ||
+            { echo "::error::$GITHUB_REF_NAME is neither main nor the tag v$version"; exit 1; }
+          grep -qF "$version" ../.github/release-notes.md ||
+            { echo "::error::.github/release-notes.md is not about $version"; exit 1; }
 
       # The runner has the platform, build tools and NDK; libtermux's build also needs this CMake.
       - name: CMake
@@ -63,6 +73,7 @@ jobs:
           version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/airplane-mode-code-$version.apk"
           echo "APK=$RUNNER_TEMP/airplane-mode-code-$version.apk" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       # A wrong key would make an APK that can't install over the last release.
       - name: Check the signature
@@ -75,8 +86,10 @@ jobs:
           name: apk
           path: ${{ env.APK }}
 
-      - name: Draft the release
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$APK" --draft --generate-notes --title "Airplane Mode Code ${GITHUB_REF_NAME#v}"
+        run: |
+          gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" \
+            --title "Airplane Mode Code $VERSION" --notes-file ../.github/release-notes.md
