@@ -88,20 +88,20 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
     private fun header(title: String) = list.addView(text(title, 14f, Checklist.ORANGE).apply {
         typeface = Typeface.DEFAULT_BOLD
         isAccessibilityHeading = true
-        setPadding(dp(72), dp(20), dp(16), dp(4))
+        setPadding(dp(16), dp(20), dp(16), dp(4))   // at the screen's edge, over the glyphs: a level above the rows
     })
 
     /**
      * Glyph, title, [summary] and [end]: a switch or radio button, which only shows, as the whole row is what's
-     * tapped; unless [onEnd], which makes it a target of its own. A row with no glyph is one under a module: its
-     * text lines up with the text above.
+     * tapped; unless [onEnd], which makes it a target of its own. A row with no glyph is one under a module: set in
+     * from the module's name, and quieter.
      */
     private fun row(icon: Int?, title: String, summary: String? = null, end: CompoundButton? = null,
                     onEnd: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
         val row = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(if (icon == null) 48 else 56)
-            setPadding(dp(if (icon == null) 72 else 16), dp(10), dp(16), dp(10))
+            setPadding(dp(if (icon == null) 96 else 16), dp(10), dp(16), dp(10))
             if (onClick != null) {
                 setBackgroundResource(attr(android.R.attr.selectableItemBackground))
                 setOnClickListener { tap(onClick) }
@@ -120,7 +120,7 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
         }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(32) })
         row.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text(title, 16f, Color.WHITE))
+            addView(if (icon == null) text(title, 15f, Color.LTGRAY) else text(title, 16f, Color.WHITE))
             // A row with a switch of its own is a module waiting on its setup: its summary asks for that.
             if (summary != null) addView(text(summary, 14f, if (onEnd != null) Checklist.ORANGE else Color.LTGRAY))
         }, LinearLayout.LayoutParams(0, -2, 1f))
