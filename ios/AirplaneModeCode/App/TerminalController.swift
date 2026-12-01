@@ -191,7 +191,7 @@ final class TerminalController: UIViewController {
         "Anthropic's software, distributed separately under its own license (© Anthropic PBC, all rights " +
         "reserved). Its use is subject to Anthropic's legal agreements: " +
         "https://code.claude.com/docs/en/legal-and-compliance\n\nTap Download to get the latest " +
-        "version from npm (about 240 MB) and install it here. By downloading it, you accept Anthropic's terms for it."
+        "version from npm (about 200 MB) and install it here. By downloading it, you accept Anthropic's terms for it."
 
     /// Shows `list` over the terminal and keeps looking at it, every second, until it's closed.
     private func open(_ list: Checklist) {

@@ -174,7 +174,7 @@ const lists = {
     diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [0, 1, 2] },
     steps: [
       { title: 'Unpack Alpine Linux', work: true },
-      { title: 'Get Claude Code', work: true, download: true, detail: "Anthropic's software, not part of this app. About 240 MB. Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)." },
+      { title: 'Get Claude Code', work: true, download: true, detail: "Anthropic's software, not part of this app. About 200 MB. Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)." },
       { title: 'Install the base tools', work: true, detail: 'bash, Python, Node.js, git and more' },
     ],
     states: [

@@ -84,7 +84,7 @@ affect a sideloaded app:
 
 ## First run
 
-Do this on Wi-Fi, before you travel. Claude Code is a download of about 240 MB, and you need to
+Do this on Wi-Fi, before you travel. Claude Code is a download of about 200 MB, and you need to
 sign in while you have a connection.
 
 Allow access to your files. Allow notifications too, if you want alerts from Claude. Then setup
@@ -93,7 +93,7 @@ runs as a checklist:
 1. **Unpack Alpine Linux.**
 2. **Get Claude Code.** The app tells you that Claude Code is Anthropic's software, not part of
    Airplane Mode Code. It links to Anthropic's terms. Then it waits for you to tap **Download** (about
-   240 MB from npm).
+   200 MB from npm).
 3. **Install the base tools**: bash, git, Python, Node.js and other common tools.
 
 <img src="../docs/images/checklist-first-run.png" width="320" alt="Illustration of the first-run checklist: Unpack Alpine Linux and Get Claude Code are ticked, and Install the base tools is in progress. A drawing of a phone, a terminal, a download and a package lights up from left to right.">
@@ -109,8 +109,8 @@ setup, with **Clear the old setup** as its first row.
 Do you want the [Offline Model](#offline-model) while you travel? Then turn it on now
 too. It needs a model on the phone, and that can be a download of a few GB.
 
-**Storage.** The APK is about 6 MB. After the first run, the sandbox takes about 500 MB: Claude Code
-is about 240 MB, plus the Linux system and the base tools. App Development adds about 700 MB: its
+**Storage.** The APK is about 6 MB. After the first run, the sandbox takes about 650 MB: Claude Code
+is about 400 MB once installed, plus the Linux system and the base tools. App Development adds about 700 MB: its
 tools, and a copy of the phone's own libraries.
 
 <br>

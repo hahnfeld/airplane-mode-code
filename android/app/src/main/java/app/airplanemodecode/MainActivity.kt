@@ -94,8 +94,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             isFocusable = true
             isFocusableInTouchMode = true
         }
-        // Setup's raw output: for a bug report, so quiet, and in the same type as the rest.
-        logView = TextView(this).apply {
+        // Setup's raw output: for a bug report, so quiet, and in the same type as the rest. Selectable text
+        // pulls the screen to its cursor (the top) each time it's set; the log is kept at its end instead.
+        logView = object : TextView(this) {
+            override fun bringPointIntoView(offset: Int) = false
+            override fun bringPointIntoView(offset: Int, requestRectWithoutFocus: Boolean) = false
+        }.apply {
             textSize = 12f
             setTextColor(Checklist.MUTED)
             setTextIsSelectable(true)
@@ -116,7 +120,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             setTextColor(Checklist.MUTED)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
-            setOnClickListener { showDetails = !showDetails; showChecklist() }
+            setOnClickListener { showDetails = !showDetails; follow = true; showChecklist() }
         }
         logScroll = ScrollView(this).apply {
             addView(LinearLayout(context).apply {
@@ -126,7 +130,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                 addView(rows)
                 addView(details)
                 addView(logView)
+                // The open log stays at its end as it grows, unless the user has scrolled back to read.
+                addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, _ -> if (showDetails && follow) logScroll.scrollTo(0, bottom) }
             })
+            setOnScrollChangeListener { _, _, _, _, _ -> follow = !canScrollVertically(1) }
         }
         footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
         setupPane = LinearLayout(this).apply {
@@ -320,6 +327,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         list.advance()
     }
 
+    /** The log under Details: drawn only while it's open, and only when it has grown. */
+    private fun showLog() {
+        logView.visibility = if (showDetails) View.VISIBLE else View.GONE
+        if (showDetails && logView.length() != setupLog.length) logView.text = setupLog
+    }
+
     /** Draws the current checklist, with Details and the buttons for where it's at. */
     private fun showChecklist() {
         val list = checklist ?: return
@@ -327,8 +340,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         heading.text = if (module != null && list.complete) "${module.title} is on" else list.title
         list.render(this, rows, ::sp)
         details.text = if (showDetails) "▾ Details" else "▸ Details"
-        logView.text = setupLog
-        logView.visibility = if (showDetails) View.VISIBLE else View.GONE
+        showLog()
         footer.removeAllViews()
         fun button(label: String, onClick: () -> Unit) = footer.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = label
@@ -726,7 +738,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
          * app's to hand out: it's Anthropic's (© Anthropic PBC), under its own license. So its download, the
          * latest from npm, is the user's call, made by a tap, never automatic.
          */
-        private const val CLAUDE_NOTICE = "Anthropic's software, not part of this app. About 240 MB. " +
+        private const val CLAUDE_NOTICE = "Anthropic's software, not part of this app. About 200 MB. " +
             "Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)."
 
         /** The two terminals the app keeps, each with its own session: switching keeps both alive. */
@@ -741,6 +753,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         /** The checklist on screen in place of the terminal, if any; touched on main only. */
         private var checklist: Checklist? = null
         private var showDetails = false
+        /** Whether the open log is kept at its end: until the user scrolls back, and again once they return. */
+        private var follow = true
         /** Claude starting, a delete or a checklist's step is running: nothing else may start meanwhile. */
         private val working get() = busy.get() || checklist?.running != null
         /** Setup's checklist, as [boot] last made it. */
@@ -781,10 +795,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private fun log(line: String) {
             main.post {
                 setupLog.append(line).append('\n')
-                ui?.run {
-                    logView.text = setupLog
-                    logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
-                }
+                ui?.showLog()
             }
         }
 

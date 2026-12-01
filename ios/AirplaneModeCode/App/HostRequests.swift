@@ -202,14 +202,14 @@ final class ClaudeInstaller: NSObject, URLSessionDownloadDelegate {
                 self.expected = String(integrity.dropFirst("sha512-".count))
                 self.nextReport = 0
                 self.finished = { result in
-                    // Hashing and unpacking 240 MB: off the main queue.
+                    // Hashing and unpacking a few hundred MB: off the main queue.
                     DispatchQueue.global(qos: .userInitiated).async {
                         let error: Error?
                         do { try self.unpack(try result.get(), to: installer); error = nil } catch let e { error = e }
                         DispatchQueue.main.async { done(error) }
                     }
                 }
-                self.report("Downloading Claude Code \(version) (about 240 MB)…")
+                self.report("Downloading Claude Code \(version)…")
                 self.session.downloadTask(with: tarball).resume()
             }
         }.resume()
@@ -241,10 +241,10 @@ final class ClaudeInstaller: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite _: Int64) {
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite total: Int64) {
         guard totalBytesWritten >= nextReport else { return }
         nextReport = totalBytesWritten + (5 << 20)
-        report("Downloading Claude Code \(version): \(totalBytesWritten >> 20) MB of about 240")
+        report("Downloading Claude Code \(version): \(totalBytesWritten >> 20) MB" + (total > 0 ? " of \(total >> 20)" : ""))
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {

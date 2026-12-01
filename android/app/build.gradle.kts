@@ -64,7 +64,8 @@ android {
     buildFeatures { aidl = true }   // IShellService, Phone Use's Shizuku user service interface
 
     // targetSdk 28 is deliberate (see above) and this app is never published to Play.
-    lint { disable += "ExpiredTargetSdkVersion" }
+    // No AppCompat here either, so its advice on custom views doesn't apply.
+    lint { disable += listOf("ExpiredTargetSdkVersion", "AppCompatCustomView") }
 
     // Assets are binaries and an already-gzipped tarball. Leaving aapt to compress them makes
     // AssetManager refuse to stream anything over ~1 MB, which is what broke the rootfs unpack.

@@ -87,8 +87,8 @@ or delete them.
   account or an API key also works. So do Amazon Bedrock, Google Cloud and Microsoft Foundry.
 - An Android phone with an arm64 processor and Android 11 or later. Or an iPhone or iPad with
   iOS 16 or later (see [Platforms](#platforms)).
-- About 500 MB of free space after setup.
-- Wi-Fi for the first start, if possible. Claude Code is a download of about 240 MB.
+- About 700 MB of free space after setup.
+- Wi-Fi for the first start, if possible. Claude Code is a download of about 200 MB.
 
 ## Your account goes straight to Anthropic
 

@@ -66,7 +66,7 @@ underneath, where the work prints what it's doing):
 
 1. **Unpack Alpine Linux** (a few seconds).
 2. **Download and install Claude Code**: the notice about Claude Code's license, and **Download**
-   (about 240 MB from npm; Wi-Fi recommended). Close the app instead to leave it for later.
+   (about 200 MB from npm; Wi-Fi recommended). Close the app instead to leave it for later.
 3. **Install the base tools**: bash, git, Python, Node.js and friends, with `apk`. In the emulator
    this takes several minutes; keep the app open (or turn on Keep running in background).
 

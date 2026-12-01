@@ -11,6 +11,7 @@ import app.airplanemodecode.module.Module
 import app.airplanemodecode.module.Modules
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -482,15 +483,17 @@ class Sandbox(private val ctx: Context) {
         val version = meta.getString("version")
         val dist = meta.getJSONObject("dist")
         val expected = dist.getString("integrity").removePrefix("sha512-")
-        log("downloading Claude Code $version (about 240 MB)…")
+        val download = open(dist.getString("tarball"))
+        val size = download.contentLengthLong   // -1 when the server doesn't say
+        log("downloading Claude Code $version" + if (size > 0) " (${size shr 20} MB)…" else "…")
         val installer = File(tmp, "claude-installer")
         installer.delete()
         try {
             val sha512 = MessageDigest.getInstance("SHA-512")
-            DigestInputStream(BufferedInputStream(fetch(dist.getString("tarball")), 1 shl 16), sha512).use { hashed ->
+            DigestInputStream(BufferedInputStream(progress(download.inputStream, size, log), 1 shl 16), sha512).use { hashed ->
                 val gz = GZIPInputStream(hashed, 1 shl 16)
                 extractTar(gz, onlyEntry = "package/claude") { entry ->
-                    installer.outputStream().use { copyWithProgress(entry, it, log) }
+                    installer.outputStream().use { entry.copyTo(it, 1 shl 16) }
                 }
                 // Read to the very end, so every byte is hashed and gzip checks its CRC trailer.
                 gz.drain()
@@ -508,22 +511,20 @@ class Sandbox(private val ctx: Context) {
         check(hasClaude) { "claude install did not complete" }
     }
 
-    private fun fetch(url: String): InputStream =
-        (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30_000
-            readTimeout = 60_000
-        }.inputStream
+    private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 30_000
+        readTimeout = 60_000
+    }
 
-    private fun copyWithProgress(input: InputStream, out: java.io.OutputStream, log: (String) -> Unit) {
-        val buf = ByteArray(1 shl 16)
+    private fun fetch(url: String): InputStream = open(url).inputStream
+
+    /** [input], saying how much of the download has come every 25 MB: "50 MB of 172". */
+    private fun progress(input: InputStream, size: Long, log: (String) -> Unit) = object : FilterInputStream(input) {
         var total = 0L
         var next = PROGRESS_STEP
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            out.write(buf, 0, n)
-            total += n
-            if (total >= next) { log("  ${total shr 20} MB"); next += PROGRESS_STEP }
+        override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, len).also { n ->
+            if (n > 0) total += n
+            if (total >= next) { log("  ${total shr 20} MB" + if (size > 0) " of ${size shr 20}" else ""); next += PROGRESS_STEP }
         }
     }
 
