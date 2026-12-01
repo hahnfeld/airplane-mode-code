@@ -7,7 +7,7 @@
 This app installs the real Claude Code CLI on your Android phone, so you can use Claude Code when
 you travel without a laptop. Claude Code runs on the phone itself, in a small Linux system. You
 sign in with `/login` and use the Claude plan you already pay for. You need no API key, and you pay
-nothing per token. An experimental add-on keeps Claude Code working with no internet, on Android
+nothing per token. An add-on keeps Claude Code working with no internet, on Android
 phones that have Google's AICore: Google Pixel 9 and later, Samsung Galaxy S25 and later, and
 recent flagship phones from OnePlus, Xiaomi, OPPO, vivo, Honor and Motorola.
 
@@ -57,7 +57,7 @@ icons. They are not photos of a phone.*
 |---|---|---|---|
 | **Phone Use** | Use apps on the phone for you: open them, read them, tap, type and scroll | Through the [Shizuku](https://shizuku.rikka.app) app, on a separate screen in a small floating window. Also runs adb-shell commands | Through [iCTRL](https://github.com/OpenMinis/iCTRL), on your real screen |
 | **App Development** | Build Android apps on the phone, ready to install. Take existing apps apart | JDK, aapt2, d8, apksigner, apktool, jadx | — |
-| **Offline Model** (experimental) | Keep working with no internet, on the phone's own model | Gemini Nano through Android's AICore: Pixel 9 and later, Galaxy S25 and later, and other recent flagship phones ([Google's list](https://developers.google.com/ml-kit/genai#device-support)) | — |
+| **Offline Model** | Keep working with no internet, on the phone's own model | Gemini Nano through Android's AICore: Pixel 9 and later, Galaxy S25 and later, and other recent flagship phones ([Google's list](https://developers.google.com/ml-kit/genai#device-support)) | — |
 
 <!-- screenshot wanted: Phone Use's floating window over the home screen, with Claude using an app such as Settings inside it. -->
 
@@ -65,7 +65,7 @@ icons. They are not photos of a phone.*
 instead. This model runs on the phone's AI chip. It is much smaller and weaker than Claude, so use
 it for small, simple tasks. It works only while the app is on the screen. It works only on Android.
 So far it has been tested on one phone, a Pixel 10 Pro. The
-[Android guide](android/README.md#offline-model-experimental) explains what it needs.
+[Android guide](android/README.md#offline-model) explains what it needs.
 
 **Turning an add-on on.** The app shows a checklist. The checklist installs what the add-on needs.
 It also shows each step that only you can do, such as giving a permission. A small drawing at the

@@ -24,8 +24,8 @@ You sign in with `/login` and use the Claude plan you already pay for. You need 
 pay nothing per token.
 
 The app is for people who travel without a laptop. You can fix a bug, write a script, organise
-files or build an app from your phone. With no internet at all, the experimental
-[Offline Model](#offline-model-experimental) add-on can keep Claude Code working. It uses the
+files or build an app from your phone. With no internet at all, the
+[Offline Model](#offline-model) add-on can keep Claude Code working. It uses the
 phone's own built-in model. It works on phones that have Google's AICore: Google Pixel 9 and later,
 Samsung Galaxy S25 and later, and recent flagship phones from OnePlus, Xiaomi, OPPO, vivo, Honor and
 Motorola. That model is a smaller helper, not Claude.
@@ -114,7 +114,7 @@ off. It also uses one when Claude cannot start. Then the list shows **Start Clau
 a **Retry** button, and **Clean reinstall** at the bottom. Clean reinstall uses the same list as
 setup, with **Clear the old setup** as its first row.
 
-Do you want the [Offline Model](#offline-model-experimental) while you travel? Then turn it on now
+Do you want the [Offline Model](#offline-model) while you travel? Then turn it on now
 too. It needs a model on the phone, and that can be a download of a few GB.
 
 **Storage.** The APK is about 6 MB. After the first run, the sandbox takes about 500 MB: Claude Code
@@ -248,7 +248,7 @@ you turn it on in ⋮ → **Settings** → **Add-ons**.
 |---|---|---|
 | [Phone Use](#phone-use) | run `adb shell` commands through Shizuku, and use apps on a separate phone screen | nothing |
 | [App Development](#app-development) | build Android apps, ready to install, and take APKs apart | about 450 MB of tools, plus a copy of the phone's libraries (about 260 MB) |
-| [Offline Model](#offline-model-experimental) (experimental) | nothing new: it takes Claude's place when there is no network | nothing into the sandbox; AICore downloads its own model (a few GB) if needed |
+| [Offline Model](#offline-model) | nothing new: it takes Claude's place when there is no network | nothing into the sandbox; AICore downloads its own model (a few GB) if needed |
 
 When an add-on is off, Claude cannot use it. Its commands are not in the sandbox. Claude's
 instructions say only that the add-on exists, and where to turn it on. The add-on's parts of the
@@ -554,7 +554,7 @@ sent on stdin). Otherwise it copies the APK to Downloads, for you to open. If a 
 later, its installer puts it back the next time it runs. Turning the add-on off hides its commands
 from Claude. You can keep the downloads, or delete them.
 
-### Offline Model (experimental)
+### Offline Model
 
 With Offline Model, Claude Code keeps working in airplane mode, on the phone's own model. Android's
 AICore runs Gemini Nano on the phone's AI chip. While this add-on is on, Cinder Lite gives that
@@ -565,7 +565,7 @@ Your Claude login is not used or changed.
 It is not Claude. It is a much smaller helper, good for small, simple tasks. It answers only while
 Cinder Lite is on the screen. It works only on Android.
 
-> **Status: early.** Tested on one phone, a Pixel 10 Pro with Android 17, in November 2026. Its
+> **Tested** on a Pixel 10 Pro with Android 17, in November 2026. Its
 > stable model (Gemini Nano 4 Full, `nano-v4-full`, 32,768 tokens) passed every line of
 > `offline check` there, in the R8-shrunk release build. The checks included: tool calls in both
 > directions; a conversation over the limit refused, not cut; a compaction in 13 to 19 seconds;
@@ -954,7 +954,7 @@ So everything that the TUI does comes from Claude Code itself.
 | Shell | One-shot commands on Android's host shell | A real bash in the sandbox, next to Claude |
 | Phone files | Upload/export buttons | Shared storage mounted at `/sdcard` |
 | Claude Code install | Latest from npm, unverified | Latest from npm, sha512-verified, then Claude Code's native install, updated daily |
-| Code | ~6,500 lines of Kotlin + JNI PTY library | ~2,700 lines in 8 Kotlin files, plus ~1,700 for two optional add-ons (Phone Use, App Development) and ~2,800 for the experimental Offline Model, each in its own package |
+| Code | ~6,500 lines of Kotlin + JNI PTY library | ~2,700 lines in 8 Kotlin files, plus ~1,700 for two optional add-ons (Phone Use, App Development) and ~2,800 for the Offline Model, each in its own package |
 | Release APK | ~33 MB (debug) | ~6 MB, signed, R8-shrunk |
 
 **Removed:** the stream-json bridge and transcript UI, markdown/LaTeX rendering, model/effort/
