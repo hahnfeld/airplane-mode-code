@@ -34,7 +34,7 @@ final class KeepAlive: NSObject, CLLocationManagerDelegate {
         Notifier.shared.requestPermission()
     }
 
-    /// Whether iOS refused location to the app (Settings → Airplane Mode Code → Location to change it).
+    /// Whether iOS refused location to the app (Settings → Air Mode Code → Location to change it).
     var denied: Bool { [.denied, .restricted].contains(manager.authorizationStatus) }
 
     /// On, and iOS lets it work. Posted as `changed` when that changes (Phone Use tells the sandbox).

@@ -52,8 +52,8 @@ it for you) and at most 3 sideloaded apps can be active at once. iOS 16+ also ne
 (Settings → Privacy & Security → Developer Mode) for apps signed this way.
 
 To get the IPA, build it on a Mac with `./build-ipa.sh` (see Building), then open it in SideStore or AltStore.
-On the home screen, the app's name is "Air Mode Code", so that it fits. Everywhere else it is
-"Airplane Mode Code".
+iOS shows the app as "Air Mode Code" on the home screen, and in Settings, Files and notifications.
+The full name is too long for the home screen.
 
 Airplane Mode Code asks for two memory entitlements (`increased-memory-limit`,
 `extended-virtual-addressing`): the emulator and Claude Code both use a lot of memory. If your
@@ -89,8 +89,8 @@ it picks up at the first unticked row, and if it fails (no connection, no space)
   capitals (`README.md`, `getProp`) are left alone, and backspace right after a fix undoes it.
 - **🎤 voice typing** through iOS speech recognition; Insert pastes what it heard.
 - **Pinch** to change the text size.
-- **Files**: Claude works in `/workspace`, which is Airplane Mode Code's folder in the Files app
-  (On My iPhone › Airplane Mode Code). Put files there for Claude, and find what it makes there.
+- **Files**: Claude works in `/workspace`, which is the app's folder in the Files app
+  (On My iPhone › Air Mode Code). Put files there for Claude, and find what it makes there.
 - **Notifications**: when Claude Code needs you (a permission prompt, a question) or finishes a turn
   of a minute or more while you're in another app, you get a notification. iOS asks for permission
   when you turn on Keep running in background, since only then can Claude carry on without you.

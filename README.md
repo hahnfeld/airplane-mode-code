@@ -13,11 +13,9 @@ nothing per token. An add-on keeps Claude Code working with no internet, on Andr
 phones that have Google's AICore: Google Pixel 9 and later, Samsung Galaxy S25 and later, and
 recent flagship phones from OnePlus, Xiaomi, OPPO, vivo, Honor and Motorola.
 
-I used to work for an airline, and I built this app for people who travel. That is where the name
-comes from. The app is for using Claude Code on flights, and in other places where you have no
-laptop.
-
-This is an independent project. It is not affiliated with or endorsed by Anthropic.
+I used to work for an airline, and I built this app for people who travel. The name comes from
+airplane mode, the phone setting for flights. The app is for using Claude Code on a plane, even
+with no internet, and anywhere you have no laptop.
 
 ## What you get
 
@@ -134,7 +132,7 @@ Do this on Wi-Fi, before you travel.
    [Releases](https://github.com/hahnfeld/airplane-mode-code/releases). An APK is an Android app file.
 2. Open the file. Allow your browser or file app to install apps. Then install.
 3. Open the app, and allow access to your files. On the home screen, its name is "Air Mode Code",
-   so that it fits.
+   because the full name is too long.
 4. Tap **Download** to get Claude Code.
 5. When Claude Code starts, type `/login` and sign in.
 

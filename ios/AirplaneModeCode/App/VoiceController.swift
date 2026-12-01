@@ -56,10 +56,10 @@ final class VoiceController: UIViewController {
     private func authorize() {
         SFSpeechRecognizer.requestAuthorization { status in
             DispatchQueue.main.async {
-                guard status == .authorized else { return self.fail("Speech recognition is off for Airplane Mode Code (Settings → Airplane Mode Code).") }
+                guard status == .authorized else { return self.fail("Speech recognition is off (Settings → Air Mode Code).") }
                 let answer = { (granted: Bool) in
                     DispatchQueue.main.async {
-                        if granted { self.start() } else { self.fail("The microphone is off for Airplane Mode Code (Settings → Airplane Mode Code).") }
+                        if granted { self.start() } else { self.fail("The microphone is off (Settings → Air Mode Code).") }
                     }
                 }
                 if #available(iOS 17, *) {

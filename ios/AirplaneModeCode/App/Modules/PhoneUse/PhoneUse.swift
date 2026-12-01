@@ -45,7 +45,7 @@ final class PhoneUse: AppModule {
 
     var summary: String? {
         "Ask Claude to do something on the phone. It runs phone start; the first time, iCTRL asks whether to " +
-        "allow \"Airplane Mode Code\": tap Allow."
+        "allow \"Air Mode Code\": tap Allow."
     }
 
     private static let readme = URL(string: "https://github.com/hahnfeld/airplane-mode-code/blob/main/ios/README.md#phone-use-claude-uses-apps-on-your-iphone")!

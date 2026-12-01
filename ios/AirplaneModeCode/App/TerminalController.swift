@@ -452,7 +452,7 @@ final class TerminalController: UIViewController {
         if keepAlive.denied {
             alert("Location is off", "The app stays awake in the background by receiving location updates (the " +
                   "coarsest kind, never stored or sent anywhere). Allow location for it in Settings → " +
-                  "Airplane Mode Code → Location, then come back.")
+                  "Air Mode Code → Location, then come back.")
         } else {
             alert("Keep running in background", "While a session runs, the app now keeps going when you leave " +
                   "it, so Claude can finish a task (or, with Phone Use, work other apps). iOS shows the location " +
