@@ -237,7 +237,8 @@ done. The list looks again when you come back to the app; Details under it has t
 so a list that was interrupted or failed (✗, with Retry) picks up at its first unticked row, and
 turning an add-on back on just ticks what's already there. The add-on's switch in ⋮ → Settings is
 on once its list is done; until then, tapping its name brings the list back. **Done**, like turning
-one off, asks whether to restart Claude, which learns of add-ons when it starts. Turning one off asks whether to delete its downloads too. ⋮ → Settings → Clean reinstall
+one off, asks whether to restart Claude, which learns of add-ons when it starts. Turning one off asks whether to delete its downloads too;
+if so, **Turning off …** shows that as one row, ticked when it's done. ⋮ → Settings → Clean reinstall
 deletes them and turns every add-on off, for a clean start.
 
 ### Phone Use
@@ -864,7 +865,9 @@ checklist: **Unpack Alpine Linux**; **Get Claude Code**, which says that Claude 
 software, not part of Cinder Lite, links Anthropic's terms, and waits for you to tap **Download**
 (~240 MB from npm, wifi recommended); and **Install the base tools** (bash, git, Python, Node.js and
 friends). If it's interrupted or fails, it picks up at the first unticked row. Claude Code then
-starts; type `/login`.
+starts; type `/login`. Clean reinstall is the same list with **Clear the old setup** as its first row. Every
+such screen (setup, an add-on turned on or off) is one of these lists, and so is a start that fails:
+**Start Claude** crossed, with **Retry**, and **Clean reinstall** at the foot.
 
 **Installing on Android 16–17.** Android 17 still installs apps targeting API 24+, so targetSdk 28 is
 fine, and the app has been tested on Android 17 (API 37). Two platform policies affect sideloading it,

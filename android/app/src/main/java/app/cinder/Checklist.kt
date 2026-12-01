@@ -87,10 +87,11 @@ class Diagram(val nodes: List<Int>, val links: List<Int>) {
 }
 
 /**
- * Setup ([module] null), or a module being turned on, as a list of [Step]s ticked off in order. Nothing
- * here remembers where it got to: each look ([advance], on return to the app, after a prompt, when
- * work ends) asks every row whether it's done, and the first that isn't either runs (work) or waits
- * with its button (the user's). Lives as long as the process; [MainActivity] shows the current one.
+ * Every setup-type screen, as a list of [Step]s ticked off in order: setup (first run, or after Clean
+ * reinstall), a module being turned on ([module]) or off, a start that failed. Nothing here remembers
+ * where it got to: each look ([advance], on return to the app, after a prompt, when work ends) asks
+ * every row whether it's done, and the first that isn't either runs (work) or waits with its button
+ * (the user's). Lives as long as the process; [MainActivity] shows the current one.
  * The iOS app's Checklist works the same way.
  */
 class Checklist(
@@ -98,10 +99,14 @@ class Checklist(
     val steps: List<Step>,
     val module: Module? = null,
     val summary: String? = null,
-    /** Drawn over the rows: the module's, or setup's own. */
+    /** Drawn over the rows: the module's, or the list's own. */
     private val diagram: Diagram? = module?.diagram,
+    /** Its buttons at the foot, while nothing runs: label and action. (A module's own are [MainActivity]'s.) */
+    val footer: List<Pair<String, () -> Unit>> = emptyList(),
+    /** A row that failed before the list was shown (a start), and why: it opens crossed, with Retry. */
+    private var failed: Pair<Step, String>? = null,
     private val log: (String) -> Unit,
-    /** Whether something else (a reset) is changing the sandbox: no work may start meanwhile. */
+    /** Whether something else (a start, a delete) is changing the sandbox: no work may start meanwhile. */
     private val paused: () -> Boolean,
     private val finished: () -> Unit,
 ) {
@@ -111,7 +116,6 @@ class Checklist(
     private val tapped = mutableSetOf<Step>()
     /** The user tapped Download: this list's downloads may run. */
     private var agreed = false
-    private var failed: Pair<Step, String>? = null
     @Volatile var running: Step? = null
         private set
     /** The last line the running step printed, shown under it. Only its own: never the step before's. */
@@ -129,7 +133,8 @@ class Checklist(
         if (running != null || paused()) return changed()
         val next = next(steps.map { it.done() })
         if (next == null) {
-            if (!complete) { complete = true; finished() }
+            // Shown all ticked, then on to what comes after.
+            if (!complete) { complete = true; changed(); return finished() }
             return changed()
         }
         complete = false

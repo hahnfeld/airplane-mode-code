@@ -53,8 +53,9 @@ internal fun prefs(ctx: Context) = ctx.getSharedPreferences("cinder", Context.MO
 
 /**
  * One screen: Claude Code's own TUI in a Termux terminal view, with a row of the keys a phone
- * keyboard lacks. While the sandbox is being set up, or a module turned on, its checklist stands in
- * for the terminal ([Checklist]). ⋮ → Settings ([Settings]) covers the whole screen until Back.
+ * keyboard lacks. While the sandbox is being set up (or reinstalled), a module turned on or off, or
+ * after a start fails, a checklist stands in for the terminal ([Checklist]). ⋮ → Settings ([Settings])
+ * covers the whole screen until Back.
  *
  * Two terminals — Claude Code and a shell — each keep their own session; ⋮ switches between them
  * without stopping either. Sessions and setup state live in the companion object, not the
@@ -160,9 +161,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
         val live = current
         when {
-            checklist != null -> showChecklist()   // from an earlier activity
-            busy.get() -> showLog()
+            checklist != null -> showChecklist()   // from an earlier activity: setup, an add-on's, a delete, a failed start
             live != null -> attach(live)
+            busy.get() -> {}   // Claude starting: its terminal shows once it has, or its row if it fails
             checkSelfPermission(STORAGE) != PackageManager.PERMISSION_GRANTED ->
                 requestPermissions(arrayOf(STORAGE), 1)   // boots from onRequestPermissionsResult
             else -> boot()
@@ -225,22 +226,24 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     /**
      * Gets the sandbox ready and starts Claude. Its checklist unpacks the bundled runtime and installs
      * the latest Claude Code and the base tools; what's done already is ticked, so on an installed
-     * device this goes straight to launching.
+     * device this goes straight to launching. After Clean reinstall, [clear] (deleting the old setup)
+     * is its first row, and no row after it counts as done until it is.
      */
-    private fun boot() {
+    private fun boot(clear: Step? = null) {
         val sandbox = sandbox
         val app = applicationContext
         SessionService.start(app)   // keep the process alive through a long first download
-        if (sandbox.ready) return launchClaude(sandbox, app)
-        open(checklist("Setting up Cinder Lite", listOf(
-            Step.work("Unpack Alpine Linux", done = { sandbox.isUnpacked }) { sandbox.bootstrap(it) },
+        if (clear == null && sandbox.ready) return launchClaude(sandbox, app)
+        val cleared = clear?.done ?: { true }
+        val steps = listOfNotNull(clear,
+            Step.work("Unpack Alpine Linux", done = { cleared() && sandbox.isUnpacked }) { sandbox.bootstrap(it) },
             Step.work("Get Claude Code", CLAUDE_NOTICE, download = true,
-                done = { sandbox.hasClaude }) { sandbox.installClaude(it) },
-            Step.work("Install the base tools", BASE_TOOLS, done = { sandbox.hasBaseTools }) { sandbox.installBaseTools(it) },
-        // The phone, the Linux on it, Claude Code fetched into that, and the tools Claude uses.
-        ), diagram = Diagram(listOf(R.drawable.ic_phone, R.drawable.ic_terminal, R.drawable.ic_download, R.drawable.ic_package), listOf(0, 1, 2))) {
-            launchClaude(sandbox, app)
-        })
+                done = { cleared() && sandbox.hasClaude }) { sandbox.installClaude(it) },
+            Step.work("Install the base tools", BASE_TOOLS, done = { cleared() && sandbox.hasBaseTools }) { sandbox.installBaseTools(it) },
+        )
+        // The phone, the Linux on it, Claude Code fetched into that, and the tools Claude uses: lit by the last three rows.
+        val diagram = Diagram(listOf(R.drawable.ic_phone, R.drawable.ic_terminal, R.drawable.ic_download, R.drawable.ic_package), (steps.size - 3 until steps.size).toList())
+        open(checklist("Setting up Cinder Lite", steps, diagram = diagram) { launchClaude(sandbox, app) }.also { setup = it })
     }
 
     /** Setup's done: Claude starts. */
@@ -252,10 +255,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                 sandbox.bootstrap(::log)
                 launch(sandbox, Tab.Claude, app)
             } catch (e: Exception) {
-                Log.e(TAG, "setup failed", e)
-                log("failed: ${e.message}")
-                log("check the free space, then ⋮ → Settings → Clean reinstall")
-                main.post { ui?.showLog() }
+                startFailed(Tab.Claude, e) { sandbox.bootstrap(it); launch(sandbox, Tab.Claude, app) }
             } finally {
                 busy.set(false)
             }
@@ -268,7 +268,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         checklist = null   // a module's list: as if Later
         val sandbox = sandbox
         val app = applicationContext
-        thread { launch(sandbox, tab, app, resume) }
+        thread {
+            try { launch(sandbox, tab, app, resume) }
+            catch (e: Exception) { startFailed(tab, e) { launch(sandbox, tab, app, resume) } }
+        }
     }
 
     /** Switches the screen to [tab], starting its session the first time. The other keeps running. */
@@ -301,22 +304,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         if (hasFocus && terminal.visibility == View.VISIBLE && settings == null) showKeyboard()
     }
 
-    /** Setup's output on its own, for what has no checklist: a reset, deleting a module's files, a failed start. */
-    private fun showLog() {
-        heading.visibility = View.GONE
-        rows.visibility = View.GONE
-        details.visibility = View.GONE
-        footer.removeAllViews()
-        logView.text = setupLog
-        logView.visibility = View.VISIBLE
-        terminal.visibility = View.INVISIBLE
-        setupPane.visibility = View.VISIBLE
-        closeSettings()
-    }
-
-    /** A checklist that logs to setup's log, and waits while a reset or a delete is under way. */
-    private fun checklist(title: String, steps: List<Step>, module: Module? = null, diagram: Diagram? = module?.diagram, finished: () -> Unit = {}) =
-        Checklist(title, steps, module, module?.summary, diagram, ::log, paused = { busy.get() }, finished = finished)
+    /** A checklist that logs to setup's log, and waits while a start or a delete is under way. */
+    private fun checklist(title: String, steps: List<Step>, module: Module? = null, diagram: Diagram? = module?.diagram,
+                          footer: List<Pair<String, () -> Unit>> = emptyList(), failed: Pair<Step, String>? = null, finished: () -> Unit = {}) =
+        Checklist(title, steps, module, module?.summary, diagram, footer, failed, ::log, paused = { busy.get() }, finished = finished)
 
     /** Shows [list] in place of the terminal and gets it going. */
     private fun open(list: Checklist) {
@@ -334,9 +325,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         val list = checklist ?: return
         val module = list.module
         heading.text = if (module != null && list.complete) "${module.title} is on" else list.title
-        heading.visibility = View.VISIBLE
-        rows.visibility = View.VISIBLE
-        details.visibility = View.VISIBLE
         list.render(this, rows, ::sp)
         details.text = if (showDetails) "▾ Details" else "▸ Details"
         logView.text = setupLog
@@ -348,10 +336,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             setTextColor(Checklist.ORANGE)
             setOnClickListener { onClick() }
         })
-        // Finished: just Done. Unfinished: leave it for later, or don't want it after all.
-        if (module != null && list.running == null) {
-            if (list.complete) button("Done") { back(); offerRestart() }
-            else { button("Turn off") { turnOff(module) }; button("Later") { later() } }
+        // A module's, finished: just Done. Unfinished: leave it for later, or don't want it after all. Any other: its own.
+        if (list.running == null) when {
+            module == null -> list.footer.forEach { (label, action) -> button(label, action) }
+            list.complete -> button("Done") { back(); offerRestart() }
+            else -> { button("Turn off") { turnOff(module) }; button("Later") { later() } }
         }
         terminal.visibility = View.INVISIBLE
         setupPane.visibility = View.VISIBLE
@@ -439,7 +428,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         covered(true)
     }
 
-    /** Back to whatever Settings covered: on Back, or when a checklist or the log needs the screen. */
+    /** Back to whatever Settings covered: on Back, or when a checklist needs the screen. */
     internal fun closeSettings() {
         root.removeView(settings?.view ?: return)
         settings = null
@@ -467,22 +456,20 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             .show()
     }
 
-    /** Back to a fresh sandbox (see [Sandbox.reset]), then setup's checklist. */
+    /** Back to a fresh sandbox (see [Sandbox.reset]) as the first row of setup's checklist, which then runs as on a first start. */
     private fun reinstall() {
-        if (working || !busy.compareAndSet(false, true)) return
-        checklist = null
+        if (working) return
         finishAll()
         // A clean start: every module off, until it's turned on again (and its checklist run). The iOS app does the same.
         val app = applicationContext
         for (module in Modules.enabled(app)) Modules.set(app, module, false)
-        setupLog.setLength(0)
-        log("resetting the sandbox…")
-        showLog()
         val sandbox = sandbox
-        thread {
-            try { sandbox.reset() } finally { busy.set(false) }
-            main.post { ui?.boot() }
-        }
+        val cleared = AtomicBoolean(false)
+        boot(Step.work("Clear the old setup", done = { cleared.get() }) {
+            log("resetting the sandbox…")   // under Details only, not on the row
+            sandbox.reset()
+            cleared.set(true)
+        })
     }
 
     // ---------------- modules (see module/Module.kt) ----------------
@@ -501,18 +488,19 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
     /**
      * Claude reads its brief when it starts, so it learns of a module turned on (its list done) or off, or a
-     * choice of one, only then. The same question for each.
+     * choice of one, only then. The same question for each; [then] once it's answered.
      */
-    internal fun offerRestart() {
+    internal fun offerRestart(then: () -> Unit = {}) {
         AlertDialog.Builder(this)
             .setTitle("Restart Claude?")
             .setMessage("It takes effect when Claude restarts; this conversation stays in ⋮ → Recent sessions.")
             .setPositiveButton("Restart") { _, _ -> restart(Tab.Claude) }
             .setNegativeButton("Later", null)
+            .setOnDismissListener { then() }
             .show()
     }
 
-    /** Back from a checklist or setup's log to the terminal that was showing. */
+    /** Back from a checklist to the terminal that was showing. */
     private fun back() {
         checklist = null
         current?.let(::attach) ?: show(shown)
@@ -541,32 +529,25 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         dialog.show()
     }
 
+    /** Off; and with [delete], a checklist of one row that deletes its downloads, then the restart question. */
     private fun switchOff(module: Module, delete: Boolean) {
-        if (!busy.compareAndSet(false, true)) return
+        if (busy.get()) return
         val sandbox = sandbox
         val app = applicationContext
         Modules.set(app, module, false)
         if (checklist?.module === module) later()
-        if (!delete) {
-            busy.set(false)
-            return offerRestart()
+        if (!delete) return offerRestart()
+        val deleted = AtomicBoolean(false)
+        val step = Step.work("Delete its downloads", done = { deleted.get() }) {
+            // Busy, as a delete always was: nothing else starts even if the list is left (⋮ → Shell).
+            busy.set(true)
+            try { module.deleteDownloads(app, sandbox, it) } finally { busy.set(false) }
+            deleted.set(true)
         }
-        setupLog.setLength(0)
-        log("turning off ${module.title} and deleting its files…")
-        showLog()
-        thread {
-            try {
-                module.deleteDownloads(app, sandbox, ::log)
-                log("done")
-                main.post { ui?.run { back(); offerRestart() } }
-            } catch (e: Exception) {
-                Log.e(TAG, "couldn't delete ${module.title}'s files", e)
-                log("failed: ${e.message}")
-                log("⋮ → ${shown.title} goes back to the terminal.")
-            } finally {
-                busy.set(false)
-            }
-        }
+        // Ticked, under the restart question; then the terminal.
+        open(checklist("Turning off ${module.title}", listOf(step), footer = listOf("Later" to { ui?.later() })) {
+            ui?.offerRestart { ui?.back() } ?: run { checklist = null }
+        })
     }
 
     /**
@@ -760,10 +741,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         /** The checklist on screen in place of the terminal, if any; touched on main only. */
         private var checklist: Checklist? = null
         private var showDetails = false
-        /** Setup, a reset or a checklist's step is running: nothing else may start meanwhile. */
+        /** Claude starting, a delete or a checklist's step is running: nothing else may start meanwhile. */
         private val working get() = busy.get() || checklist?.running != null
+        /** Setup's checklist, as [boot] last made it. */
+        private var setup: Checklist? = null
         /** Setup's checklist is showing: until it's done, the rest of the app waits. */
-        private val settingUp get() = checklist?.let { it.module == null } == true
+        private val settingUp get() = checklist.let { it != null && it === setup }
 
         // Outlive the activity; touched on the main thread only.
         private val sessions = mutableMapOf<Tab, TerminalSession>()
@@ -808,25 +791,22 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         /** Something a checklist waits on has happened elsewhere (a Shizuku prompt's answer): look again. */
         fun recheck() = main.post { checklist?.advance() }
 
-        /** Starts [tab] in a fresh session (replacing its old one, if any) and shows it. Call off main. */
+        /**
+         * Starts [tab] in a fresh session (replacing its old one, if any) and shows it. Call off main; throws if it
+         * can't ([startFailed]).
+         */
         private fun launch(sandbox: Sandbox, tab: Tab, ctx: Context, resume: Session? = null) {
             // Touches files and runs getprop, hence off the main thread.
-            val argv = try {
-                val command = when {
-                    tab != Tab.Claude -> tab.command
-                    resume == null -> null
-                    // A past conversation goes back to whichever side had it: Claude, or the module that stood in for it, if it still can.
-                    resume.dir == Sessions.CLAUDE -> "${tab.command} ${resume.resumeArgs}"
-                    else -> Modules.enabled(ctx).find { it.sessions == resume.dir }?.resume(ctx, resume.resumeArgs)
-                }
-                    // A module may have Claude start another way (Offline Model, on the phone's own model).
-                    ?: runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command
-                sandbox.prootCommand(command)
-            } catch (e: Exception) {
-                log("can't start: ${e.message} — try ⋮ → Settings → Clean reinstall")
-                main.post { ui?.showLog() }
-                return
+            val command = when {
+                tab != Tab.Claude -> tab.command
+                resume == null -> null
+                // A past conversation goes back to whichever side had it: Claude, or the module that stood in for it, if it still can.
+                resume.dir == Sessions.CLAUDE -> "${tab.command} ${resume.resumeArgs}"
+                else -> Modules.enabled(ctx).find { it.sessions == resume.dir }?.resume(ctx, resume.resumeArgs)
             }
+                // A module may have Claude start another way (Offline Model, on the phone's own model).
+                ?: runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command
+            val argv = sandbox.prootCommand(command)
             if (tab == Tab.Claude) sandbox.updateClaude()
             main.post {
                 // Without an activity there's no client to give the session; the next onCreate
@@ -840,6 +820,27 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                 shown = tab
                 activity.attach(s)
                 SessionService.start(activity.applicationContext)
+            }
+        }
+
+        /**
+         * [tab] didn't start ([e]): a checklist of its one row, crossed, with Retry ([again]) and Clean reinstall,
+         * the error under Details. Off main. With no activity, nothing: the next one boots, which starts Claude again.
+         */
+        private fun startFailed(tab: Tab, e: Exception, again: (log: (String) -> Unit) -> Unit) {
+            Log.e(TAG, "${tab.title} didn't start", e)
+            val why = e.message ?: e.toString()
+            main.post {
+                val activity = ui?.takeIf { checklist?.running == null } ?: return@post   // not over work under way
+                val started = AtomicBoolean(false)
+                val start = Step.work("Start ${tab.title}", help = "Check the free space, then Retry.", done = { started.get() }) {
+                    again(it)
+                    started.set(true)
+                }
+                activity.open(activity.checklist("Starting ${tab.title}", listOf(start),
+                    diagram = Diagram(listOf(R.drawable.ic_phone, R.drawable.ic_terminal), listOf(0)),
+                    footer = listOf("Clean reinstall" to { ui?.confirmReinstall() }), failed = start to why) { ui?.back() ?: run { checklist = null } })
+                log("${start.title}: failed: $why")   // as a row's failure is logged
             }
         }
 
