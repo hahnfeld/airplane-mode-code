@@ -527,11 +527,10 @@ class Nano(
      */
     fun progress(): String? {
         val p = now ?: return null
-        val seconds = (System.currentTimeMillis() - p.since) / 1000
-        if (seconds < 2) return null
+        if (System.currentTimeMillis() - p.since < 2000) return null
         val doing = p.doing.removePrefix("the model is ").let { if (it == "reading the prompt" && p.tokens > 0) "reading ${"%,d".format(p.tokens)} tokens" else it }
         val waiting = queued.size.let { if (it == 0) "" else " · $it waiting" }
-        return "Phone's model: $doing · $seconds s$waiting"
+        return "Phone's model: $doing$waiting"   // no seconds: Claude Code counts them, from a moment this can't know
     }
 
     /** Whether [which] is ready and has the context Claude Code needs ([ROOM]). Asks AICore: off the main thread. */
