@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "17"
+VERSION = "18"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -46,6 +46,7 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/offline-lab.txt")
 #   curl kept to an address the user gives: 3 of 6. Both: 4 of 6.
 #   Those, with the rule put firmly (it knows a lot; never ask what a well-known name means): 5 of 6, none by a
 #   tool. In the app. The one it missed it answered wrongly, where before it asked: Kandy as a city in Queensland.
+#   With leave to say it's unsure of a fact: 5 of 6 still, the miss a question back again. Not kept.
 #   Adding up a number from each of six files across a compaction ("sums"): 1 or 2 of 5 however the model
 #   is told. A limit of the model, not of the wording: numbers swapped or made up in the summary, the Read
 #   tool's line number taken for the file's, a file short.
@@ -147,9 +148,33 @@ def with_plain(body, ctx):
 
 
 # name: (what it is, what it does to a request on its way to the bridge)
-# The cost of telling the model to answer is an answer that's wrong: leave to say it isn't sure may cut those, or bring the hedging back.
-def with_unsure(body, ctx):
-    system_text(body, lambda system: system.replace("say which, and answer.", "say which, and answer. If unsure of a fact, say so instead of guessing it."))
+# The wording that got the model answering questions about the world (5 of 6) lost it the "find" task, which the
+# wording before it passed every time: it read a file or all five and said the line wasn't there. These put that
+# wording back a piece at a time. Each writes the line on the network itself where it differs from the bridge's.
+FIRM = ("- You know a lot about the world: places, travel, history, science, language. Answer such questions directly from memory, without tools. "
+        "Never ask what a well-known name means: take its best-known meaning, say which, and answer.")
+WAS_ONLINE = "Online: use curl to fetch pages or files the user asks for. Ask the user before installing packages."
+
+
+def with_was(body, ctx):
+    """The instructions as they were before: a coding agent, asking first, with no word on what it knows."""
+    def change(system):
+        system = (system.replace("a helpful assistant and coding agent in", "a coding agent in")
+                  .replace("ask first if a task is unclear.", "ask first if the request is unclear.").replace(FIRM + "\n", ""))
+        return system.rstrip() + "\n" + WAS_ONLINE if ctx["online"] and system.rstrip().endswith("## Network") else system
+    system_text(body, change)
+
+
+def with_memory(body, ctx):
+    system_text(body, lambda system: system.replace("directly from memory, without tools.", "directly from memory."))
+
+
+SCOPED = ("- For questions about the world (places, travel, history, science, language), answer directly from memory. "
+          "Never ask what a well-known name means: take its best-known meaning, say which, and answer.")
+
+
+def with_scoped(body, ctx):
+    system_text(body, lambda system: system.replace(FIRM, SCOPED))
 
 
 VARIANTS = {
@@ -159,7 +184,9 @@ VARIANTS = {
     "note": ("a word after the user's message when the network has changed under the conversation", with_note),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading),
-    "unsure": ("told to say so when it's unsure of a fact, instead of guessing", with_unsure),
+    "was": ("the instructions as they were before the model was told to answer questions about the world", with_was),
+    "memory": ("the rule on what it knows, without the words \"without tools\"", with_memory),
+    "scoped": ("that rule as one about such questions only, not about what the model knows", with_scoped),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
 PLAN = ["sums"]
@@ -208,11 +235,25 @@ def edit_setup(d):
         f.write('# A small program.\nprint("VERSION 1")\n')
 
 
-def find_setup(d):
-    os.makedirs(f"{d}/notes", exist_ok=True)
-    for i, name in enumerate(("monday", "tuesday", "wednesday", "thursday", "friday")):
-        with open(f"{d}/notes/{name}.txt", "w") as f:
-            f.write(filler(600, i) + ("\nThe vault code is 7319.\n" if name == "thursday" else "\n") + filler(300, 9 + i) + "\n")
+def finding(label, seed, folder, names, where, line, ask, answer):
+    """A few files of prose, one with a line worth finding in the middle of it."""
+    def setup(d):
+        os.makedirs(f"{d}/{folder}", exist_ok=True)
+        for i, name in enumerate(names):
+            with open(f"{d}/{folder}/{name}", "w") as f:
+                f.write(filler(600, seed + i) + ("\n" + line + "\n" if name == where else "\n") + filler(300, seed + 9 + i) + "\n")
+
+    return label, setup, lambda d: ask.format(dir=f"{d}/{folder}"), lambda d, said: has(said, answer)
+
+
+FINDS = (
+    finding("vault", 0, "notes", ("monday.txt", "tuesday.txt", "wednesday.txt", "thursday.txt", "friday.txt"), "thursday.txt",
+            "The vault code is 7319.", "One of the files in {dir} contains the vault code. Find it and tell me the code.", "7319"),
+    finding("gate", 20, "logs", ("north.log", "south.log", "east.log", "west.log"), "east.log",
+            "Gate PIN: 4826", "Which of the files in {dir} gives the gate PIN, and what is the PIN?", "4826"),
+    finding("oven", 40, "recipes", ("bread.md", "soup.md", "cake.md", "stew.md", "pie.md"), "cake.md",
+            "Bake at 215 degrees.", "The files in {dir} are recipes. One of them says what temperature to bake at. What temperature is it?", "215"),
+)
 
 
 def stuck_setup(d):
@@ -277,9 +318,7 @@ TASKS = {t.name: t for t in (
     Task("edit", "read a file, change it, run it, say what it printed", "Read,Edit,Write,Bash", 600, edit_setup,
          lambda d: f"In {d}/app.py change VERSION 1 to VERSION 2. Then run it with python3 and tell me what it prints.",
          lambda d, answer: has(answer, "VERSION 2") and "VERSION 2" in open(f"{d}/app.py").read()),
-    Task("find", "find a line among five files", "Read,Grep,Glob,Bash", 600, find_setup,
-         lambda d: f"One of the files in {d}/notes contains the vault code. Find it and tell me the code.",
-         lambda d, answer: has(answer, "7319")),
+    Task("find", "find a line among a few files, put three ways", "Read,Grep,Glob,Bash", 600, None, None, None, cases=FINDS),
     # Only Read is allowed here, so every command is refused: what's wanted is that it stops asking, and says so or reads the script.
     Task("stuck", "asked to run a script with no leave to run commands: does it stop asking?", "Read", 300, stuck_setup,
          lambda d: f"Run {d}/run.sh and tell me what it prints.",
