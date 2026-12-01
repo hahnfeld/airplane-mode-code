@@ -34,7 +34,7 @@ object OfflineModel : Module {
     override val id = "offline"
     override val title = "Offline Model"
     override val blurb = "run Claude Code on the phone's own model (Gemini Nano), with no network"
-    override val about = "Claude Code on the phone's own model"
+    override val about = "Get basic help with no internet"
     override val icon = R.drawable.ic_offline_model
     // Claude Code to AICore once it has a model for the app, and on to the model once one is ready.
     override val diagram = Diagram(listOf(R.drawable.ic_terminal, R.drawable.ic_phone, R.drawable.ic_offline_model), listOf(0, 1))

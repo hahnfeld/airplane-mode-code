@@ -18,7 +18,7 @@ object PhoneUse : Module {
     override val id = "phone"
     override val title = "Phone Use"
     override val blurb = "use apps on the phone, and adb-shell commands through Shizuku"
-    override val about = "Claude uses apps on this phone"
+    override val about = "Let Claude use apps for you"
     override val icon = R.drawable.ic_phone_use
     // Claude to Shizuku once it's running, and on to the phone once its screen is on.
     override val diagram = Diagram(listOf(R.drawable.ic_terminal, R.drawable.ic_key, R.drawable.ic_phone), listOf(1, 3))
