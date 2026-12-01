@@ -243,7 +243,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         )
         // The phone, the Linux on it, Claude Code fetched into that, and the tools Claude uses: lit by the last three rows.
         val diagram = Diagram(listOf(R.drawable.ic_phone, R.drawable.ic_terminal, R.drawable.ic_download, R.drawable.ic_package), (steps.size - 3 until steps.size).toList())
-        open(checklist("Setting up Airplane Mode Code", steps, diagram = diagram) { launchClaude(sandbox, app) }.also { setup = it })
+        open(checklist("Setting up", steps, diagram = diagram) { launchClaude(sandbox, app) }.also { setup = it })
     }
 
     /** Setup's done: Claude starts. */

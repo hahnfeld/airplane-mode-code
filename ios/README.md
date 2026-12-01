@@ -99,8 +99,8 @@ it picks up at the first unticked row, and if it fails (no connection, no space)
 
 iOS suspends an app soon after you leave it, and with it the emulator and Claude, mid-task. ⋮ →
 Keep running in background keeps Airplane Mode Code running while a session is: it receives location
-updates, which iOS lets continue in the background. It asks for the coarsest location only; Airplane Mode
-Code doesn't keep it or send it anywhere. iOS shows its location indicator meanwhile, and it uses more
+updates, which iOS lets continue in the background. It asks for the coarsest location only;
+Airplane Mode Code doesn't keep it or send it anywhere. iOS shows its location indicator meanwhile, and it uses more
 battery, so it's off by default: turn it on for long tasks, or for `phone`, and off afterwards. Like
 Android's, it never lasts indefinitely: it lapses an hour after you last used the app or Claude last
 finished a turn (four hours into a turn that never says it ended), and opening the app renews it.
@@ -128,8 +128,8 @@ an app, read what's on screen, tap, type and scroll. iCTRL is a separate open-so
 "runner" drives the screen with Apple's UI-testing tools (XCTest), the same way developers automate
 apps. It plays the role Shizuku and the accessibility service play on Android.
 
-Unlike Android, iOS has no second screen to give Claude: **it uses your real screen**, with Airplane Mode
-Code in the background. So:
+Unlike Android, iOS has no second screen to give Claude: **it uses your real screen**, with
+Airplane Mode Code in the background. So:
 
 1. Turn on ⋮ → Modules → **Phone Use**. Its checklist, as on Android:
    - **Keep running in background**: **Turn on** (⋮ → Keep running in background, which Phone Use

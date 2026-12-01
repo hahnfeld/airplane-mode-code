@@ -1,10 +1,42 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <!-- an ember: a four-point spark over a glowing core -->
-    <path android:fillColor="#E0603A"
-        android:pathData="M54,30 L60,48 L78,54 L60,60 L54,78 L48,60 L30,54 L48,48 Z" />
-    <path android:fillColor="#FFB08A"
-        android:pathData="M54,48m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Airplane Mode Code: a phone outline with an airliner flying across it.
+         Nose and tail run past the phone's edges; the phone's stroke is broken
+         either side of the plane. Whole drawing stays inside the 66dp safe circle. -->
+    <!-- phone -->
+    <path
+        android:pathData="M42.5,43.61L42.5,36.5A6.5,6.5 0 0 1 49,30L64,30A6.5,6.5 0 0 1 70.42,35.49"
+        android:strokeColor="#FFD6D1C8"
+        android:strokeWidth="4.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M70.5,56.73L70.5,71.5A6.5,6.5 0 0 1 64,78L49,78A6.5,6.5 0 0 1 42.5,71.5L42.5,64.43"
+        android:strokeColor="#FFD6D1C8"
+        android:strokeWidth="4.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M52.5,71L60.5,71"
+        android:strokeColor="#FFD6D1C8"
+        android:strokeWidth="4.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- airplane (fuselage + fin, near wing) -->
+    <path
+        android:pathData="M78.1,44.26C77.06,40.85 74.41,40.59 70.48,41.78L41.47,50.65L32.32,43.16L28.79,44.24L33.05,55.37L43.87,58.5L72.88,49.63C76.8,48.43 78.92,46.92 78.1,44.26Z"
+        android:strokeColor="#FFE07A3A"
+        android:strokeWidth="4.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M62.3,52.86L56.61,62.32L52.69,63.52L54.85,55.14"
+        android:strokeColor="#FFE07A3A"
+        android:strokeWidth="4.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

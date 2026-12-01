@@ -170,7 +170,7 @@ const lists = {
     ],
   },
   'first-run': {
-    title: 'Setting up Airplane Mode Code',
+    title: 'Setting up',
     diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [0, 1, 2] },
     steps: [
       { title: 'Unpack Alpine Linux', work: true },
@@ -188,7 +188,7 @@ const lists = {
 const RESTART = { title: 'Restart Claude?', message: 'It takes effect when Claude restarts; this conversation stays in ⋮ → Recent sessions.', buttons: ['Later', 'Restart'] };
 Object.assign(lists, {
   reinstall: {
-    title: 'Setting up Airplane Mode Code',
+    title: 'Setting up',
     diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [1, 2, 3] },
     steps: [{ title: 'Clear the old setup', work: true }, ...lists['first-run'].steps],
     states: [

@@ -395,8 +395,8 @@ sandbox   rish            exits with the command's exit status
   is on. Other apps cannot reach it. Even so, every connection is checked: the bridge serves only
   processes that run as Airplane Mode Code's own uid (its sandbox). `rish` also checks that the socket
   belongs to Airplane Mode Code.
-- **The service** (`ShellService.kt`) is a Shizuku *user service*. Shizuku starts it from Airplane Mode
-  Code's own APK, in a separate process with shell rights. It runs one shell for each `rish` call.
+- **The service** (`ShellService.kt`) is a Shizuku *user service*. Shizuku starts it from
+  Airplane Mode Code's own APK, in a separate process with shell rights. It runs one shell for each `rish` call.
 - **Output goes through pipes**, not straight to your terminal. Android's security policy (SELinux)
   does not let the shell user write to the app's terminal device. So the app copies the output
   across. Input goes the other way: from `rish`, over the socket, into the command's stdin.
@@ -916,8 +916,8 @@ npm**, and only after you agree. First, it says that Claude Code is distributed 
 Anthropic's own license. Then it waits for a tap. The download is the same file that would install
 on a laptop. The app checks it against the sha512 hash that npm publishes. Then Claude Code's own
 `claude install` installs it. After that, Airplane Mode Code runs `claude update` once a day, in the
-background. You sign in with **your own** Anthropic account, through the CLI's own login. Airplane Mode
-Code provides a Linux environment for the program to run in, and a terminal to show it.
+background. You sign in with **your own** Anthropic account, through the CLI's own login.
+Airplane Mode Code provides a Linux environment for the program to run in, and a terminal to show it.
 
 | Layer | What it is |
 |---|---|
@@ -1081,6 +1081,10 @@ Without those lines, `assembleRelease` makes an unsigned APK. Every update must 
 same key. Otherwise, Android refuses to install it over the previous version. So keep a backup of
 the keystore. Do not give out debug builds. They are debuggable, so anyone with adb access to the
 phone could read the Claude Code login from the app's storage.
+
+**Releases.** [`release.yml`](../.github/workflows/release.yml) builds and signs the APK on GitHub,
+with the key kept in the repository's secrets. Pushing a tag like `v2.7.0` makes a draft release
+with the APK attached.
 
 **Adding a module.** In the code, add-ons are called modules. A module is a package under
 `app/src/main/java/app/airplanemodecode/module/`, and a folder under `app/src/main/assets/modules/<id>/`. The

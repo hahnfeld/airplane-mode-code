@@ -168,7 +168,7 @@ final class TerminalController: UIViewController {
             let db = installed()
             return ["bash", "python3", "nodejs", "tzdata"].allSatisfy { db.contains("\nP:\($0)\n") }
         })
-        let list = Checklist("Setting up Airplane Mode Code", [Step("Unpack Alpine Linux", done: { sandbox.isBootstrapped }), claudeCode, base])
+        let list = Checklist("Setting up", [Step("Unpack Alpine Linux", done: { sandbox.isBootstrapped }), claudeCode, base])
         // app-claude reports a failure in setup-error and waits for Enter; a Claude tab that's gone
         // (⋮ → Stop) has stopped setup too. What happened is in the Claude tab (Details).
         list.failure = { [weak self] in

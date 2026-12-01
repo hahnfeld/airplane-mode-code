@@ -51,6 +51,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airplanemodecode.ios
         PRODUCT_NAME: AirplaneModeCode
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: AirplaneModeCode/Info.plist
         CODE_SIGN_ENTITLEMENTS: AirplaneModeCode/App.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: AirplaneModeCode/App/Bridging-Header.h

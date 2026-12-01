@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="80" alt="The app icon: a phone with an airplane flying across it.">
+
 # Airplane Mode Code
 
 **Claude Code with no laptop, and the internet optional.**
