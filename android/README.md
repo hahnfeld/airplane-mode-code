@@ -26,7 +26,9 @@ pay nothing per token.
 The app is for people who travel without a laptop. You can fix a bug, write a script, organise
 files or build an app from your phone. With no internet at all, the experimental
 [Offline Model](#offline-model-experimental) add-on can keep Claude Code working. It uses the
-phone's own built-in model, on phones that have one. That model is a smaller helper, not Claude.
+phone's own built-in model. It works on phones that have Google's AICore: Google Pixel 9 and later,
+Samsung Galaxy S25 and later, and recent flagship phones from OnePlus, Xiaomi, OPPO, vivo, Honor and
+Motorola. That model is a smaller helper, not Claude.
 
 > This is an independent project. It is not affiliated with or endorsed by Anthropic.
 > You sideload it: you install it from a file, not from an app store. It needs Android 11 or later
@@ -572,7 +574,19 @@ Cinder Lite is on the screen. It works only on Android.
 
 **What it needs.**
 
-- A phone with AICore (Pixel 9 and later, and some others).
+- A phone with AICore, Android's system for running Google's Gemini Nano model on the phone.
+  [Google's list](https://developers.google.com/ml-kit/genai#device-support) (updated November
+  2026) names these phones, among others:
+  - Google Pixel 9, 10 and 11 (all models).
+  - Samsung Galaxy S25 and S26 (all models), Z Flip7, Z Flip8, Z Fold7 and Z Fold8.
+  - OnePlus 13 and 15.
+  - Xiaomi 15, 15T, 17 and 17T; POCO F7 Ultra and F8.
+  - OPPO Find X8, X9 and X10, Find N5 and N6, and Reno 14 Pro to 16 Pro.
+  - vivo X200, X300 and X500.
+  - Honor Magic 7 and Magic 8 Pro, Magic V5 and V6.
+  - Motorola Razr 60 Ultra, Razr Ultra 2025 and Edge 70 Pro.
+  The list changes, and the model a phone gets depends on its memory and its Android version. This
+  add-on has been tested on one phone only, a Pixel 10 Pro.
 - A locked bootloader.
 - A model on the phone with room for Claude Code: a context of at least 8,000 tokens.
 

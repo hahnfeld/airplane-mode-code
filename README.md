@@ -7,8 +7,9 @@
 This app installs the real Claude Code CLI on your Android phone, so you can use Claude Code when
 you travel without a laptop. Claude Code runs on the phone itself, in a small Linux system. You
 sign in with `/login` and use the Claude plan you already pay for. You need no API key, and you pay
-nothing per token. On some phones, an experimental add-on keeps Claude Code working with no
-internet.
+nothing per token. An experimental add-on keeps Claude Code working with no internet, on Android
+phones that have Google's AICore: Google Pixel 9 and later, Samsung Galaxy S25 and later, and
+recent flagship phones from OnePlus, Xiaomi, OPPO, vivo, Honor and Motorola.
 
 I used to work for an airline, and I built this app for people who travel.
 
@@ -32,7 +33,8 @@ I used to work for an airline, and I built this app for people who travel.
   type. Autocorrect fixes typing mistakes in what you write to Claude.
 - **Keeps working in the background.** Claude Code keeps working when you switch to another app.
   Your phone shows a notification when Claude needs you, and when a long task is done.
-- **Works offline on some phones.** See Offline Model under [Add-ons](#add-ons).
+- **Works offline on phones with AICore.** AICore is Android's system for running Google's Gemini
+  Nano model on the phone. See Offline Model under [Add-ons](#add-ons).
 
 The app also has a second tab, **Shell**. It is a normal Linux command line, with git, Python and
 Node.js.
@@ -55,7 +57,7 @@ icons. They are not photos of a phone.*
 |---|---|---|---|
 | **Phone Use** | Use apps on the phone for you: open them, read them, tap, type and scroll | Through the [Shizuku](https://shizuku.rikka.app) app, on a separate screen in a small floating window. Also runs adb-shell commands | Through [iCTRL](https://github.com/OpenMinis/iCTRL), on your real screen |
 | **App Development** | Build Android apps on the phone, ready to install. Take existing apps apart | JDK, aapt2, d8, apksigner, apktool, jadx | — |
-| **Offline Model** (experimental) | Keep working with no internet, on the phone's own model | Gemini Nano through Android's AICore, on phones that have it | — |
+| **Offline Model** (experimental) | Keep working with no internet, on the phone's own model | Gemini Nano through Android's AICore: Pixel 9 and later, Galaxy S25 and later, and other recent flagship phones ([Google's list](https://developers.google.com/ml-kit/genai#device-support)) | — |
 
 <!-- screenshot wanted: Phone Use's floating window over the home screen, with Claude using an app such as Settings inside it. -->
 
