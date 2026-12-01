@@ -20,7 +20,7 @@ object AppDevelopment : Module {
     override val id = "dev"
     override val title = "App Development"
     override val blurb = "build Android apps and take them apart, with a JDK, aapt2, d8, apksigner, apktool and jadx"
-    override val about = "Build apps and open up existing ones"
+    override val about = "Build and decompile apps"
     override val icon = R.drawable.ic_app_development
     // The phone's libraries into the sandbox, then the tools that build apps, then those that take them apart.
     override val diagram = Diagram(listOf(R.drawable.ic_phone, R.drawable.ic_terminal, R.drawable.ic_app_development, R.drawable.ic_package), listOf(0, 1, 2))
