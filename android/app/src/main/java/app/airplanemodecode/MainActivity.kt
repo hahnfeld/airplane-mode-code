@@ -68,6 +68,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     private lateinit var terminal: TerminalView
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
+    /** Whether the open log is kept at its end: until the user scrolls back, and again once they drag to the end. */
+    private var follow = true
     private lateinit var setupPane: LinearLayout
     private lateinit var heading: TextView
     private lateinit var rows: LinearLayout
@@ -96,10 +98,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         }
         // Setup's raw output: for a bug report, so quiet, and in the same type as the rest. Selectable text
         // pulls the screen to its cursor (the top) each time it's set; the log is kept at its end instead.
-        logView = object : TextView(this) {
-            override fun bringPointIntoView(offset: Int) = false
-            override fun bringPointIntoView(offset: Int, requestRectWithoutFocus: Boolean) = false
-        }.apply {
+        logView = object : TextView(this) { override fun bringPointIntoView(offset: Int) = false }.apply {
             textSize = 12f
             setTextColor(Checklist.MUTED)
             setTextIsSelectable(true)
@@ -319,6 +318,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     /** Shows [list] in place of the terminal and gets it going. */
     private fun open(list: Checklist) {
         setupLog.setLength(0)
+        logView.text = ""
         showDetails = false
         checklist = list
         list.changed = { ui?.showChecklist() }
@@ -753,8 +753,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         /** The checklist on screen in place of the terminal, if any; touched on main only. */
         private var checklist: Checklist? = null
         private var showDetails = false
-        /** Whether the open log is kept at its end: until the user scrolls back, and again once they return. */
-        private var follow = true
         /** Claude starting, a delete or a checklist's step is running: nothing else may start meanwhile. */
         private val working get() = busy.get() || checklist?.running != null
         /** Setup's checklist, as [boot] last made it. */
