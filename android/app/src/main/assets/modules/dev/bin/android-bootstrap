@@ -17,11 +17,11 @@ PREFIX=/data/data/com.termux/files/usr
 # the device's whole bionic set (~200 MB), which only the app can read: ask it, and wait.
 if [ ! -e "$ALIB/.full" ]; then
   echo "asking Cinder Lite to copy the device's Android libraries (~200 MB)..."
-  mkdir -p /root/.cinder
-  rm -f /root/.cinder/stage-done
-  : > /root/.cinder/stage-request
+  mkdir -p /root/.app-requests
+  rm -f /root/.app-requests/stage-done
+  : > /root/.app-requests/stage-request
   n=0
-  while [ ! -e /root/.cinder/stage-done ] && [ $n -lt 300 ]; do sleep 1; n=$((n+1)); done
+  while [ ! -e /root/.app-requests/stage-done ] && [ $n -lt 300 ]; do sleep 1; n=$((n+1)); done
   [ -e "$ALIB/.full" ] || { echo "! no answer from the app — open Cinder Lite and run this again"; exit 1; }
 fi
 [ -x "$ALIBEXEC/linker64" ] || { echo "! no linker64 staged — Android binaries can't run"; exit 1; }

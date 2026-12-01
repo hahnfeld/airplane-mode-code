@@ -17,7 +17,7 @@
         android:label="${appName}"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Cinder">
+        android:theme="@style/Theme.App">
 
         <!-- configChanges: rotating, folding or changing font scale / locale just resizes the
              terminal (SIGWINCH) instead of recreating the activity. -->
@@ -39,7 +39,7 @@
             android:name=".SessionService"
             android:exported="false" />
 
-        <!-- Modules' components (app/cinder/module/) are on only while their module is (Modules.set),
+        <!-- Modules' components (app/airplanemodecode/module/) are on only while their module is (Modules.set),
              so one that's off can't run or show up in Settings. Most start android:enabled="false"
              here; the exceptions say why. -->
 

@@ -4,7 +4,7 @@
     <color name="ground">#15130F</color>
     <color name="bar">#1D1A15</color>
     <!-- colorAccent: switches, radio buttons and dialogs' buttons in the app's orange (Checklist.ORANGE). -->
-    <style name="Theme.Cinder" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.App" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@color/ground</item>
         <item name="android:navigationBarColor">@color/bar</item>
         <item name="android:windowBackground">@color/ground</item>

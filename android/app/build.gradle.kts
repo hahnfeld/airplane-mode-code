@@ -5,42 +5,42 @@ plugins {
 }
 
 // Lets a checkout install over an app that was first sideloaded under a different id, without
-// that id living in the published source. Set `cinder.applicationId=...` in local.properties
-// (gitignored); everyone else builds app.cinderlite.
+// that id living in the published source. Set `app.applicationId=...` in local.properties
+// (gitignored); everyone else builds app.airplanemodecode.
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
-    namespace = "app.cinder"
+    namespace = "app.airplanemodecode"
     compileSdk = 37
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = localProperties.getProperty("cinder.applicationId") ?: "app.cinderlite"
+        applicationId = localProperties.getProperty("app.applicationId") ?: "app.airplanemodecode"
         // A second install (a test build beside the real one) can carry its own name on the home screen:
-        // `cinder.appName=Cinder Lite Test` in local.properties, with its own cinder.applicationId.
-        manifestPlaceholders["appName"] = localProperties.getProperty("cinder.appName") ?: "Cinder Lite"
+        // `app.appName=Airplane Mode Code Test` in local.properties, with its own app.applicationId.
+        manifestPlaceholders["appName"] = localProperties.getProperty("app.appName") ?: "Airplane Mode Code"
         minSdk = 30
         // Deliberately 28: apps targeting API 29+ cannot exec binaries out of their own
         // writable data directory, which is exactly what the sandbox needs to do. Termux
         // used the same approach. Sideload only — Play Store requires a current target.
         targetSdk = 28
         versionCode = 44
-        versionName = "2.7.0-lite"
+        versionName = "2.7.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
     // Release signing comes from local.properties (gitignored), never from the repo:
-    //   cinder.storeFile=keystore/cinder-lite-release.jks   (relative to the project root)
-    //   cinder.storePassword=…  cinder.keyAlias=…  cinder.keyPassword=…
+    //   signing.storeFile=keystore/release.jks   (relative to the project root)
+    //   signing.storePassword=…  signing.keyAlias=…  signing.keyPassword=…
     // Every update must be signed with the same key, or it won't install over the previous one.
-    val releaseSigning = localProperties.getProperty("cinder.storeFile")?.let { store ->
+    val releaseSigning = localProperties.getProperty("signing.storeFile")?.let { store ->
         signingConfigs.create("release") {
             storeFile = rootProject.file(store)
-            storePassword = localProperties.getProperty("cinder.storePassword")
-            keyAlias = localProperties.getProperty("cinder.keyAlias")
-            keyPassword = localProperties.getProperty("cinder.keyPassword")
+            storePassword = localProperties.getProperty("signing.storePassword")
+            keyAlias = localProperties.getProperty("signing.keyAlias")
+            keyPassword = localProperties.getProperty("signing.keyPassword")
         }
     }
     buildTypes {
@@ -49,9 +49,9 @@ android {
             // R8 drops unused Kotlin/library code (~2 MB). The stock rules keep classes with native
             // methods by name, which is what libtermux's JNI entry points need. Keep each release's
             // build/outputs/mapping/release/mapping.txt to read its stack traces.
-            // `cinder.minify=false` in local.properties builds a test release without R8: bigger, but its
+            // `app.minify=false` in local.properties builds a test release without R8: bigger, but its
             // stack traces read as written, and it tells a shrinking problem from any other.
-            val minify = localProperties.getProperty("cinder.minify") != "false"
+            val minify = localProperties.getProperty("app.minify") != "false"
             isMinifyEnabled = minify
             isShrinkResources = minify
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

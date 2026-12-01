@@ -54,7 +54,7 @@ needs_internet || { rm -f "$last"; exit 0; }
 bridge=/usr/local/libexec/offline-bridge
 [ -r "$bridge" ] || exit 0
 . "$bridge"
-online=$(curl -s -m 5 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/online" | jq -r '.online' 2>/dev/null)
+online=$(curl -s -m 5 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/bridge/online" | jq -r '.online' 2>/dev/null)
 # Only a plain "no" from the app refuses anything: if it can't be asked, the command is Claude Code's to ask about.
 [ "$online" = false ] || { rm -f "$last"; exit 0; }
 # The same command refused for the third time running: the model isn't taking no for an answer (it has been

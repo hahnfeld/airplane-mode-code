@@ -15,5 +15,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "cinder-lite"
+rootProject.name = "airplane-mode-code"
 include(":app")

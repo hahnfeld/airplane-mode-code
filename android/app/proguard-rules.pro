@@ -1,5 +1,5 @@
 # Shizuku starts the rish user service by class name in its own process (ShizukuBridge.serviceArgs).
--keep class app.cinder.module.phone.ShellService { <init>(...); }
+-keep class app.airplanemodecode.module.phone.ShellService { <init>(...); }
 
 # Offline Model: ML Kit finds its parts through a registrar named in the manifest, which it makes by
 # name with its no-argument constructor. The library that does this (firebase-components 16.1.0, the

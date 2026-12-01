@@ -8,17 +8,17 @@ It answers while Offline Model is on (⋮ → Settings) and Cinder Lite is on sc
   offline set KEY VALUE   changes one (offline set KEY default puts it back)
   offline check [MODEL]   proves the whole thing on this phone, pass or fail: the bridge, tool calls, that
                           nothing is dropped without a word, compaction, and Claude Code end to end.
-                          Several minutes; saved to /sdcard/Download/cinder-offline-check.txt
+                          Several minutes; saved to /sdcard/Download/offline-check.txt
   offline check quick     the same without Claude Code: a minute or two
   offline test            measures every ready model: speed, and how long a prompt it really takes.
-                          A few minutes; saved to /sdcard/Download/cinder-offline-test.txt
+                          A few minutes; saved to /sdcard/Download/offline-test.txt
 claude-offline starts Claude Code on the model; the Claude tab does by itself when the phone has no
 internet (or always: ⋮ → Settings → Offline Model).
 """
 import json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 BRIDGE = "/usr/local/libexec/offline-bridge"
-REPORT = "/sdcard/Download/cinder-offline-test.txt"
+REPORT = "/sdcard/Download/offline-test.txt"
 PICKS = "/root/.claude-offline/settings.json"
 SETTINGS = """\
   model auto|MODEL        the model Claude starts on, until /model picks another
@@ -58,7 +58,7 @@ def megabytes(text):
 
 
 def status():
-    s = json.load(call("GET", "/cinder/status", 60))
+    s = json.load(call("GET", "/bridge/status", 60))
     ready = [m for m in s["models"] if m["status"] == "ready"]
     for m in s["models"]:
         # The one a session starts on, when it's ready and neither /model nor claude-offline names another.
@@ -133,7 +133,7 @@ def forget_pick():
 
 
 def settings():
-    s = json.load(call("GET", "/cinder/status", 60))
+    s = json.load(call("GET", "/bridge/status", 60))
     print(SETTINGS)
     print("now: " + ", ".join(f"{k} {v}" + (" (set)" if k in s.get("settings_set", []) else "") for k, v in s["settings"].items()))
 
@@ -150,7 +150,7 @@ def lines(response):
 
 
 def download(model):
-    for line in lines(call("POST", "/cinder/download?" + urllib.parse.quote(model), 6 * 3600)):
+    for line in lines(call("POST", "/bridge/download?" + urllib.parse.quote(model), 6 * 3600)):
         sys.stdout.write(line)
         sys.stdout.flush()
 
@@ -183,7 +183,7 @@ def request(r):
 def test():
     report = None
     # Each line as it's found: the long prompts take a while. (And the last report is kept until this one has a line to put in its place.)
-    for line in lines(call("POST", "/cinder/test", 3600)):
+    for line in lines(call("POST", "/bridge/test", 3600)):
         sys.stdout.write(line)
         sys.stdout.flush()
         if report is None:
@@ -211,7 +211,7 @@ def main():
     elif args == ["set"]:
         settings()
     elif len(args) == 3 and args[0] == "set":
-        path = "/cinder/set?" + urllib.parse.quote(args[1]) + "=" + urllib.parse.quote(args[2])
+        path = "/bridge/set?" + urllib.parse.quote(args[1]) + "=" + urllib.parse.quote(args[2])
         said = json.load(call("POST", path, 60))["message"]
         print(said)
         if args[1] == "model" and " is " in said and forget_pick():

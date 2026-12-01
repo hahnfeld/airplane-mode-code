@@ -25,7 +25,7 @@ fi
 # The model has to be on the phone, and its context is what Claude Code is told to work within. The
 # bridge asks AICore about every model for this, which is a second or so, and now and then far longer.
 [ -n "$CLAUDE_OFFLINE_DRY" ] || echo "Starting on this phone's model…"
-status=$(curl -fsS -m 60 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/status" 2>/dev/null)
+status=$(curl -fsS -m 60 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/bridge/status" 2>/dev/null)
 case $? in
   0) ;;
   28) echo "$me: Android's AICore took over a minute to say which models it has. Try again." >&2; exit $could_not_start ;;
@@ -117,9 +117,9 @@ done
 settings=$(jq -c --argjson ready "$(printf %s "$status" | jq -c '[.models[] | select(.status == "ready") | .id]')" \
   '. + {availableModels: $ready, attribution: {commit: "", pr: ""}} | .hooks.PreToolUse = ((.hooks.PreToolUse // []) +
      [{matcher: "Bash", hooks: [{type: "command", command: "sh /usr/local/libexec/offline-guard"}]}])' \
-  /usr/local/libexec/cinder-settings.json)
+  /usr/local/libexec/app-settings.json)
 if [ -z "$settings" ]; then
-  echo "$me: couldn't read the Claude tab's settings (/usr/local/libexec/cinder-settings.json): restart Cinder Lite" >&2
+  echo "$me: couldn't read the Claude tab's settings (/usr/local/libexec/app-settings.json): restart Cinder Lite" >&2
   exit $could_not_start
 fi
 # The context Claude Code works within is the model's own, so that what it shows of it is true, and it
@@ -192,7 +192,7 @@ case " $* " in
   *) printf '%s\n' "$dealt" > "$entries" ;;
 esac
 # The model is loaded while Claude Code starts up, not on the first request.
-(curl -s -m 90 -X POST -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/warm?$model" >/dev/null 2>&1 &)
+(curl -s -m 90 -X POST -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/bridge/warm?$model" >/dev/null 2>&1 &)
 
 # (The Claude tab says why it's this and not Claude, CLAUDE_OFFLINE_WHY: no internet, or the user's choice.)
 echo "Claude Code on $label: the phone's own model, not Claude. It only answers while Cinder Lite is on screen."

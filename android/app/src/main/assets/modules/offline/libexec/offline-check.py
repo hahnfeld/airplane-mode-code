@@ -19,8 +19,8 @@ Each line is ok, FAIL, or note (something measured, or that depends on how good 
 import base64, http.client, json, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.request, zlib
 
 BRIDGE = "/usr/local/libexec/offline-bridge"
-REPORT = "/sdcard/Download/cinder-offline-check.txt"
-WORK = "/tmp/cinder-check"
+REPORT = "/sdcard/Download/offline-check.txt"
+WORK = "/tmp/offline-check"
 GUARD = "/usr/local/libexec/offline-guard"
 WORDS = ("the river station keeps a small lamp near window every morning people carry bread across bridge while gray "
          "birds circle above quiet market old clock tower rings twice before noon and farmers bring apples carrots onions "
@@ -81,7 +81,7 @@ def bridge():
 
 def status():
     url, token = bridge()
-    request = urllib.request.Request(url + "/cinder/status", headers={"Authorization": "Bearer " + token})
+    request = urllib.request.Request(url + "/bridge/status", headers={"Authorization": "Bearer " + token})
     return json.load(urllib.request.urlopen(request, timeout=120))
 
 
@@ -98,7 +98,7 @@ class Answer:
         if effort:
             body["output_config"] = {"effort": effort}   # as Claude Code sends /effort
         if lab:
-            body["cinder"] = lab   # this request's own way of doing something, in place of a setting
+            body["bridge"] = lab   # this request's own way of doing something, in place of a setting
         request = urllib.request.Request(url + "/v1/messages?beta=true", data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": "Bearer " + token, "content-type": "application/json", "anthropic-version": "2023-06-01"})
         self.http, self.error, self.text, self.calls, self.stop, self.events, self.input_tokens = 200, None, "", [], None, [], None
@@ -485,8 +485,8 @@ def run(quick, wanted):
         check("offline, the guard refuses what needs the internet and nothing else: its table of cases", False, str(e)[:200])
 
     os.makedirs(WORK, exist_ok=True)
-    result, _, took = claude("Run this exact command with the Bash tool: echo cinder-check-works . Then tell me what it printed.", "Bash", 600)
-    check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "cinder-check-works"),
+    result, _, took = claude("Run this exact command with the Bash tool: echo offline-check-works . Then tell me what it printed.", "Bash", 600)
+    check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "offline-check-works"),
           "it didn't finish in ten minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s: \"{str(result.get('result')).strip()[:80]}\"")
     # Claude Code's own system prompt, written for Claude and several times the size, is left out: the model gets the module's.
     ran = status().get("last_request") or {}
