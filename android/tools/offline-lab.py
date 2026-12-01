@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "15"
+VERSION = "16"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -143,6 +143,9 @@ def with_plain(body, ctx):
 # what the user asks for. So a question about the world gets a question back, "I am primarily a coding agent", or a
 # curl of a search page that finds nothing, though the model knows the answer.
 #   A rule to answer general questions from what it knows, with the rest as it was: no better (2 of 5 both ways).
+#   "A helpful assistant and coding agent" with that rule, or curl kept to an address the user gives: 3 of 6 each, as
+#   without. Both: 4 of 6. It still asked who Ella was with Sri Lanka in the same sentence, and made Kandy a library for R.
+# So what follows takes the request apart, to find which part of it the reluctance comes from.
 ROLE = ("You are Gemini Nano, a coding agent in", "You are Gemini Nano, a helpful assistant and coding agent in")
 ASKS = ("ask first if the request is unclear.", "ask first if a task is unclear.")
 KNOWS = "- Answer questions about the world (places, people, facts, how things work) from your own knowledge, without tools."
@@ -159,6 +162,41 @@ def with_search(body, ctx):
         system_text(body, lambda system: system.rstrip() + "\n" + SEARCH if system.rstrip().endswith("## Network") else system)
 
 
+SURE = ("- You know a lot about the world: places, travel, history, science, language. Answer such questions directly from memory, without tools. "
+        "Never ask what a well-known name means: take its best-known meaning, say which, and answer.")
+
+
+def with_sure(body, ctx):
+    with_role(body, ctx)
+    system_text(body, lambda system: system.replace(KNOWS, SURE))
+    with_search(body, ctx)
+
+
+def with_quick(body, ctx):
+    """Without thinking first: Claude Code's effort, which the bridge takes for whether the model thinks, set to medium."""
+    body.setdefault("output_config", {})["effort"] = "medium"
+
+
+def with_bare(body, ctx):
+    """Without Claude Code's own notes around the user's words (the date, where it's running, its reminders)."""
+    for message in body.get("messages") or []:
+        content = message.get("content")
+        if message.get("role") == "user" and isinstance(content, list):
+            kept = [b for b in content if not (b.get("type") == "text" and b.get("text", "").lstrip().startswith(("<system-reminder>", "# Environment")))]
+            message["content"] = kept or content
+
+
+def with_notools(body, ctx):
+    body.pop("tools", None)
+    body.pop("tool_choice", None)
+
+
+def with_raw(body, ctx):
+    """The model with nothing of ours or Claude Code's: no instructions, no tools, no notes, no thinking."""
+    with_quick(body, ctx), with_bare(body, ctx), with_notools(body, ctx)
+    body["system"] = ""
+
+
 VARIANTS = {
     "baseline": ("the app as installed", None),
     "plain": ("what the model reads of a file, without the Read tool's line numbers", with_plain),
@@ -169,6 +207,11 @@ VARIANTS = {
     "role": ("an assistant as well as a coding agent, told to answer questions about the world from what it knows", with_role),
     "search": ("online, curl is for an address the user gives, and can't search the web", with_search),
     "both": ("role and search together", lambda body, ctx: (with_role(body, ctx), with_search(body, ctx))),
+    "sure": ("both, and told never to ask what a well-known name means", with_sure),
+    "quick": ("without thinking first", with_quick),
+    "bare": ("without Claude Code's notes around the user's words", with_bare),
+    "notools": ("with no tools offered", with_notools),
+    "raw": ("the model alone: no instructions, tools, notes or thinking", with_raw),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
 PLAN = ["sums"]
