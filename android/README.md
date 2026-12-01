@@ -2,7 +2,7 @@
 
 **Claude Code with no laptop, and the internet optional.**
 
-<!-- screenshot wanted: Claude Code running in the app on an Android phone, mid-task, with the keys row visible. A real screen capture from the owner's phone, not a drawing. -->
+<img src="../docs/images/claude-code.png" width="360" alt="Screenshot of the app on a phone. Claude Code is cloning a repository to review its code. Under the terminal is a row of keys: esc, tab, ctrl, the arrows and a microphone.">
 
 This app installs the real Claude Code CLI on your Android phone. Claude Code runs on the phone
 itself. It is not a remote control for a computer somewhere else. It is not a chat app that sends
@@ -126,7 +126,9 @@ screen.
 Everything inside the Claude tab is Claude Code's own, the same as on a laptop. This includes the
 model picker, permission prompts, `/resume` and the slash commands.
 
-<!-- screenshot wanted: pinch-to-resize, two captures of the same Claude Code screen on the phone, one with small text and one with large text. -->
+<img src="../docs/images/text-small.png" width="300" alt="Screenshot of Claude Code in the app with small text."> <img src="../docs/images/text-large.png" width="300" alt="Screenshot of the same screen after a pinch: the text is about twice as large.">
+
+The same screen before and after a pinch.
 
 ### Touch and keys
 
@@ -420,7 +422,10 @@ sandbox   rish            exits with the command's exit status
 
 #### The phone screen: Claude drives apps in a picture-in-picture window
 
-<!-- screenshot wanted: Phone Use's floating window over the home screen, with Claude using an app such as Settings inside it; a second capture with the window expanded and the "Hand back to Claude" bar showing. -->
+<img src="../docs/images/phone-use.png" width="280" alt="Screenshot. Claude Code was asked whether wireless debugging is on. A small floating window in the corner shows the phone's Developer options, which Claude is using."> <img src="../docs/images/phone-use-open.png" width="280" alt="Screenshot of the same window opened to full size. A bar at the top says: Claude waits while you use the phone screen, with a button, Hand back to Claude.">
+
+Claude using the phone's settings in the floating window, and the same window opened so that you
+can take over.
 
 With Phone Use on, Claude can also use apps for you. It uses them on a **separate virtual screen**.
 This screen appears in a small window that floats over everything, like a video. The apps that

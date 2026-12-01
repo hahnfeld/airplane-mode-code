@@ -4,7 +4,7 @@
 
 **Claude Code with no laptop, and the internet optional.**
 
-<!-- screenshot wanted: Claude Code running in the app on an Android phone, mid-task, with the keys row visible. A real photo or screen capture from the owner's phone, not a drawing. -->
+<img src="docs/images/claude-code.png" width="360" alt="Screenshot of the app on a phone. Claude Code is cloning a repository to review its code. Under the terminal is a row of keys: esc, tab, ctrl, the arrows and a microphone.">
 
 This app installs the real Claude Code CLI on your Android phone, so you can use Claude Code when
 you travel without a laptop. Claude Code runs on the phone itself, in a small Linux system. You
@@ -63,7 +63,7 @@ icons. They are not photos of a phone.*
 | **App Development** | Build Android apps on the phone, ready to install. Take existing apps apart | JDK, aapt2, d8, apksigner, apktool, jadx | — |
 | **Offline Model** | Keep working with no internet, on the phone's own model | Gemini Nano through Android's AICore: Pixel 9 and later, Galaxy S25 and later, and other recent flagship phones ([Google's list](https://developers.google.com/ml-kit/genai#device-support)) | — |
 
-<!-- screenshot wanted: Phone Use's floating window over the home screen, with Claude using an app such as Settings inside it. -->
+<img src="docs/images/phone-use.png" width="280" alt="Screenshot. Claude Code was asked whether wireless debugging is on. A small floating window in the corner shows the phone's Developer options, which Claude is using.">
 
 **Offline Model is not Claude.** With no internet, Claude Code uses the phone's own built-in model
 instead. This model runs on the phone's AI chip. It is much smaller and weaker than Claude, so use
