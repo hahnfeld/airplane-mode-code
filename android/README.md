@@ -10,200 +10,170 @@ tags:
 
 # Cinder Lite
 
-**A lighter-weight fork of [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator.**
+**Claude Code with no laptop, and the internet optional.**
+
+This is the real Claude Code CLI, installed on your Android phone and running there. It isn't a
+remote control for a session on another computer, or a chat app that calls the API. It's
+Anthropic's own, unmodified program in a small Linux system on the phone, with its own screen,
+tools, slash commands, login and updates, as on a laptop. Sign in with `/login` and use the Claude
+plan you already pay for: no API key, no per-token billing.
+
+So a seat on a plane, a gate, a train or a hotel room is enough to fix a bug, write a script, sort
+out files, or build an app. With no signal at all, the experimental
+[Offline Model](#offline-model-experimental) add-on keeps Claude Code going on the phone's own
+built-in model, on phones that have one: a smaller helper, not Claude.
+
+> Independent: not affiliated with or endorsed by Anthropic. Sideload only. arm64-v8a, Android 11+.
+> This is the Android guide. The iOS version, slower and build-it-yourself, is in [`../ios`](../ios).
+
+<br>
+
+## In short
+
+- **A real install.** On first run, with your OK, the app downloads Claude Code from npm, checks it
+  against the hash npm publishes, and lets Claude Code's own `claude install` set it up. After that
+  it runs `claude update` once a day.
+- **Your own Claude plan.** Sign in with Claude Code's own `/login`, in the phone's browser, with a
+  Pro, Max, Ultra, Team or Enterprise plan, and use its included usage, within its limits. A Claude
+  Console account, an API key or a cloud provider works too, set up as on any computer.
+- **Light and simple.** A ~6 MB APK: a terminal, a small Alpine Linux, and at its core about 2,700
+  lines of Kotlin in eight files. No accounts, analytics or servers of its own. The add-ons (Phone Use, App
+  Development, Offline Model) stay off, and out of the way, until you turn them on.
+- **Made for a phone.** Pinch to resize the text, a row of the keys phones lack, voice typing,
+  autocorrect, and a notification when Claude needs you.
+- **Built on Cinder.** [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator is
+  the project that worked out how to run Claude Code on Alpine Linux on a phone: a proot + Alpine
+  sandbox, the musl binary, the targetSdk 28 trick, the nested-proot fake root for `apk`, and a full
+  native chat UI on top. All of that groundwork is Cinder's. This fork keeps its sandbox and its
+  history (upstream is the first 24 commits), and shows Claude Code's own terminal UI in place of
+  the chat UI. It installs as `app.cinderlite`, so it can sit alongside the original.
 
 Cinder Lite is by Matt Hahnfeld: https://github.com/hahnfeld/cinder-lite
 
-Cinder is the project that worked out how to run Anthropic's real Claude Code CLI on an Android
-phone: a proot + Alpine sandbox, the musl binary, the targetSdk 28 trick, the nested-proot fake root for
-`apk`, and a full native chat UI on top. All of that groundwork is Cinder's, and this fork keeps its
-history (upstream is the first 24 commits).
+<br>
 
-Cinder Lite keeps Cinder's sandbox and drops its custom UI. Instead of driving `claude --print` over
-stream-json and re-rendering the conversation in Jetpack Compose, it shows **Claude Code's own
-terminal UI in a real terminal emulator** (Termux's). Everything the TUI already does (model
-picker, permission prompts, `/resume`, slash commands) comes from Claude Code itself, so the app
-is just the sandbox, a verified downloader and a terminal: six Kotlin files at its core, each
-optional add-on in a package of its own, and a ~6 MB APK.
-It installs as `app.cinderlite`, so it can sit alongside the original.
+## Installing
 
-> Unofficial and unaffiliated with Anthropic. Sideload only. arm64-v8a, Android 11+.
-> This is the Android app; the iOS port lives in [`../ios`](../ios).
+1. On the phone, download the APK from [Releases](https://github.com/hahnfeld/cinder-lite/releases).
+2. Open it. Android asks you to allow installs from your browser or files app; allow it, then
+   install.
+
+It isn't on Google Play: it targets an older Android API on purpose
+([why](#2-targetsdk--28-deliberately)), and Play doesn't accept that. Two Android policies can
+affect sideloading it:
+
+- **Developer verification.** Since September 2026 (Brazil, Indonesia, Singapore, Thailand;
+  globally from 2027), certified devices only install apps from developers registered with Google,
+  sideloaded ones included. An unverified app needs an "advanced" install flow with a waiting
+  period.
+- **Advanced Protection mode**, if you've turned it on, blocks installing apps from outside an app
+  store.
 
 <br>
 
-## What it is (and what it isn't)
+## First run
 
-Cinder Lite is a **front-end**. It does not contain, copy, or reimplement Claude Code. The `claude`
-binary is Anthropic's, published on the public npm registry, and **the app downloads it at runtime
-from npm**, only after you agree: it first says that Claude Code is distributed separately under
-Anthropic's own license, and waits for a tap. The download is what would install on a laptop; the app
-checks it against the sha512 npm publishes, and lets Claude Code's own `claude install` set it up.
-From then on Cinder Lite runs `claude update` once a day, in the background. You then sign in with **your own** Anthropic account through the CLI's own login.
-Cinder Lite provides a Linux environment for the binary to run in, and a terminal to show it.
+Do this on Wi-Fi, before you travel: Claude Code is a ~240 MB download, and you'll want to be
+signed in before the signal goes.
 
-| Layer | What it is |
-|---|---|
-| UI | Termux `terminal-view` showing the `claude` TUI, plus a row of keys phones lack (esc, tab, ⇧tab, ctrl, arrows), a 🎤 voice-typing key and a ⋮ menu |
-| Sandbox | proot + an Alpine Linux 3.24 (musl, aarch64) rootfs, in app-private storage; phone storage at `/sdcard` |
-| Engine | Anthropic's `claude` binary, the latest release — **downloaded at runtime and verified, never bundled**; updated daily |
-| Auth | The CLI's own `/login`. Its browser hand-off goes through an `xdg-open` shim that opens the phone's browser |
+Allow storage access, and notifications if you want Claude's alerts. Setup is a checklist:
 
-<br>
+1. **Unpack Alpine Linux.**
+2. **Get Claude Code.** It says that Claude Code is Anthropic's software, not part of Cinder Lite,
+   links Anthropic's terms, and waits for you to tap **Download** (~240 MB from npm).
+3. **Install the base tools**: bash, git, Python, Node.js and friends.
 
-## What changed from Cinder
+If it's interrupted or fails, it picks up at the first unticked row. Claude Code then starts: type
+`/login` and finish signing in in the phone's browser.
 
-|  | Cinder | Cinder Lite |
-|---|---|---|
-| UI | Native Compose chat transcript, tool cards, diffs, markdown/LaTeX | Claude Code's own TUI in Termux's terminal view |
-| Talks to Claude via | `claude --print` + stream-json | An interactive PTY session |
-| Model, permissions, history | App's own pickers and session store | Claude Code's `/model`, `/permissions`, `/resume` |
-| Shell | One-shot commands on Android's host shell | A real bash in the sandbox, kept alongside Claude |
-| Phone files | Upload/export buttons | Shared storage mounted at `/sdcard` |
-| Claude Code install | Latest from npm, unverified | Latest from npm, sha512-verified, then Claude Code's native install, updated daily |
-| Code | ~6,500 lines of Kotlin + JNI PTY library | ~2,100 lines in 6 Kotlin files, plus ~1,700 for two optional add-ons (Phone Use, App Development) and ~2,800 for the experimental Offline Model, each in its own package |
-| Release APK | ~33 MB (debug) | ~6 MB, signed, R8-shrunk |
+Every screen like this (setup, an add-on turned on or off) is one of these checklists, and so is a
+start that fails: **Start Claude** crossed out, with **Retry**, and **Clean reinstall** at the foot.
+Clean reinstall is the same list with **Clear the old setup** as its first row.
 
-**Removed:** the stream-json bridge and transcript UI, markdown/LaTeX rendering, model/effort/
-permission pickers, the session-history drawer, the custom JNI PTY library, the in-app `notify`,
-`preview` and `install-apk` bridges, file upload/export, in-app dictation, the diagnostics screen and
-the 32-bit proot loader.
-
-**Added or changed:**
-- Two terminals, Claude and a shell, switched from the ⋮ menu without losing either.
-- An extra-keys row for what phone keyboards lack: esc, tab, ⇧tab (Claude Code's permission-mode
-  switch), ctrl, arrows, and 🎤 for voice typing through the phone's own speech recognizer.
-- Autocorrect for Claude's prompt (⋮ → Settings → Autocorrect, on by default). A terminal takes keys raw, so
-  the keyboard can't correct them; instead Cinder Lite asks Android's spell checker (the keyboard's
-  own, on the phone) about each word as you finish it and fixes clear typos, the way Gboard does.
-  Backspace right after a fix undoes it. Only plain words are touched, never commands, paths or
-  code, and never in the shell. Gboard's top strip and number row can be hidden in Gboard's own
-  settings (Preferences → Suggestion strip, and Number row for passwords: the terminal counts as one).
-- `/login` opens the phone's default browser through an `xdg-open` shim limited to https links.
-  `xdg-open <file>` hands a file from the sandbox or `/sdcard` to the app you pick (browsers for
-  web pages), read-only; never hidden files (logins, keys) or APKs.
-- A bundled symbol font (a 70 KB subset of Noto Sans Symbols 2) for characters the system fonts
-  lack, such as Claude Code's ⏵⏵ mode marker.
-- First-run setup that can't run twice at once, resumes after interruption, shows download and
-  install progress, and preinstalls bash, git, ripgrep, Python, Node.js and common tools.
-- Sandbox helper scripts live as real files in `assets/helpers/` instead of Kotlin strings.
-- `apk` reports real failures (exit codes) and streams its output; edge/testing repos are opt-in.
-- Optional add-ons, off until you turn them on (⋮ → Settings → Add-ons): Phone Use, App Development and
-  Offline Model. App Development is Android build tools without Gradle or duplicate JDKs: `javac` →
-  `d8` → `aapt2` → `apksigner`, verified by building and installing an APK on a phone.
-- Device fixes: a kernel panic on Android 15 from the staged linker's path length, the Android
-  linker's config warning, 16 KB page-size support (`libtermux.so` built from source).
-- Updated toolchain and runtime: AGP 9.4, Gradle 9.8, Kotlin 2.4, compileSdk 37 (Android 17),
-  proot 5.1.107.96, talloc 2.5.0, Alpine 3.24.2. Third-party licences ship in the APK.
-
-<br>
-
-## Features
-
-- **The real Claude Code TUI** — model picker, permission prompts, `/resume`, slash commands and
-  everything else come from Claude Code itself
-- **Always the latest Claude Code** — first run installs npm's current `linux-arm64-musl` release
-  (checked against its sha512) through Claude Code's own `claude install`; after that the app runs
-  `claude update` once a day
-- **Phone files** — grant storage access once and the phone's shared storage is `/sdcard` inside
-  the sandbox; ask Claude to save things to `/sdcard/Download`
-- **Survives being backgrounded** — a foreground service and wake lock hold the process, since the
-  CLI is a child of it. Stop it from the notification or ⋮ → Quit
-- **Phone notifications from Claude** — while the app isn't on screen, Claude Code's alerts when it
-  needs you (permission requests, questions) and "finished" for turns of a minute or more become
-  phone notifications, via hooks
-  passed with `--settings` (`cinder-settings.json`, which hands each event to the app through
-  `cinder-notify`); your own Claude settings are untouched. On Android 13+, Android itself asks
-  whether to allow notifications the first time Cinder Lite starts
-- **⋮ menu** — switch between Claude and a Shell (bash in the same sandbox; both keep running and
-  keep their scrollback) · Restart the one you're looking at · Recent sessions (picks a past
-  conversation back up in the Claude tab; one from the phone's model carries its glyph) · Settings ·
-  Quit (ends both, and closes the app)
-- **Settings** — a list like Android's own, each main row with a line glyph: Autocorrect (on/off) ·
-  each add-on's switch (one with options, Offline Model, opens a screen of them) · Clean reinstall
-  (starts the sandbox over but keeps your login and files in `/workspace`, after you confirm; add-ons
-  whose downloads it deletes come back off) · the app's version, which opens **Credits**: Cinder, whose
-  work this app is built on (with a link to it), Claude Code, the open-source parts and their licenses,
-  and all the notices in full. Back goes back a screen
-- **Package management without root** — `apk add`, `npm -g`, `pip install`
-- **Optional add-ons** — each off until you turn it on in ⋮ → Settings → Add-ons, when it downloads
-  what it needs; see [below](#add-ons):
-  - **Phone Use** — adb-shell access through [Shizuku](https://shizuku.rikka.app/), and Claude
-    driving apps on a separate phone screen in a picture-in-picture window
-  - **App Development** — building Android apps on the phone, and taking APKs apart
-  - **Offline Model** (experimental) — Claude Code on the phone's own model, Gemini Nano, when
-    there's no network
+If you'll want the [Offline Model](#offline-model-experimental) on the road, turn it on now too: it
+needs a model on the phone, and that can be a download of a few GB.
 
 **Storage:** the APK is ~6 MB, but after first-run setup the sandbox takes about 500 MB (Claude Code
 is ~240 MB, plus the rootfs and base tools). App Development adds about 700 MB (its tools, and a
 copy of the device's own libraries).
 
-**Trust model:** Claude Code and anything it runs can read and write everything under `/sdcard`
-once storage access is granted, and can reach the network. That's the point — but use Claude Code's
-own permission prompts accordingly. With Phone Use on, it also has adb-shell power
-([see below](#be-deliberate-about-turning-it-on)).
-
 <br>
 
-## The engineering: six problems worth writing down
+## Using it
 
-Most of this work was done upstream in Cinder (problems 1–5): making a 250 MB Linux binary run on
-Android at all. Number 6 turned up while testing this fork. Each of these first presented as
-something unrelated.
+### Two terminals
 
-### 1. The CLI is dynamically linked against musl
+The app has two: **Claude**, which runs Claude Code, and **Shell**, a bash in the same sandbox.
+Switch between them from the ⋮ menu. Both keep running and keep their scrollback.
 
-Claude Code ships one prebuilt native binary per platform — no source to cross-compile, no Android
-target. The `linux-arm64-musl` build is the closest fit, but its ELF headers show it is *dynamic*:
-its interpreter is `/lib/ld-musl-aarch64.so.1`, a loader at an absolute path Android doesn't have and
-won't let you create without root. Hence proot with an Alpine rootfs — and because it's *musl*, that
-rootfs ships as a 4 MB tarball, not a 400 MB Debian.
+Everything inside Claude (the model picker, permission prompts, `/resume`, slash commands) is Claude
+Code's own, as on a laptop.
 
-### 2. `targetSdk = 28`, deliberately
+### Touch and keys
 
-Apps targeting API 29+ cannot execute binaries from their own writable data directory, which the
-sandbox depends on. Termux solved it the same way. This is why Cinder Lite is sideload-only — the
-Play Store requires a current target API.
+- **Pinch** to make the text bigger or smaller.
+- **Tap** to bring up the keyboard. Where the program on screen takes mouse clicks, a tap also
+  clicks there.
+- **Swipe** to scroll.
+- **Long-press** to select text, then copy or paste.
+- **The keys row** has what phone keyboards lack: esc, tab, ⇧tab (Claude Code's permission-mode
+  switch), ctrl (applies to the next key you type), the four arrows, a microphone key for voice
+  typing through the phone's own speech recognizer, and ⋮ for the menu.
+- **Autocorrect** for Claude's prompt (⋮ → Settings → Autocorrect, on by default). A terminal takes
+  keys raw, so the keyboard can't correct them. Instead Cinder Lite asks Android's spell checker
+  (the keyboard's own, on the phone) about each word as you finish it, and fixes clear typos, the
+  way Gboard does. Backspace right after a fix undoes it. Only plain words are touched, never
+  commands, paths or code, and never in the shell. Gboard's top strip and number row can be hidden
+  in Gboard's own settings (Preferences → Suggestion strip, and Number row for passwords: the
+  terminal counts as one).
 
-### 3. aapt silently renames `.gz` assets
+A bundled symbol font (a 70 KB subset of Noto Sans Symbols 2) covers characters the system fonts
+lack, such as Claude Code's ⏵⏵ mode marker.
 
-The rootfs shipped as `assets/rootfs.tar.gz`, but the build tool gunzips and renames such assets, so
-it arrived as `assets/rootfs.tar` — and opening `rootfs.tar.gz` threw FileNotFoundException. Bootstrap
-failed on every launch while everything looked fine. Renaming to `rootfs.tgz` plus `noCompress` fixed it.
+### Phone files and links
 
-### 4. Claude Code wants a real terminal
+- **Phone files.** Grant storage access once and the phone's shared storage is `/sdcard` inside the
+  sandbox. Ask Claude to save things to `/sdcard/Download`.
+- **Links and files out.** `/login` opens the phone's default browser through an `xdg-open` shim
+  limited to https links. `xdg-open <file>` hands a file from the sandbox or `/sdcard` to the app
+  you pick (browsers for web pages), read-only; never hidden files (logins, keys) or APKs.
 
-`claude auth login` puts the terminal in raw mode and reads keystrokes directly; given a pipe it
-never reads stdin. Upstream solved it with a small forkpty JNI library just for login. Cinder Lite
-runs everything in a PTY via Termux's terminal-emulator, so the TUI, login and resizing all just work.
+### In the background
 
-### 5. `apk` needs root and hard links, and Android allows neither
+- **It keeps running.** A foreground service and wake lock hold the process, since the CLI is a
+  child of it. Stop it from the notification or ⋮ → Quit.
+- **Notifications from Claude.** While the app isn't on screen, Claude Code's alerts when it needs
+  you (permission requests, questions), and "finished" for turns of a minute or more, become phone
+  notifications. They come through hooks passed with `--settings` (`cinder-settings.json`, which
+  hands each event to the app through `cinder-notify`); your own Claude settings are untouched. On
+  Android 13+, Android asks whether to allow notifications the first time Cinder Lite starts.
 
-Alpine's minirootfs ships no `/etc/resolv.conf`, so every request died with a DNS timeout until
-nameservers were written in from ConnectivityManager. apk also refuses to run unless it is root, and
-fakeroot needs a SysV IPC daemon that Android kernels (built without `CONFIG_SYSVIPC`) can't host, so
-`sudo` and the `apk` shim run it under a nested proot `-0` (userspace fake root) instead.
+### The ⋮ menu
 
-That still left apk failing its database write with "Permission denied", which upstream put down to a
-SysV semaphore and treated as cosmetic, since every file is on disk by then. The real cause: SELinux
-denies hard links in an app's storage, and apk commits its database through one. Without the
-database apk forgot everything it installed, so `apk del` and `apk upgrade` didn't work and each
-`apk add` reinstalled shared dependencies. Cinder Lite runs proot with `--link2symlink`, as Termux's
-proot-distro does, which emulates hard links with symlinks, and apk keeps its records.
+- **Shell** or **Claude**: switch to the other terminal.
+- **Restart** the one you're looking at.
+- **Recent sessions**: pick a past conversation back up in the Claude tab. One from the phone's
+  model carries the Offline Model's glyph.
+- **Settings**.
+- **Quit**: ends both terminals and closes the app.
 
-### 6. A long linker path can panic Android 15 kernels
+While setup's checklist is showing, the menu has only Quit and Clean reinstall.
 
-`sudo`, `apk add` and every Termux binary run a copy of Android's `linker64` staged by the app.
-Android 15 kernels with 16 KB page-size compatibility check whether a `madvise()` comes from the
-linker by resolving its file path into a small buffer, and on some builds (seen on the
-`6.6.30-android15-8` emulator kernel) don't handle the path being too long: the kernel dereferences
-an error pointer and panics, rebooting the device. Upstream staged the linker at a 70+ character
-path. Cinder Lite keeps the guest path (`/usr/local/androidlibexec/linker64`) but stores the file at
-a short host path (`files/lx/`) bound in there.
+### Settings
 
-<br>
+A list like Android's own, each main row with a line glyph. Back goes back a screen.
 
-## Installing packages inside the sandbox
+- **Autocorrect**, on or off.
+- **Add-ons**: each add-on's switch. One with options (Offline Model) opens a screen of them.
+- **Clean reinstall**: starts the sandbox over but keeps your login and your files in `/workspace`,
+  after you confirm. Add-ons whose downloads it deletes come back off. It installs the latest
+  Claude Code from scratch.
+- **The app's version**, which opens **Credits**: Cinder, whose work this app is built on (with a
+  link to it), Claude Code, the open-source parts and their licenses, and all the notices in full.
+
+### Installing packages
+
+Nothing runs as device root, yet packages install as usual:
 
 | Need | Command |
 |---|---|
@@ -212,8 +182,16 @@ a short host path (`files/lx/`) bound in there.
 | Python modules | `pip install <pkg>` |
 | Android build and APK decompile tools | the App Development add-on ([below](#app-development)) |
 
-Nothing runs as device root. proot's `-0` is userspace fake root — no Magisk, no unlocked bootloader,
-no kernel involvement.
+First run preinstalls bash, coreutils, git, ripgrep, curl, Python, Node.js, npm, ssh, make, jq and a
+few more. proot's `-0` is userspace fake root: no Magisk, no unlocked bootloader, no kernel
+involvement.
+
+### Trust model
+
+Claude Code and anything it runs can read and write everything under `/sdcard` once storage access
+is granted, and can reach the network. That's the point, but use Claude Code's own permission
+prompts accordingly. With Phone Use on, it also has adb-shell power
+([see below](#be-deliberate-about-turning-it-on)).
 
 <br>
 
@@ -225,31 +203,40 @@ on in ⋮ → **Settings** → **Add-ons**:
 | Add-on | What Claude can do with it | What turning it on downloads |
 |---|---|---|
 | [Phone Use](#phone-use) | run `adb shell` commands through Shizuku, and use apps on a separate phone screen | nothing |
-| [App Development](#app-development) | build Android apps, and take APKs apart | ~450 MB of tools, plus a ~260 MB copy of the device's libraries |
+| [App Development](#app-development) | build Android apps, ready to install, and take APKs apart | ~450 MB of tools, plus a ~260 MB copy of the device's libraries |
 | [Offline Model](#offline-model-experimental) (experimental) | nothing new: it stands in for Claude when there's no network | nothing into the sandbox; AICore fetches its own model (a few GB) if it hasn't |
 
 An add-on that's off isn't there for Claude: its commands aren't in the sandbox, Claude's brief
 doesn't mention it (only that it exists and where to turn it on), and its parts of the app are
-switched off in Android too, so its accessibility service doesn't show in Settings.
+switched off in Android too, so, for example, Phone Use's accessibility service doesn't show in
+Android's Settings.
 
-Turning one on shows its checklist, under a drawing of what it connects, each line lit as its row is done: what Cinder Lite installs, and what only you can grant, one short row
-each, ticked as it's done. Only the current row has a line of text and a button (Open Settings, Allow…);
-what to do if it's stuck shows only once it has failed, or you tapped its button and it still isn't
-done. The list looks again when you come back to the app; Details under it has the raw log. Every row is checked against what's really on the phone,
-so a list that was interrupted or failed (✗, with Retry) picks up at its first unticked row, and
-turning an add-on back on just ticks what's already there. The add-on's switch in ⋮ → Settings is
-on once its list is done; until then, tapping its name brings the list back. **Done**, like turning
-one off, asks whether to restart Claude, which learns of add-ons when it starts. Turning one off asks whether to delete its downloads too;
-if so, **Turning off …** shows that as one row, ticked when it's done. ⋮ → Settings → Clean reinstall
-deletes them and turns every add-on off, for a clean start.
+**Turning one on** shows its checklist, under a drawing of what it connects: one short row for each
+thing Cinder Lite installs and each thing only you can grant, ticked as it's done.
+
+- Only the current row has a line of text and a button (Open Settings, Allow…). Advice for when
+  it's stuck appears only once it has failed, or after you tapped its button and it still isn't
+  done.
+- The list checks again when you come back to the app. **Details** under it has the raw log.
+- Every row is checked against what's really on the phone. A list that was interrupted or failed
+  (✗, with **Retry**) picks up at its first unticked row, and turning an add-on back on just ticks
+  what's already there.
+- The add-on's switch in ⋮ → Settings is on once its list is done. Until then its row says
+  **Finish setup**, and tapping it brings the list back.
+- **Done** asks whether to restart Claude, which learns of add-ons when it starts.
+
+**Turning one off** also asks whether to restart Claude, and whether to delete the add-on's
+downloads too. If you say yes, **Turning off …** shows that as one row, ticked when it's done.
+⋮ → Settings → Clean reinstall deletes every add-on's downloads and turns them all off, for a clean
+start.
 
 ### Phone Use
 
-adb-shell access for the sandbox through Shizuku, and a phone screen Claude operates apps on.
-Nothing to download: its helpers run on the base Python. Its switch (⋮ → Settings) is the only one: its
-checklist takes you through installing and starting Shizuku, Shizuku's permission and the phone
-screen's accessibility service, and turning it off ends both, so the sandbox loses adb-shell power
-and the service leaves Settings.
+Claude can use apps on the phone for you, on a separate screen in a small floating window, and run
+`adb shell` commands, all through Shizuku. Nothing to download: its helpers run on the base Python.
+Its checklist (⋮ → Settings → Phone Use) takes you through installing and starting Shizuku,
+Shizuku's permission and the phone screen's accessibility service. Turning it off ends both: the
+sandbox loses adb-shell power and the service leaves Android's Settings.
 
 Inside the sandbox, Claude and the shell run as Cinder Lite's own app user, which Android gives very
 few rights. So the Android system tools don't work there: `pm` for packages, `am` for activities,
@@ -470,10 +457,10 @@ switch nothing inside can undo.
 
 ### App Development
 
-Building Android apps on the phone, and taking APKs apart. Turning it on (⋮ → **Settings** → **App
-Development**, then **Download**) installs it in three rows of its checklist (the phone's libraries,
-the build tools, apktool and jadx), about 450 MB of tools
-plus a ~260 MB copy of the device's own libraries, so allow a few minutes on wifi:
+Claude can build Android apps on the phone, ready to install, and take existing APKs apart. Turning
+it on (⋮ → **Settings** → **App Development**, then **Download**) installs it in three rows of its
+checklist (the phone's libraries, the build tools, apktool and jadx): about 450 MB of tools plus a
+~260 MB copy of the device's own libraries, so allow a few minutes on Wi-Fi.
 
 - **The build pipeline** (`android-sdk-install`): Alpine's OpenJDK 17 (`javac`, `keytool`),
   Termux's aarch64 `aapt2`, the `d8` and `apksigner` jars, and Google's `android.jar`, for
@@ -488,19 +475,18 @@ plus a ~260 MB copy of the device's own libraries, so allow a few minutes on wif
 
 To install an APK it built, Claude uses `rish` if Phone Use is on (`pm install`, the APK piped in
 on stdin), and otherwise copies it to Downloads for you to open. If a piece goes missing later, its
-installer puts it back when run. Turning the add-on off removes
-the commands from Claude's sight; you can keep the downloads, or delete them.
+installer puts it back when run. Turning the add-on off removes the commands from Claude's sight;
+you can keep the downloads, or delete them.
 
 ### Offline Model (experimental)
 
-Claude Code on the phone's own model, for when there's no network. Android's
-AICore runs Gemini Nano on the phone's AI chip; while this add-on is on, Cinder Lite serves it to Claude
-Code in place of Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the
-phone with `ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or
-changed.
+Keeps Claude Code working in airplane mode, on the phone's own model. Android's AICore runs Gemini
+Nano on the phone's AI chip; while this add-on is on, Cinder Lite serves it to Claude Code in place
+of Anthropic's API. Claude Code itself is the same unmodified binary, pointed at the phone with
+`ANTHROPIC_BASE_URL`, its own setting for gateways. Your Claude login isn't used or changed.
 
-It is not Claude: a small model, good for small, plain tasks, that only answers while Cinder Lite is
-on screen. Android only.
+It is not Claude. It's a much smaller helper, good for small, plain tasks, and it only answers while
+Cinder Lite is on screen. Android only.
 
 > **Status: early.** Tested on one phone, a Pixel 10 Pro on Android 17, in November 2026. Its
 > stable model (Gemini Nano 4 Full, `nano-v4-full`, 32,768 tokens) passed every line of
@@ -814,6 +800,131 @@ with the app as installed, and the report says which did better. Nothing on the 
 
 <br>
 
+## Under the hood
+
+Cinder Lite is a **front-end**. It does not contain, copy or reimplement Claude Code. The `claude`
+binary is Anthropic's, published on the public npm registry, and **the app downloads it at runtime
+from npm**, only after you agree: it first says that Claude Code is distributed separately under
+Anthropic's own license, and waits for a tap. The download is what would install on a laptop. The
+app checks it against the sha512 npm publishes, and lets Claude Code's own `claude install` set it
+up. From then on Cinder Lite runs `claude update` once a day, in the background. You sign in with
+**your own** Anthropic account through the CLI's own login. Cinder Lite provides a Linux
+environment for the binary to run in, and a terminal to show it.
+
+| Layer | What it is |
+|---|---|
+| UI | Termux `terminal-view` showing the `claude` TUI, plus a row of keys phones lack (esc, tab, ⇧tab, ctrl, arrows), a voice-typing key and a ⋮ menu |
+| Sandbox | proot + an Alpine Linux 3.24 (musl, aarch64) rootfs, in app-private storage; phone storage at `/sdcard` |
+| Engine | Anthropic's `claude` binary, the latest release: **downloaded at runtime and verified, never bundled**; updated daily |
+| Auth | The CLI's own `/login`. Its browser hand-off goes through an `xdg-open` shim that opens the phone's browser |
+
+**Claude Code's settings.** Its telemetry, error reports and own update check are off
+(`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`); the daily `claude update`
+stands in for the last.
+
+<br>
+
+## What changed from Cinder
+
+Cinder drove `claude --print` over stream-json and re-rendered the conversation in Jetpack Compose.
+Cinder Lite shows **Claude Code's own terminal UI in a real terminal emulator** (Termux's) instead,
+so everything the TUI already does comes from Claude Code itself.
+
+|  | Cinder | Cinder Lite |
+|---|---|---|
+| UI | Native Compose chat transcript, tool cards, diffs, markdown/LaTeX | Claude Code's own TUI in Termux's terminal view |
+| Talks to Claude via | `claude --print` + stream-json | An interactive PTY session |
+| Model, permissions, history | App's own pickers and session store | Claude Code's `/model`, `/permissions`, `/resume` |
+| Shell | One-shot commands on Android's host shell | A real bash in the sandbox, kept alongside Claude |
+| Phone files | Upload/export buttons | Shared storage mounted at `/sdcard` |
+| Claude Code install | Latest from npm, unverified | Latest from npm, sha512-verified, then Claude Code's native install, updated daily |
+| Code | ~6,500 lines of Kotlin + JNI PTY library | ~2,700 lines in 8 Kotlin files, plus ~1,700 for two optional add-ons (Phone Use, App Development) and ~2,800 for the experimental Offline Model, each in its own package |
+| Release APK | ~33 MB (debug) | ~6 MB, signed, R8-shrunk |
+
+**Removed:** the stream-json bridge and transcript UI, markdown/LaTeX rendering, model/effort/
+permission pickers, the session-history drawer, the custom JNI PTY library, the in-app `notify`,
+`preview` and `install-apk` bridges, file upload/export, in-app dictation, the diagnostics screen and
+the 32-bit proot loader.
+
+**Added or changed** (the first five are described under [Using it](#using-it)):
+- Two terminals, Claude and a shell, switched from the ⋮ menu without losing either.
+- An extra-keys row for what phone keyboards lack, with voice typing through the phone's own speech
+  recognizer.
+- Autocorrect for Claude's prompt, through Android's spell checker.
+- An `xdg-open` shim: `/login` opens the phone's browser, and files open in the app you pick.
+- A bundled symbol font for characters the system fonts lack.
+- First-run setup that can't run twice at once, resumes after interruption, shows download and
+  install progress, and preinstalls bash, git, ripgrep, Python, Node.js and common tools.
+- Sandbox helper scripts live as real files in `assets/helpers/` instead of Kotlin strings.
+- `apk` reports real failures (exit codes) and streams its output; edge/testing repos are opt-in.
+- Optional add-ons, off until you turn them on (⋮ → Settings → Add-ons): Phone Use, App Development and
+  Offline Model. App Development is Android build tools without Gradle or duplicate JDKs: `javac` →
+  `d8` → `aapt2` → `apksigner`, verified by building and installing an APK on a phone.
+- Device fixes: a kernel panic on Android 15 from the staged linker's path length, the Android
+  linker's config warning, 16 KB page-size support (`libtermux.so` built from source).
+- Updated toolchain and runtime: AGP 9.4, Gradle 9.8, Kotlin 2.4, compileSdk 37 (Android 17),
+  proot 5.1.107.96, talloc 2.5.0, Alpine 3.24.2. Third-party licences ship in the APK.
+
+<br>
+
+## The engineering: six problems worth writing down
+
+Most of this work was done upstream in Cinder (problems 1–5): making a 250 MB Linux binary run on
+Android at all. Number 6 turned up while testing this fork. Each of these first presented as
+something unrelated.
+
+### 1. The CLI is dynamically linked against musl
+
+Claude Code ships one prebuilt native binary per platform — no source to cross-compile, no Android
+target. The `linux-arm64-musl` build is the closest fit, but its ELF headers show it is *dynamic*:
+its interpreter is `/lib/ld-musl-aarch64.so.1`, a loader at an absolute path Android doesn't have and
+won't let you create without root. Hence proot with an Alpine rootfs — and because it's *musl*, that
+rootfs ships as a 4 MB tarball, not a 400 MB Debian.
+
+### 2. `targetSdk = 28`, deliberately
+
+Apps targeting API 29+ cannot execute binaries from their own writable data directory, which the
+sandbox depends on. Termux solved it the same way. This is why Cinder Lite is sideload-only — the
+Play Store requires a current target API.
+
+### 3. aapt silently renames `.gz` assets
+
+The rootfs shipped as `assets/rootfs.tar.gz`, but the build tool gunzips and renames such assets, so
+it arrived as `assets/rootfs.tar` — and opening `rootfs.tar.gz` threw FileNotFoundException. Bootstrap
+failed on every launch while everything looked fine. Renaming to `rootfs.tgz` plus `noCompress` fixed it.
+
+### 4. Claude Code wants a real terminal
+
+`claude auth login` puts the terminal in raw mode and reads keystrokes directly; given a pipe it
+never reads stdin. Upstream solved it with a small forkpty JNI library just for login. Cinder Lite
+runs everything in a PTY via Termux's terminal-emulator, so the TUI, login and resizing all just work.
+
+### 5. `apk` needs root and hard links, and Android allows neither
+
+Alpine's minirootfs ships no `/etc/resolv.conf`, so every request died with a DNS timeout until
+nameservers were written in from ConnectivityManager. apk also refuses to run unless it is root, and
+fakeroot needs a SysV IPC daemon that Android kernels (built without `CONFIG_SYSVIPC`) can't host, so
+`sudo` and the `apk` shim run it under a nested proot `-0` (userspace fake root) instead.
+
+That still left apk failing its database write with "Permission denied", which upstream put down to a
+SysV semaphore and treated as cosmetic, since every file is on disk by then. The real cause: SELinux
+denies hard links in an app's storage, and apk commits its database through one. Without the
+database apk forgot everything it installed, so `apk del` and `apk upgrade` didn't work and each
+`apk add` reinstalled shared dependencies. Cinder Lite runs proot with `--link2symlink`, as Termux's
+proot-distro does, which emulates hard links with symlinks, and apk keeps its records.
+
+### 6. A long linker path can panic Android 15 kernels
+
+`sudo`, `apk add` and every Termux binary run a copy of Android's `linker64` staged by the app.
+Android 15 kernels with 16 KB page-size compatibility check whether a `madvise()` comes from the
+linker by resolving its file path into a small buffer, and on some builds (seen on the
+`6.6.30-android15-8` emulator kernel) don't handle the path being too long: the kernel dereferences
+an error pointer and panics, rebooting the device. Upstream staged the linker at a 70+ character
+path. Cinder Lite keeps the guest path (`/usr/local/androidlibexec/linker64`) but stores the file at
+a short host path (`files/lx/`) bound in there.
+
+<br>
+
 ## Building
 
 Needs JDK 17+, the Android SDK with platform 37 and NDK r30 (`30.0.16248370`, for the small
@@ -849,8 +960,8 @@ Claude Code login out of the app's storage.
 
 **Adding a module.** Add-ons are called modules in the code. A module is a package under
 `app/src/main/java/app/cinder/module/` and a folder under `app/src/main/assets/modules/<id>/`: `bin/`
-(helpers, on PATH while it's on), `libexec/` (other files for the sandbox) and `brief.md` (what Claude is told about it). Its Kotlin object
-implements `Module` (`module/Module.kt`), overriding what it needs: an install for the first time
+(helpers, on PATH while it's on), `libexec/` (other files for the sandbox) and `brief.md` (what
+Claude is told about it). Its Kotlin object implements `Module` (`module/Module.kt`), overriding what it needs: an install for the first time
 it's turned on, prelude lines, request files, activity hooks. List it in `Modules.all`.
 Manifest components only it uses get `android:enabled="false"` and go in its `components`. The base
 (`MainActivity`, `SessionService`, `Sandbox`) only ever reaches a module through `Modules`. The iOS
@@ -859,21 +970,12 @@ app's `CinderModule` has the same shape.
 **Claude Code updates.** Nothing to do in the app: Claude Code lives in its standard native install
 in the sandbox's home (`/root/.local/bin/claude`). Its own update check slowed every start, so it's
 off, and the app runs `claude update` once a day instead, as a sandbox process of its own a minute
-after Claude starts. `claude update` in
-the shell checks right away; ⋮ → Settings → Clean reinstall installs the latest release from scratch.
-
-**First run:** allow storage access, and notifications if you want Claude's alerts. Setup is a
-checklist: **Unpack Alpine Linux**; **Get Claude Code**, which says that Claude Code is Anthropic's
-software, not part of Cinder Lite, links Anthropic's terms, and waits for you to tap **Download**
-(~240 MB from npm, wifi recommended); and **Install the base tools** (bash, git, Python, Node.js and
-friends). If it's interrupted or fails, it picks up at the first unticked row. Claude Code then
-starts; type `/login`. Clean reinstall is the same list with **Clear the old setup** as its first row. Every
-such screen (setup, an add-on turned on or off) is one of these lists, and so is a start that fails:
-**Start Claude** crossed, with **Retry**, and **Clean reinstall** at the foot.
+after Claude starts. `claude update` in the shell checks right away; ⋮ → Settings → Clean reinstall
+installs the latest release from scratch.
 
 **Installing on Android 16–17.** Android 17 still installs apps targeting API 24+, so targetSdk 28 is
 fine, and the app has been tested on Android 17 (API 37). Two platform policies affect sideloading it,
-not the code:
+not the code (see also [Installing](#installing)):
 - *Developer verification.* Since September 2026 (Brazil, Indonesia, Singapore, Thailand; globally
   from 2027), certified devices only install apps from developers registered with Google, including
   sideloaded ones. Unverified apps need an "advanced" install flow with a waiting period. To avoid
@@ -911,5 +1013,5 @@ inside the APK.
 
 **Claude Code itself is not included.** It is Anthropic's software under its own terms
 (https://code.claude.com/docs/en/legal-and-compliance) and is downloaded at runtime by the user, from
-Anthropic's official npm package. Claude and Claude Code are trademarks of Anthropic PBC; this
-project is unofficial and not endorsed by or affiliated with Anthropic.
+Anthropic's own npm package. Claude and Claude Code are trademarks of Anthropic PBC. This is an
+independent project, not affiliated with or endorsed by Anthropic.

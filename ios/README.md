@@ -1,12 +1,18 @@
 # Cinder Lite for iOS
 
-Anthropic's real Claude Code CLI on an iPhone: Claude Code's own terminal UI, a shell beside it, and
-an Alpine Linux sandbox with `apk`, git, Python and Node.js. It is the iOS port of
+**Claude Code with no laptop, on an iPhone or iPad.**
+
+The real Claude Code CLI, installed on the iPhone and running there: Claude Code's own terminal UI,
+a shell beside it, and an Alpine Linux sandbox with `apk`, git, Python and Node.js. Sign in with
+`/login` and use the Claude plan you already pay for. It is the iOS port of
 [Cinder Lite for Android](../android/), with the same tabs, keys, menu and `phone` command.
+
+iOS is the slower of the two: it runs the sandbox in an emulator (below), and you build and
+sideload the app yourself. It has no Offline Model, so it needs a connection.
 
 Cinder Lite is by Matt Hahnfeld: https://github.com/hahnfeld/cinder-lite
 
-> Unofficial and unaffiliated with Anthropic. Sideload only. iPhone/iPad, iOS 16+.
+> Independent: not affiliated with or endorsed by Anthropic. Sideload only. iPhone/iPad, iOS 16+.
 
 ## What it is (and what it isn't)
 

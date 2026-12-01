@@ -3,10 +3,11 @@
 **Claude Code with no laptop, and the internet optional.**
 
 You're in seat 23C, or on a layover, or on a train with one bar of signal, and the laptop is at
-home. This app puts the real Claude Code on your Android phone: the same program you'd run on a
-laptop, in a small Linux system of its own. Ask it to fix a bug, write a script, sort out files or
-build an app, from wherever you're sitting. And on a phone that supports it, an experimental
-add-on keeps it going in airplane mode, on the phone's own built-in model.
+home. This app installs the real Claude Code CLI on your Android phone and runs it there, in a small
+Linux system of its own. Sign in with `/login` and use the Claude plan you already pay for: no API
+key, no per-token billing. Ask it to fix a bug, write a script, sort out files or build an app,
+from wherever you're sitting. And on a phone that supports it, an experimental add-on keeps it going
+in airplane mode, on the phone's own built-in model.
 
 ## Why I built this
 
@@ -16,18 +17,25 @@ anyway.
 
 ## What you get
 
-- **The real Claude Code.** Anthropic's own Claude Code, unmodified, running natively on Android
-  in a real Linux system. Its own screen, tools, slash commands and `/login`, as on a laptop, kept
-  up to date with its own `claude update` once a day. A second tab is a plain shell with git,
-  Python and Node.js.
+- **A real install, on the phone itself.** Anthropic's own Claude Code CLI, unmodified, running
+  natively on Android in a real Linux system. Not a remote control for a session on another
+  computer, not a chat app that calls the API, not a copy. Its own screen, tools, slash commands
+  and `/login`, as on a laptop, kept up to date with its own `claude update` once a day. A second
+  tab is a plain shell with git, Python and Node.js.
+- **Your own Claude plan.** Because it's the real Claude Code, you sign in exactly as on a laptop
+  and use your Pro, Max, Ultra, Team or Enterprise plan's included usage, within its limits. No API
+  key, no paying per token. An API key works too, if that's what you have.
 - **Light and simple.** The Android app is about 6 MB. It's a terminal and a small Alpine Linux,
   and nothing else: a handful of Kotlin files, no accounts, no analytics, no servers of its own.
 - **Made for a phone.** Pinch to make the text bigger or smaller. Tap to bring up the keyboard.
   Long-press to select and copy. A row of keys phones lack (esc, tab, ctrl, arrows), a microphone
   key for voice typing, and autocorrect for what you type to Claude.
 - **Keeps going in your pocket.** Claude keeps working when you switch apps, and the phone tells
-  you when it needs you or has finished.
+  you when it needs you, or when a long turn is done.
 - **Works offline, on some phones.** See Offline Model below.
+
+This list is the Android app. The iOS version has the same Claude Code, tabs and keys, with the
+differences under [Platforms](#platforms).
 
 ## Add-ons
 
@@ -37,7 +45,7 @@ turn it on in ⋮ → **Settings** → **Add-ons** on Android, ⋮ → **Modules
 | Add-on | What Claude can do | Android | iOS |
 |---|---|---|---|
 | **Phone Use** | Use apps on the phone for you: open, read, tap, type, scroll | Through [Shizuku](https://shizuku.rikka.app), on a separate screen in a small floating window, plus adb-shell commands | Through [iCTRL](https://github.com/OpenMinis/iCTRL), on your real screen |
-| **App Development** | Build and install Android apps on the phone, and take existing ones apart | JDK, aapt2, d8, apksigner, apktool, jadx | — |
+| **App Development** | Build Android apps on the phone, ready to install, and take existing ones apart | JDK, aapt2, d8, apksigner, apktool, jadx | — |
 | **Offline Model** (experimental) | Keep working with no internet, on the phone's own model | Gemini Nano through Android's AICore, on phones that have it | — |
 
 **About Offline Model.** It is not Claude. With no connection, Claude Code runs on the phone's own
@@ -52,24 +60,24 @@ again; you can keep its downloads for next time or delete them.
 
 ## What you need
 
-- A Claude account: a Claude subscription (Pro, Max, Team or Enterprise, for example), or an
-  Anthropic API key. Claude Code's other supported providers (Amazon Bedrock, Google Vertex AI,
+- A Claude plan that includes Claude Code (Pro, Max, Ultra, Team or Enterprise), or a Claude
+  Console account or API key. Claude Code's cloud providers (Amazon Bedrock, Google Cloud,
   Microsoft Foundry) work too, set up as on any computer.
 - An arm64 phone on Android 11 or later. Or an iPhone or iPad on iOS 16 or later, with the
   differences below.
-- About 500 MB free once set up, and Wi-Fi for the first run.
+- About 500 MB free once set up. Wi-Fi is best for the first run, a ~240 MB download.
 
 ## Your own account, nothing in between
 
 The app doesn't contain Claude Code. On first run it asks, then downloads Anthropic's own release
 from npm, checks it against the hash npm publishes, and lets Claude Code's own installer set it up.
 It isn't changed in any way. You sign in with your own Claude account through Claude Code's own
-`/login`, in your phone's browser. Nothing is proxied or shared, and there's no server of ours in
-between.
+`/login`, in your phone's browser. Your sign-in and your requests to Claude go straight from Claude
+Code to Anthropic: nothing is proxied or shared, and there's no server of ours in between.
 
 Anthropic's [published conditions](https://code.claude.com/docs/en/legal-and-compliance) for
-products that run Claude Code are that the binary is not modified and that each user signs in with
-their own account. Both hold here. The same page says its rules on subscription sign-in don't
+products that run Claude Code include that the binary is not modified and that each user signs in
+with their own account. Both hold here. The same page says its rules on subscription sign-in don't
 prevent "an end user from signing in to the unmodified Claude Code binary with their own Claude
 subscription."
 
