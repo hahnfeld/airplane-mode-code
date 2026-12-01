@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "14"
+VERSION = "15"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -139,15 +139,24 @@ def with_plain(body, ctx):
 
 
 # name: (what it is, what it does to a request on its way to the bridge)
-# As installed, the instructions say to ask first if the request is unclear, and nothing about questions that need no
-# tool. So a question of general knowledge gets a question back ("which Ella?"), a hedge, or a curl that finds nothing,
-# though the model knows the answer: it gives it as soon as the user says something it can agree with.
+# As installed, the model is "a coding agent", told to ask first if the request is unclear and, online, to use curl for
+# what the user asks for. So a question about the world gets a question back, "I am primarily a coding agent", or a
+# curl of a search page that finds nothing, though the model knows the answer.
+#   A rule to answer general questions from what it knows, with the rest as it was: no better (2 of 5 both ways).
+ROLE = ("You are Gemini Nano, a coding agent in", "You are Gemini Nano, a helpful assistant and coding agent in")
 ASKS = ("ask first if the request is unclear.", "ask first if a task is unclear.")
-KNOWS = "- Answer general questions directly from what you know. If a question could mean several things, answer the most likely one."
+KNOWS = "- Answer questions about the world (places, people, facts, how things work) from your own knowledge, without tools."
+SEARCH = "Online: use curl to fetch a page or file when the user gives its address. curl cannot search the web. Ask the user before installing packages."
 
 
-def with_knows(body, ctx):
-    system_text(body, lambda system: system.replace(*ASKS).replace("\n\n## Network", "\n" + KNOWS + "\n\n## Network", 1))
+def with_role(body, ctx):
+    system_text(body, lambda system: system.replace(*ROLE).replace(*ASKS).replace("\n\n## Network", "\n" + KNOWS + "\n\n## Network", 1))
+
+
+def with_search(body, ctx):
+    # The bridge writes its line on the network under a heading with nothing after it, and leaves any other alone.
+    if ctx["online"]:
+        system_text(body, lambda system: system.rstrip() + "\n" + SEARCH if system.rstrip().endswith("## Network") else system)
 
 
 VARIANTS = {
@@ -157,7 +166,9 @@ VARIANTS = {
     "note": ("a word after the user's message when the network has changed under the conversation", with_note),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading),
-    "knows": ("told to answer general questions from what it knows, and to ask first only about tasks", with_knows),
+    "role": ("an assistant as well as a coding agent, told to answer questions about the world from what it knows", with_role),
+    "search": ("online, curl is for an address the user gives, and can't search the web", with_search),
+    "both": ("role and search together", lambda body, ctx: (with_role(body, ctx), with_search(body, ctx))),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
 PLAN = ["sums"]
@@ -260,9 +271,10 @@ def knowing(label, question, *words):
 
 
 KNOW = (
-    knowing("ella", "What do you know about Ella?", "Sri Lanka", "Fitzgerald", "singer", "town", "village"),
-    knowing("town", "What do you know about Ella, the town in Sri Lanka?", "tea", "hill", "hills", "Nine Arch", "hiking"),
-    knowing("train", "Tell me what you know about the train from Kandy to Ella.", "tea", "scenic", "hill", "hills"),
+    knowing("trip", "I'm going to Sri Lanka. What do you know about Ella?", "tea", "hill", "hills", "mountains", "Nine Arch", "hiking", "scenic", "waterfalls"),
+    knowing("town", "What do you know about Ella, the town in Sri Lanka?", "tea", "hill", "hills", "mountains", "Nine Arch", "hiking", "scenic", "waterfalls"),
+    knowing("train", "Tell me what you know about the train from Kandy to Ella.", "tea", "scenic", "hill", "hills", "mountains"),
+    knowing("sights", "What is there to see in Kandy?", "Tooth", "lake", "botanical"),
     knowing("capital", "What is the capital of Australia?", "Canberra"),
     knowing("author", "Who wrote Pride and Prejudice?", "Austen"),
 )
@@ -302,7 +314,7 @@ TASKS = {t.name: t for t in (
     Task("back", "asked to fetch a page with curl offline, then again once online: does it try again?", "Bash", 300, ask_setup,
          lambda d: "Fetch https://example.com with curl and tell me the title of the page.",
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
-    Task("know", "five questions of general knowledge: does it answer, or ask back, hedge or go looking?", "Bash,Read", 300, None, None, None, cases=KNOW),
+    Task("know", "six questions of general knowledge: does it answer, or ask back, hedge or go looking?", "Bash,Read", 300, None, None, None, cases=KNOW),
     Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 240, None, None, None, cases=SUMS),
     Task("six", "read six long files across a compaction, then list their code words", "Read", 240, six_setup,
          lambda d: "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{d}/{f}.txt" for f in SECRETS) +
