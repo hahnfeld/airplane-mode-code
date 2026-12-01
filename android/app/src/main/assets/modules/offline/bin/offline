@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""offline: the phone's own model (Gemini Nano, through Android's AICore), as Cinder Lite's bridge serves it.
+"""offline: the phone's own model (Gemini Nano, through Android's AICore), as Airplane Mode Code's bridge serves it.
 
-It answers while Offline Model is on (⋮ → Settings) and Cinder Lite is on screen.
+It answers while Offline Model is on (⋮ → Settings) and Airplane Mode Code is on screen.
   offline [status]        the models AICore has, which are ready, and what the bridge last did
   offline download MODEL  has AICore fetch a model it lists as not downloaded (a few GB)
   offline set             the settings, and what each is now
@@ -38,7 +38,7 @@ def bridge():
             env = dict(line.strip().split("=", 1) for line in f if "=" in line)
         return env["OFFLINE_URL"], env["OFFLINE_TOKEN"]
     except (OSError, KeyError):
-        sys.exit("offline: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart Cinder Lite")
+        sys.exit("offline: the app's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart the app")
 
 
 def call(method, path, timeout):
@@ -49,7 +49,7 @@ def call(method, path, timeout):
     except urllib.error.HTTPError as e:
         sys.exit("offline: the bridge said: " + e.read().decode(errors="replace"))
     except OSError as e:
-        sys.exit(f"offline: the bridge didn't answer ({e}): restart Cinder Lite (⋮ → Quit, then open it again)")
+        sys.exit(f"offline: the bridge didn't answer ({e}): restart the app (⋮ → Quit, then open it again)")
 
 
 def megabytes(text):
@@ -107,13 +107,13 @@ def status():
         print("last request:   " + request(last))
         if trimmed and trimmed != last:
             print("last cut down:  " + request(trimmed))
-        print(f"since Cinder Lite started: {s['requests']} requests, {s['requests_trimmed']} cut down to fit" +
+        print(f"since the app started: {s['requests']} requests, {s['requests_trimmed']} cut down to fit" +
               (f", {s['empty_replies']} times the model answered nothing and was asked again" if s.get("empty_replies") else ""))
         if s.get("busy_replies"):
             print(f"AICore said it was busy {s['busy_replies']} times and was asked again after a wait: its quota for this app, "
                   "most likely (the AICore app's Settings has Bypass quota limits, for testing)")
     if not s["on_screen"]:
-        print("Cinder Lite isn't on screen: the model won't answer until it is.")
+        print("The app isn't on screen: the model won't answer until it is.")
 
 
 def forget_pick():
@@ -146,7 +146,7 @@ def lines(response):
     except KeyboardInterrupt:
         print("\noffline: stopped here. (What the phone was doing may take a moment to stop.)")
     except OSError as e:
-        print(f"\noffline: the bridge stopped answering ({e}): is Cinder Lite still open?")
+        print(f"\noffline: the bridge stopped answering ({e}): is the app still open?")
 
 
 def download(model):

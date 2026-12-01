@@ -13,7 +13,7 @@ import app.airplanemodecode.module.offline.OfflineModel
 import app.airplanemodecode.module.phone.PhoneUse
 
 /**
- * An optional part of Cinder Lite, off until the user turns it on in ⋮ → Settings. The base app runs
+ * An optional part of Airplane Mode Code, off until the user turns it on in ⋮ → Settings. The base app runs
  * Claude Code; a module adds one kind of reach on top: Phone Use, App Development, Offline Model.
  *
  * Each one is a package under app/airplanemodecode/module/ plus a folder under assets/modules/<id>/:

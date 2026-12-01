@@ -56,7 +56,7 @@ object ShizukuBridge {
     private const val TAG = "rish"
     private const val REQUEST = 7
     private const val NO_FOCUS = "(no text field had focus, so the text may have gone nowhere: click the field first)\n"
-    private const val NO_ACCESSIBILITY = "Claude can't read the phone screen: \"Cinder Lite phone screen\" is off in " +
+    private const val NO_ACCESSIBILITY = "Claude can't read the phone screen: \"Airplane Mode Code phone screen\" is off in " +
         "Android's Accessibility settings. The user has been told how to turn it on (phone setup opens the page). " +
         "Until then use phone shot and phone tap."
 
@@ -291,7 +291,7 @@ object ShizukuBridge {
                         .putExtra(PhoneScreenActivity.EXTRA_FROM_TERMINAL, MainActivity.visible)
                         .putExtra(PhoneScreenActivity.EXTRA_LANDSCAPE, landscape))
                     until(10_000) { PhoneScreenActivity.failure?.let { error(it) }; live() != null }
-                    live() ?: error("Android didn't open the phone screen. Open Cinder Lite and try again.")
+                    live() ?: error("Android didn't open the phone screen. Open Airplane Mode Code and try again.")
                 }
                 print("phone screen open: display ${screen.displayId}, ${screen.spec.width}x${screen.spec.height}\n")
                 if (PhoneAccessibility.instance == null) { remind(ctx); print("Note: $NO_ACCESSIBILITY\n") }
@@ -301,7 +301,7 @@ object ShizukuBridge {
             "shot" -> out.write(screen().shot())
             "setup" -> {
                 PhoneAccessibility.openSettings(ctx)
-                print("Opened Accessibility settings on the phone. Turn on \"Cinder Lite phone screen\". If " +
+                print("Opened Accessibility settings on the phone. Turn on \"Airplane Mode Code phone screen\". If " +
                     "Android says it's a restricted setting: App info → ⋮ → Allow restricted settings, then try again.\n")
             }
             "ui" -> { val id = screen().displayId; print(a11y().ui(id)) }
@@ -362,7 +362,7 @@ object ShizukuBridge {
             }
             "open" -> {
                 val pkg = packageFor(ctx, arg(1))
-                check(pkg != ctx.packageName) { "that's Cinder Lite itself, which stays on the user's screen" }
+                check(pkg != ctx.packageName) { "that's Airplane Mode Code itself, which stays on the user's screen" }
                 act(quiet = 600, longest = 5000) { open(ctx, it.displayId, pkg) }
             }
             "close" -> { val pkg = packageFor(ctx, arg(1)); act { close(ctx, it.displayId, pkg) } }
@@ -466,7 +466,7 @@ object ShizukuBridge {
         if (now - reminded < 60_000) return
         reminded = now
         // A toast shows two lines at most.
-        val text = "Claude needs Settings → Accessibility → Cinder Lite phone screen turned on"
+        val text = "Claude needs Settings → Accessibility → Airplane Mode Code phone screen turned on"
         main.post { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
     }
 
@@ -476,17 +476,17 @@ object ShizukuBridge {
     /** The bound [ShellService], binding it (and asking for Shizuku permission) if needed. */
     private fun connect(ctx: Context): IShellService {
         synchronized(binding) {
-            check(server != null) { "Phone Use is off. Turn it on in Cinder Lite: ⋮ → Settings → Phone Use" }
+            check(server != null) { "Phone Use is off. Turn it on in Airplane Mode Code: ⋮ → Settings → Phone Use" }
             // Shizuku hands its connection to an app when the app comes to the front, so after Shizuku
-            // starts, Cinder Lite picks it up once the user switches away and back.
+            // starts, Airplane Mode Code picks it up once the user switches away and back.
             if (!isRunning()) error("Shizuku isn't running. Start it in the Shizuku app. If it's already running, " +
-                "switch to another app and back to Cinder Lite.")
+                "switch to another app and back to Airplane Mode Code.")
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                 val answered = CountDownLatch(1)
                 var granted = false
                 val listener = requestPermission { granted = it; answered.countDown() }
                 if (!answered.await(60, TimeUnit.SECONDS)) Shizuku.removeRequestPermissionResultListener(listener)
-                if (!granted) error("Shizuku permission wasn't granted. Allow Cinder Lite in the Shizuku app.")
+                if (!granted) error("Shizuku permission wasn't granted. Allow Airplane Mode Code in the Shizuku app.")
             }
             connected()?.let { return it }
 

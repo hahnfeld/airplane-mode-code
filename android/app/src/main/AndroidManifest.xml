@@ -23,6 +23,7 @@
              terminal (SIGWINCH) instead of recreating the activity. -->
         <activity
             android:name=".MainActivity"
+            android:label="${launcherLabel}"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection"
@@ -63,7 +64,7 @@
             android:name=".module.phone.PhoneAccessibility"
             android:enabled="false"
             android:exported="true"
-            android:label="Cinder Lite phone screen"
+            android:label="Airplane Mode Code phone screen"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

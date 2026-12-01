@@ -1,6 +1,6 @@
-name: CinderLite
+name: AirplaneModeCode
 options:
-  bundleIdPrefix: app.cinderlite
+  bundleIdPrefix: app.airplanemodecode
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -15,22 +15,22 @@ projectReferences:
   libarchive:
     path: ish-AOK/deps/libarchive.xcodeproj
 targets:
-  CinderLite:
+  AirplaneModeCode:
     type: application
     platform: iOS
     sources:
-      - path: CinderLite/App
-      - path: CinderLite/Engine
+      - path: AirplaneModeCode/App
+      - path: AirplaneModeCode/Engine
       - path: ish-AOK/tools/fakefs.c
-      - path: CinderLite/Resources
+      - path: AirplaneModeCode/Resources
         buildPhase: resources
       # The guest's helpers (bin/, libexec/, and each module's under modules/<id>/), copied into the
       # sandbox at every launch: a folder reference, so the bundle keeps the directories.
-      - path: CinderLite/Guest
+      - path: AirplaneModeCode/Guest
         type: folder
         buildPhase: resources
       # Licenses and notices, inside the app as the GPL asks (a folder: "Licenses" in the bundle).
-      - path: CinderLite/Licenses
+      - path: AirplaneModeCode/Licenses
         type: folder
         buildPhase: resources
       - path: ish-AOK/deps/libapps/hterm/dist/js/hterm_all.js
@@ -49,11 +49,11 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.cinderlite.ios
-        PRODUCT_NAME: CinderLite
-        INFOPLIST_FILE: CinderLite/Info.plist
-        CODE_SIGN_ENTITLEMENTS: CinderLite/CinderLite.entitlements
-        SWIFT_OBJC_BRIDGING_HEADER: CinderLite/App/CinderLite-Bridging-Header.h
+        PRODUCT_BUNDLE_IDENTIFIER: app.airplanemodecode.ios
+        PRODUCT_NAME: AirplaneModeCode
+        INFOPLIST_FILE: AirplaneModeCode/Info.plist
+        CODE_SIGN_ENTITLEMENTS: AirplaneModeCode/App.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: AirplaneModeCode/App/Bridging-Header.h
         TARGETED_DEVICE_FAMILY: "1,2"
         ARCHS: arm64
         ONLY_ACTIVE_ARCH: YES
@@ -63,7 +63,7 @@ targets:
         HEADER_SEARCH_PATHS:
           - $(ISH)
           - $(ISH)/deps/libarchive/libarchive
-          - $(PROJECT_DIR)/CinderLite/Engine
+          - $(PROJECT_DIR)/AirplaneModeCode/Engine
         LIBRARY_SEARCH_PATHS:
           - $(ENGINE)
         OTHER_LDFLAGS:

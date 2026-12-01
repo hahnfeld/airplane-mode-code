@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """offline-lab: tries changes to what the phone's model is given, without a new APK.
 
-Run it in Cinder Lite's Shell tab, with the Offline Model add-on on, and stay on Cinder Lite:
+Run it in the app's Shell tab, with the Offline Model add-on on, and stay in the app:
   python3 /sdcard/Download/offline-lab.py                 the plan below (DEFAULT and PLAN)
   python3 /sdcard/Download/offline-lab.py list            the ways of doing it and the tasks there are
   python3 /sdcard/Download/offline-lab.py baseline plain tasks=sums,six reps=2
 
 How: Claude Code is started as claude-offline starts it, but pointed at a small proxy in this script,
-which passes each request on to Cinder Lite's bridge after changing it the way the variant says: what
+which passes each request on to Airplane Mode Code's bridge after changing it the way the variant says: what
 the Read tool gives back, a line after calls that fail, a word on the network, the heading on a summary.
 Nothing on the phone is changed or kept: a variant that does well is then built into the app, and one
 that doesn't is forgotten. "baseline" changes nothing, so it is the app as installed.
@@ -293,7 +293,7 @@ def bridge():
             env = dict(line.strip().split("=", 1) for line in f if "=" in line)
         return env["OFFLINE_URL"], env["OFFLINE_TOKEN"]
     except (OSError, KeyError):
-        sys.exit("offline-lab: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart Cinder Lite")
+        sys.exit("offline-lab: the app's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart the app")
 
 
 def status():
@@ -574,10 +574,10 @@ def main():
         say("STOPPED  the model a session would start on isn't ready: see offline status")
         return 1
     if not s["on_screen"]:
-        say("STOPPED  Cinder Lite isn't on screen, so the model won't answer: run this from the Shell tab and stay on it")
+        say("STOPPED  the app isn't on screen, so the model won't answer: run this from the Shell tab and stay on it")
         return 1
     say(f"Model: {model['label']} ({model['id']}); the phone is {'online' if s['online'] else 'offline'}")
-    say(f"Plan: {', '.join(variants)}; tasks {', '.join(tasks)}; {(str(asked) + ' time' + ('' if asked == 1 else 's') + ' each') if asked else 'once each, and each way of putting it once where a task has several'}. Stay on Cinder Lite until it says Done.")
+    say(f"Plan: {', '.join(variants)}; tasks {', '.join(tasks)}; {(str(asked) + ' time' + ('' if asked == 1 else 's') + ' each') if asked else 'once each, and each way of putting it once where a task has several'}. Stay in the app until it says Done.")
     for name in variants:
         say(f"  {name}: {VARIANTS[name][0]}")
     count = sum(times(TASKS[t]) for t in tasks) * len(variants)
@@ -590,7 +590,7 @@ def main():
     command = launcher(server.server_address[1])
     acted = [t for t in tasks if len(TASKS[t].online) > 1]
     if acted and "online" not in s.get("lab", []):
-        say(f"(left out: {', '.join(acted)}. This Cinder Lite can't be told the phone is offline when it isn't: its offline status lists no \"online\" among what a request may say for itself. Update the app.)")
+        say(f"(left out: {', '.join(acted)}. This version of the app can't be told the phone is offline when it isn't: its offline status lists no \"online\" among what a request may say for itself. Update the app.)")
         tasks = [t for t in tasks if t not in acted]
         if not tasks:
             say("STOPPED  no task is left to run")

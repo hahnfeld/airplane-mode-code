@@ -21,6 +21,9 @@ android {
         // A second install (a test build beside the real one) can carry its own name on the home screen:
         // `app.appName=Airplane Mode Code Test` in local.properties, with its own app.applicationId.
         manifestPlaceholders["appName"] = localProperties.getProperty("app.appName") ?: "Airplane Mode Code"
+        // The label under the home-screen icon: short enough that launchers don't cut it ("Airplane Mode…").
+        // The full name stays the app's own (app info, Settings). A test build's app.appName is used for both.
+        manifestPlaceholders["launcherLabel"] = localProperties.getProperty("app.appName") ?: "Air Mode Code"
         minSdk = 30
         // Deliberately 28: apps targeting API 29+ cannot exec binaries out of their own
         // writable data directory, which is exactly what the sandbox needs to do. Termux

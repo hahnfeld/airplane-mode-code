@@ -34,8 +34,8 @@ object PhoneUse : Module {
         Step.ask("Start Shizuku", "Open Shizuku", "Its app walks you through it. Then come back.",
             help = "Says it's running already? Start it again anyway.",
             done = { ShizukuBridge.isInstalled(ctx) && ShizukuBridge.isRunning() }) { ShizukuBridge.open(it) },
-        Step.ask("Allow Cinder Lite in Shizuku", "Allow",
-            help = "Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Cinder Lite in Shizuku.",
+        Step.ask("Allow Airplane Mode Code in Shizuku", "Allow",
+            help = "Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Airplane Mode Code in Shizuku.",
             done = { ShizukuBridge.hasPermission() }) {
             if (ShizukuBridge.unanswered()) {
                 ShizukuBridge.open(it)
@@ -43,8 +43,8 @@ object PhoneUse : Module {
             }
             if (ShizukuBridge.askable()) ShizukuBridge.requestPermission { MainActivity.recheck() } else ShizukuBridge.open(it)
         },
-        Step.ask("Turn on phone screen access", "Open Settings", "Turn on \"Cinder Lite phone screen\"",
-            help = "\"Restricted setting\"? Settings → Apps → Cinder Lite → ⋮ → Allow restricted settings.",
+        Step.ask("Turn on phone screen access", "Open Settings", "Turn on \"Airplane Mode Code phone screen\"",
+            help = "\"Restricted setting\"? Settings → Apps → Airplane Mode Code → ⋮ → Allow restricted settings.",
             done = { PhoneAccessibility.instance != null }) { PhoneAccessibility.openSettings(it) },
     )
 

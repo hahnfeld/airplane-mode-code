@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """rish: run a command with adb-shell privileges through Shizuku.
 
-Cinder Lite relays it to the Shizuku app while Phone Use is on (⋮ → Settings).
+Airplane Mode Code relays it to the Shizuku app while Phone Use is on (⋮ → Settings).
   rish                  interactive shell (line-based, no tty)
   rish -c 'command'     run one command
   rish command args...  the same, joined with spaces
@@ -30,14 +30,14 @@ def main():
     try:
         sock.connect("/usr/local/libexec/rish.sock")
     except OSError:
-        sys.stderr.write(me + ": Cinder Lite isn't relaying to Shizuku: Phone Use is off (⋮ → Settings), "
-                         "or Cinder Lite isn't running\n")
+        sys.stderr.write(me + ": Airplane Mode Code isn't relaying to Shizuku: Phone Use is off (⋮ → Settings), "
+                         "or the app isn't running\n")
         return 1
-    # Only Cinder Lite itself (the same uid as this sandbox) may answer: it receives the command and
+    # Only Airplane Mode Code itself (the same uid as this sandbox) may answer: it receives the command and
     # our output streams. Under sudo's fake root our own uid reads as 0, so there's nothing to compare.
     server_uid = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
     if os.getuid() != 0 and server_uid != os.getuid():
-        sys.stderr.write(me + ": refusing a socket that isn't Cinder Lite's\n")
+        sys.stderr.write(me + ": refusing a socket that isn't Airplane Mode Code's\n")
         return 1
 
     lock = threading.Lock()
@@ -85,7 +85,7 @@ def main():
     while not reply.endswith(b"\n"):
         data = sock.recv(4096)
         if not data:
-            sys.stderr.write(me + ": lost the connection to Cinder Lite\n")
+            sys.stderr.write(me + ": lost the connection to the app\n")
             return 1
         reply += data
     line = reply.decode().strip()

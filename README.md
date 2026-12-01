@@ -1,4 +1,4 @@
-# Cinder Lite
+# Airplane Mode Code
 
 **Claude Code with no laptop, and the internet optional.**
 
@@ -11,7 +11,10 @@ nothing per token. An add-on keeps Claude Code working with no internet, on Andr
 phones that have Google's AICore: Google Pixel 9 and later, Samsung Galaxy S25 and later, and
 recent flagship phones from OnePlus, Xiaomi, OPPO, vivo, Honor and Motorola.
 
-I used to work for an airline, and I built this app for people who travel.
+I used to work for an airline, and I built this app for people who travel. The name says what it
+is for: using Claude Code on flights, and in other places, without a laptop.
+
+This is an independent project. It is not affiliated with or endorsed by Anthropic.
 
 ## What you get
 
@@ -113,7 +116,7 @@ sideload it yourself. To sideload an app means to install it from outside the ap
 |---|---|---|
 | Runs on | Android 11+, arm64 | iOS 16+, iPhone and iPad |
 | Sandbox | Alpine under proot, at native speed | Alpine in iSH-AOK's emulator, which is slower: iOS allows no JIT |
-| Install | The APK from [Releases](https://github.com/hahnfeld/cinder-lite/releases) | Build the IPA and sideload it (SideStore or AltStore) |
+| Install | The APK from [Releases](https://github.com/hahnfeld/airplane-mode-code/releases) | Build the IPA and sideload it (SideStore or AltStore) |
 | App size | about 6 MB | about 8 MB |
 | License | MIT (the APK also carries Google's ML Kit library, for the optional Offline Model, under Google's own terms) | GPL-3.0 (iSH-AOK is GPL) |
 
@@ -125,7 +128,7 @@ the phone.
 Do this on Wi-Fi, before you travel.
 
 1. On your phone, download the APK from
-   [Releases](https://github.com/hahnfeld/cinder-lite/releases). An APK is an Android app file.
+   [Releases](https://github.com/hahnfeld/airplane-mode-code/releases). An APK is an Android app file.
 2. Open the file. Allow your browser or file app to install apps. Then install.
 3. Open the app, and allow access to your files.
 4. Tap **Download** to get Claude Code.
@@ -138,7 +141,7 @@ installing, using the app, each add-on, safety and building.
 
 ## Credits and license
 
-Cinder Lite is by Matt Hahnfeld. It is a fork of
+Airplane Mode Code is by Matt Hahnfeld. It is a fork of
 [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator. (A fork is a project that
 starts from a copy of another project.) Cinder found out how to run Claude Code on Alpine Linux on a
 phone. This app is built on that work.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """offline check: proves the Offline Model add-on on this phone, with the phone's own model.
 
-Run it in the Shell tab and stay on Cinder Lite: the model only answers while the app is on screen.
+Run it in the Shell tab and stay in the app: the model only answers while the app is on screen.
   offline check           every check, on the model a session would start on
   offline check MODEL     on another model, by its name in offline status (fast-preview…)
   offline check quick     without the two slowest (the over-full summary, Claude Code's own compaction): a minute or two
@@ -76,7 +76,7 @@ def bridge():
             env = dict(line.strip().split("=", 1) for line in f if "=" in line)
         return env["OFFLINE_URL"], env["OFFLINE_TOKEN"]
     except (OSError, KeyError):
-        sys.exit("offline check: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart Cinder Lite")
+        sys.exit("offline check: the app's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart the app")
 
 
 def status():
@@ -237,7 +237,7 @@ def main():
         mark("FAIL", "the check couldn't go on", f"{e.cmd[0]} didn't finish in {e.timeout:.0f} s")
     except (OSError, http.client.HTTPException, ValueError, KeyError) as e:
         # The bridge stopped answering, or answered something this can't read: the app was closed or restarted, most likely.
-        mark("FAIL", "the check couldn't go on", f"{type(e).__name__}: {e}. Is Cinder Lite still open, with Offline Model on?")
+        mark("FAIL", "the check couldn't go on", f"{type(e).__name__}: {e}. Is the app still open, with Offline Model on?")
     return finish()
 
 
@@ -250,7 +250,7 @@ def run(quick, wanted):
         report = None
     ready = [m for m in s["models"] if m["status"] == "ready"]
     model = next((m for m in ready if wanted in (m["word"], m["id"])), None) if wanted else next((m for m in ready if m["id"] == s["configured"]), None)
-    say("Cinder Lite offline check, " + time.strftime("%Y-%m-%d %H:%M"))
+    say("Airplane Mode Code offline check, " + time.strftime("%Y-%m-%d %H:%M"))
     for line in s.get("environment", []):
         say(line)
     if not model:
@@ -261,9 +261,9 @@ def run(quick, wanted):
     changed = [f"{k} {s['settings'][k]}" for k in s.get("settings_set", []) if k in s["settings"]]
     say("Settings: " + (", ".join(changed) + " (the rest at their defaults)" if changed else "all at their defaults"))
     if not s["on_screen"]:
-        mark("FAIL", "Cinder Lite isn't on screen, so the model won't answer", "run this from the Shell tab and stay on it")
+        mark("FAIL", "the app isn't on screen, so the model won't answer", "run this from the Shell tab and stay on it")
         return finish()
-    say(f"This takes {'a minute or two' if quick else 'several minutes'}. Stay on Cinder Lite until it says Done.")
+    say(f"This takes {'a minute or two' if quick else 'several minutes'}. Stay in the app until it says Done.")
     name = model["id"]
     word = model["word"]
 
@@ -321,7 +321,7 @@ def run(quick, wanted):
 
     # ---------------- A: the bridge and the model
     say("\nA. The bridge and the model")
-    # ML Kit reports its use to Google with whatever uploaders the installed app's manifest lists: Cinder Lite's takes them out.
+    # ML Kit reports its use to Google with whatever uploaders the installed app's manifest lists: Airplane Mode Code's takes them out.
     reporters = s.get("reporters")
     check("ML Kit's usage reports to Google are off", reporters == [],
           "the app has nothing to send them with" if reporters == [] else ("the app can't say" if reporters is None else "sent with " + ", ".join(reporters)))

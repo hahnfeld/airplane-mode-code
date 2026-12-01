@@ -1,6 +1,6 @@
 #!/bin/sh
 # claude-offline: Claude Code on the phone's own model (Gemini Nano, through Android's AICore). No
-# network and no Claude account: Cinder Lite answers Anthropic's API on this phone (the Offline Model
+# network and no Claude account: Airplane Mode Code answers Anthropic's API on this phone (the Offline Model
 # module's bridge) and this points Claude Code at it, the way it's pointed at any gateway.
 #   claude-offline [model] [claude's own arguments…]
 # A first word that names one of AICore's models picks it (offline status lists them: full,
@@ -17,7 +17,7 @@ case "$1" in
   -h|--help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;;
 esac
 if [ ! -r "$bridge" ]; then
-  echo "$me: Cinder Lite's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart Cinder Lite" >&2
+  echo "$me: the app's bridge isn't running: turn on Offline Model (⋮ → Settings), or restart the app" >&2
   exit $could_not_start
 fi
 . "$bridge"
@@ -29,11 +29,11 @@ status=$(curl -fsS -m 60 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL
 case $? in
   0) ;;
   28) echo "$me: Android's AICore took over a minute to say which models it has. Try again." >&2; exit $could_not_start ;;
-  22) echo "$me: the bridge turned the request down: restart Cinder Lite (⋮ → Quit, then open it again)" >&2; exit $could_not_start ;;
-  *) echo "$me: the bridge didn't answer: restart Cinder Lite (⋮ → Quit, then open it again)" >&2; exit $could_not_start ;;
+  22) echo "$me: the bridge turned the request down: restart the app (⋮ → Quit, then open it again)" >&2; exit $could_not_start ;;
+  *) echo "$me: the bridge didn't answer: restart the app (⋮ → Quit, then open it again)" >&2; exit $could_not_start ;;
 esac
 if ! printf %s "$status" | jq -e '.models | type == "array"' >/dev/null 2>&1; then
-  echo "$me: what answered wasn't the bridge: restart Cinder Lite (⋮ → Quit, then open it again)" >&2
+  echo "$me: what answered wasn't the bridge: restart the app (⋮ → Quit, then open it again)" >&2
   exit $could_not_start
 fi
 # Settings and history of its own, apart from Claude's. /model saves a pick as "opus", "sonnet" or
@@ -119,7 +119,7 @@ settings=$(jq -c --argjson ready "$(printf %s "$status" | jq -c '[.models[] | se
      [{matcher: "Bash", hooks: [{type: "command", command: "sh /usr/local/libexec/offline-guard"}]}])' \
   /usr/local/libexec/app-settings.json)
 if [ -z "$settings" ]; then
-  echo "$me: couldn't read the Claude tab's settings (/usr/local/libexec/app-settings.json): restart Cinder Lite" >&2
+  echo "$me: couldn't read the Claude tab's settings (/usr/local/libexec/app-settings.json): restart the app" >&2
   exit $could_not_start
 fi
 # The context Claude Code works within is the model's own, so that what it shows of it is true, and it
@@ -134,7 +134,7 @@ export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$limit" CLAUDE_CODE_MAX_OUTPUT_TOKENS=204
 # Nothing but the bridge: no update check, telemetry or feature flags (there's no network to reach them),
 # and none of Anthropic's experimental extras, which the bridge would only drop.
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1
-# A long prompt takes the phone a while to read, and the model waits while Cinder Lite is off screen.
+# A long prompt takes the phone a while to read, and the model waits while Airplane Mode Code is off screen.
 export API_TIMEOUT_MS=1800000
 
 # What the model is told of where it is. Not the Claude tab's brief: that one is written for Claude, with
@@ -195,7 +195,7 @@ esac
 (curl -s -m 90 -X POST -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/bridge/warm?$model" >/dev/null 2>&1 &)
 
 # (The Claude tab says why it's this and not Claude, CLAUDE_OFFLINE_WHY: no internet, or the user's choice.)
-echo "Claude Code on $label: the phone's own model, not Claude. It only answers while Cinder Lite is on screen."
+echo "Claude Code on $label: the phone's own model, not Claude. It only answers while the app is on screen."
 [ -z "$CLAUDE_OFFLINE_WHY" ] || echo "$CLAUDE_OFFLINE_WHY"
 mkdir -p -m 700 /tmp/cc-socks
 # As the Claude tab starts it (MainActivity.CLAUDE), with only the tools that work offline and that a

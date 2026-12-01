@@ -1,14 +1,4 @@
----
-license: mit
-tags:
-  - android
-  - claude-code
-  - mobile-app
-  - proot
-  - sandbox
----
-
-# Cinder Lite
+# Airplane Mode Code
 
 **Claude Code with no laptop, and the internet optional.**
 
@@ -60,12 +50,11 @@ Motorola. That model is a smaller helper, not Claude.
   Alpine sandbox, the musl binary, the targetSdk 28 trick, and the nested-proot fake root for `apk`.
   It also had a full chat screen of its own. This app is a fork of Cinder: a project that starts
   from a copy of it. It keeps Cinder's sandbox and history (the first 24 commits are Cinder's). In
-  place of Cinder's chat screen, it shows Claude Code's own terminal screen. Its package name is
-  `app.cinderlite`, so you can install it next to the original.
+  place of Cinder's chat screen, it shows Claude Code's own terminal screen.
 
 A sandbox is a small, separate Linux system inside the app. Claude Code and its tools run there.
 
-Cinder Lite is by Matt Hahnfeld: https://github.com/hahnfeld/cinder-lite
+Airplane Mode Code is by Matt Hahnfeld: https://github.com/hahnfeld/airplane-mode-code
 
 *The screen pictures in this guide are illustrations, drawn from the app's own layout, text and
 icons. They are not photos of a phone.*
@@ -74,7 +63,7 @@ icons. They are not photos of a phone.*
 
 ## Installing
 
-1. On the phone, download the APK from [Releases](https://github.com/hahnfeld/cinder-lite/releases).
+1. On the phone, download the APK from [Releases](https://github.com/hahnfeld/airplane-mode-code/releases).
 2. Open the file. Android asks you to allow your browser or file app to install apps. Allow it, then
    install.
 
@@ -100,7 +89,7 @@ runs as a checklist:
 
 1. **Unpack Alpine Linux.**
 2. **Get Claude Code.** The app tells you that Claude Code is Anthropic's software, not part of
-   Cinder Lite. It links to Anthropic's terms. Then it waits for you to tap **Download** (about
+   Airplane Mode Code. It links to Anthropic's terms. Then it waits for you to tap **Download** (about
    240 MB from npm).
 3. **Install the base tools**: bash, git, Python, Node.js and other common tools.
 
@@ -153,7 +142,7 @@ model picker, permission prompts, `/resume` and the slash commands.
   - ⋮, the menu.
 - **Autocorrect** works on what you type to Claude. It is on by default (⋮ → Settings →
   Autocorrect). A terminal receives each key on its own, so the keyboard cannot correct words.
-  So Cinder Lite asks Android's spell checker about each word when you finish it. Then it fixes
+  So Airplane Mode Code asks Android's spell checker about each word when you finish it. Then it fixes
   clear typing mistakes, as Gboard does. Press backspace right after a fix to undo it. Autocorrect
   changes only plain words. It never changes commands, paths or code, and it never works in the
   Shell tab.
@@ -181,9 +170,9 @@ that the phone's fonts lack, such as Claude Code's ⏵⏵ mode marker.
 - **Notifications from Claude.** When the app is not on screen, the phone shows a notification when
   Claude Code needs you (a permission request or a question). It also shows one when a turn of a
   minute or more is finished. These come through Claude Code hooks, passed with `--settings`
-  (`cinder-settings.json`, which sends each event to the app through `cinder-notify`). Your own
+  (`app-settings.json`, which sends each event to the app through `app-notify`). Your own
   Claude settings do not change. On Android 13 and later, Android asks if it can show notifications
-  the first time Cinder Lite starts.
+  the first time Airplane Mode Code starts.
 
 ### The ⋮ menu
 
@@ -259,10 +248,10 @@ appear in Android's Settings.
 
 The app shows the add-on's checklist. At the top, a small drawing shows what the add-on connects.
 The drawing lights up as each part is done. Below it, there is one short row for each thing that
-Cinder Lite installs, and for each thing that only you can allow. Each row gets a tick when it is
+Airplane Mode Code installs, and for each thing that only you can allow. Each row gets a tick when it is
 done.
 
-<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Install Shizuku, Start Shizuku and Allow Cinder Lite in Shizuku are ticked. The current row, Turn on phone screen access, has an Open Settings button. Turn off and Later are at the bottom.">
+<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Install Shizuku, Start Shizuku and Allow Airplane Mode Code in Shizuku are ticked. The current row, Turn on phone screen access, has an Open Settings button. Turn off and Later are at the bottom.">
 
 - Only the current row has a line of text and a button, such as **Open Settings** or **Allow**.
 - Help for a stuck row appears only after the row fails. It also appears if you tapped the button
@@ -289,14 +278,14 @@ floating window. Claude can also run `adb shell` commands. Both work through the
 Nothing is downloaded: the helpers run on the Python that the app already has.
 
 The checklist (⋮ → Settings → Phone Use) guides you through four steps: install Shizuku, start it,
-give Cinder Lite permission in Shizuku, and turn on the phone screen's accessibility service. When
+give Airplane Mode Code permission in Shizuku, and turn on the phone screen's accessibility service. When
 you turn Phone Use off, the sandbox loses adb-shell power, and the service leaves Android's
 Settings.
 
-Why is Shizuku needed? Inside the sandbox, Claude and the shell run as Cinder Lite's own app user.
+Why is Shizuku needed? Inside the sandbox, Claude and the shell run as Airplane Mode Code's own app user.
 Android gives this user very few rights. So Android's system tools do not work there: `pm` for
 packages, `am` for activities, `settings`, `dumpsys`, `cmd`, `input`, `wm` and others. On a computer
-you would use them through `adb shell`. With Shizuku, Cinder Lite gives the sandbox the same access,
+you would use them through `adb shell`. With Shizuku, Airplane Mode Code gives the sandbox the same access,
 with only the phone.
 
 #### What Shizuku is
@@ -336,12 +325,12 @@ root.
 
 #### Setting it up
 
-1. In Cinder Lite, go to ⋮ → **Settings** → **Phone Use**. The checklist has four rows:
+1. In Airplane Mode Code, go to ⋮ → **Settings** → **Phone Use**. The checklist has four rows:
    - **Install Shizuku** opens Shizuku's [download page](https://shizuku.rikka.app/download/)
      (Google Play, GitHub and others).
    - **Start Shizuku** opens Shizuku. Start it with Wireless debugging. The Shizuku app shows you
      how.
-   - **Allow Cinder Lite in Shizuku** shows Shizuku's own permission prompt.
+   - **Allow Airplane Mode Code in Shizuku** shows Shizuku's own permission prompt.
    - **Turn on phone screen access** opens the accessibility service settings (see below).
 2. Rows that are already done have a tick. So if Shizuku is running, you see only the rows that are
    left.
@@ -352,7 +341,7 @@ root.
    rish -c 'pm list packages -3' | wc -l   # pipes and redirects work as usual
    echo hello | rish -c cat                # stdin is passed through when it isn't a terminal
    rish                                    # an interactive shell; type exit to leave
-   adb shell settings get global airplane_mode_on
+   adb shell getprop ro.build.version.release
    ```
 
    `rish` exits with the command's exit status. Ctrl-C also stops the command on the phone.
@@ -361,7 +350,7 @@ Claude knows about all of this. Ask it, for example, *"how many apps are install
 dark mode"*. It then uses `rish` without being told. If Shizuku is not running, Claude tells you
 what to do.
 
-If you start Shizuku while Cinder Lite is open, switch to another app and back. Shizuku connects to
+If you start Shizuku while Airplane Mode Code is open, switch to another app and back. Shizuku connects to
 an app when that app comes to the front. Your sessions keep running.
 
 #### The `adb` shim
@@ -399,12 +388,12 @@ sandbox   rish            exits with the command's exit status
 ```
 
 - **The bridge** (`ShizukuBridge.kt`) is a Unix socket at the sandbox's
-  `/usr/local/libexec/rish.sock`, in Cinder Lite's private storage. It is open only while Phone Use
+  `/usr/local/libexec/rish.sock`, in Airplane Mode Code's private storage. It is open only while Phone Use
   is on. Other apps cannot reach it. Even so, every connection is checked: the bridge serves only
-  processes that run as Cinder Lite's own uid (its sandbox). `rish` also checks that the socket
-  belongs to Cinder Lite.
-- **The service** (`ShellService.kt`) is a Shizuku *user service*. Shizuku starts it from Cinder
-  Lite's own APK, in a separate process with shell rights. It runs one shell for each `rish` call.
+  processes that run as Airplane Mode Code's own uid (its sandbox). `rish` also checks that the socket
+  belongs to Airplane Mode Code.
+- **The service** (`ShellService.kt`) is a Shizuku *user service*. Shizuku starts it from Airplane Mode
+  Code's own APK, in a separate process with shell rights. It runs one shell for each `rish` call.
 - **Output goes through pipes**, not straight to your terminal. Android's security policy (SELinux)
   does not let the shell user write to the app's terminal device. So the app copies the output
   across. Input goes the other way: from `rish`, over the socket, into the command's stdin.
@@ -421,7 +410,7 @@ sandbox   rish            exits with the command's exit status
 - **Signals end the command; they do not reach it.** Ctrl-C, SIGTERM and SIGHUP stop it. Other
   signals are not passed on.
 - **Commands see the phone's file system, not the sandbox's.** `/sdcard` is the same in both. But
-  `/workspace`, `/tmp` and the rest of the sandbox are in Cinder Lite's private storage, and the
+  `/workspace`, `/tmp` and the rest of the sandbox are in Airplane Mode Code's private storage, and the
   shell user cannot read it. To give a file to a `rish` command (for example, an APK for
   `pm install`), put it under `/sdcard` first.
 - **You must start Shizuku again after every restart of the phone**, unless the phone is rooted.
@@ -474,7 +463,7 @@ than back, enter, tab, del, space, letters and digits.
 
 `phone ui` reads the screen through Android's accessibility API, the same way a screen reader does.
 So Claude works from real buttons and text fields, not by guessing from pictures. For this, turn on
-**Cinder Lite phone screen** once, in Settings → Accessibility. Phone Use's checklist takes you
+**Airplane Mode Code phone screen** once, in Settings → Accessibility. Phone Use's checklist takes you
 there when you turn it on. If Claude tries the phone screen without it, a message on the phone says
 what to turn on. On a sideloaded app, Android may first call it a "restricted setting". Then go to
 App info → ⋮ → Allow restricted settings. Until the service is on, Claude can still use
@@ -487,7 +476,7 @@ back. Then Claude is told that the screen may have changed. To give it back, tap
 Claude** in the bar above it. Or swipe home, or switch apps. The window then gets small again,
 without closing.
 
-How it works: Cinder Lite's Shizuku service creates the virtual display with adb-shell rights. It
+How it works: Airplane Mode Code's Shizuku service creates the virtual display with adb-shell rights. It
 does this the same way as scrcpy's `--new-display`. The display draws straight into the floating
 window, with no video encoding or streaming. Taps, swipes and keys reach it as input events from the
 Shizuku service, without a new process for each one. `phone key` sends only keys that an app
@@ -528,7 +517,7 @@ settings. This is guidance, not a guarantee. A page or app can be built to misle
 
 Turn Phone Use off when you do not need it: ⋮ → **Settings** → **Phone Use**. But code in the
 sandbox runs as the app itself, so it could turn that switch on again. The switch that nothing in
-the sandbox can undo is in the Shizuku app: remove Cinder Lite's permission there.
+the sandbox can undo is in the Shizuku app: remove Airplane Mode Code's permission there.
 
 ### App Development
 
@@ -556,14 +545,14 @@ from Claude. You can keep the downloads, or delete them.
 
 ### Offline Model
 
-With Offline Model, Claude Code keeps working in airplane mode, on the phone's own model. Android's
-AICore runs Gemini Nano on the phone's AI chip. While this add-on is on, Cinder Lite gives that
+With Offline Model, Claude Code keeps working with no internet, on the phone's own model. Android's
+AICore runs Gemini Nano on the phone's AI chip. While this add-on is on, Airplane Mode Code gives that
 model to Claude Code in place of Anthropic's API. Claude Code itself is the same unchanged program.
 The app points it at the phone with `ANTHROPIC_BASE_URL`, Claude Code's own setting for gateways.
 Your Claude login is not used or changed.
 
 It is not Claude. It is a much smaller helper, good for small, simple tasks. It answers only while
-Cinder Lite is on the screen. It works only on Android.
+Airplane Mode Code is on the screen. It works only on Android.
 
 > **Tested** on a Pixel 10 Pro with Android 17, in November 2026. Its
 > stable model (Gemini Nano 4 Full, `nano-v4-full`, 32,768 tokens) passed every line of
@@ -674,13 +663,13 @@ offline test                   # measures every ready model: speed, and how long
 | `images` | `auto`, `off` | For testing: whether pictures are given to the model |
 
 `offline set KEY default` resets one setting. `offline check` and `offline test` save their reports
-in `/sdcard/Download/` (`cinder-offline-check.txt`, `cinder-offline-test.txt`). `claude-offline`
+in `/sdcard/Download/` (`offline-check.txt`, `offline-test.txt`). `claude-offline`
 exits with status 78 when it could not start (no bridge, or no model ready). The Claude tab then
 leaves the reason on screen, and tries again when you press Enter.
 
 #### Models
 
-Cinder Lite's code does not name any model. AICore's API has no list of models. An app asks for a
+Airplane Mode Code's code does not name any model. AICore's API has no list of models. An app asks for a
 size and a release stage, and AICore says if that model is there. But the sizes and stages are
 constants in Google's library. So the add-on reads them from the library (today: full and fast,
 stable and preview). It asks AICore about every pair, and builds the rest from the answers:
@@ -699,13 +688,13 @@ AICore makes a model ready for an app only when the app asks for it. So a model 
 shows as installed can appear here as "not downloaded". The add-on asks when it starts. It stops if
 AICore answers with more than 32 MB to download. `offline status` shows what AICore said it had to
 download, and whether the phone was online. A test on the Pixel 10 Pro, with an app that AICore had
-never seen, in airplane mode: the stable full model went from "not downloaded" to ready with nothing
+never seen, with the phone offline: the stable full model went from "not downloaded" to ready with nothing
 to download, a few seconds after the request. The preview full model, which that phone no longer
 had, was 3.0 GB.
 
 #### Limits
 
-- **Only while Cinder Lite is on screen.** AICore refuses apps in the background, even with a
+- **Only while Airplane Mode Code is on screen.** AICore refuses apps in the background, even with a
   foreground service. The screen stays on while the model works. If you switch away, the request
   waits for you to come back (up to 25 minutes). An answer that was being written is cut off. Send
   "continue".
@@ -741,12 +730,12 @@ the only way for an app to reach AICore, and it is a library, not a download.
   They are not open source. See the notices in the APK.
 - **Google's own reporting, turned off.** ML Kit reports its use to Google, through Google's
   `datatransport` library. It has no setting to stop this. The library sends reports through the
-  uploaders that the app's manifest lists, and ML Kit brings one uploader. Cinder Lite's manifest
+  uploaders that the app's manifest lists, and ML Kit brings one uploader. Airplane Mode Code's manifest
   removes that list. So each report is dropped as soon as it is made: nothing is stored, nothing is
   sent, and the uploader's code never loads. `offline status` tells you if this ever stops being
   true. `offline check` fails if a library update brings an uploader back. ML Kit still starts a
   small part of itself with the app (a provider that only sets it up). What AICore records is a
-  different matter: AICore is part of Android, not part of Cinder Lite.
+  different matter: AICore is part of Android, not part of Airplane Mode Code.
 
 #### Checking it on your phone
 
@@ -794,7 +783,7 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 - **The bridge** (`Bridge.kt`) listens on a loopback port. Claude Code speaks only HTTP. So, unlike
   `rish`, the bridge cannot be a Unix socket in private storage, and other apps can reach a loopback
   port. For this reason, every request must carry a token. The token is new each time the bridge
-  starts. It is in a file that only Cinder Lite's own uid can read. The bridge reads nothing after a
+  starts. It is in a file that only Airplane Mode Code's own uid can read. The bridge reads nothing after a
   request's headers until it has seen the token.
 - **Making it fit** (`Wire.kt`). `claude-offline` starts Claude Code with six tools. The bridge cuts
   each tool's description to its first lines. It also keeps only the arguments that are useful on a
@@ -877,7 +866,7 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
 #### What was tried
 
 Each item below looks like an improvement but was not, or looks random but is not. All tests were
-on the Pixel 10 Pro's stable full model, in November 2026. Most used `tools/cinder-lab.py` (see
+on the Pixel 10 Pro's stable full model, in November 2026. Most used `tools/offline-lab.py` (see
 below). The same conversation gets the same answer nearly every time. So each count is over
 different wordings, not repeats.
 
@@ -907,8 +896,8 @@ different wordings, not repeats.
   `NullPointerException`. R8 had removed a constructor that ML Kit uses to start itself.
   `proguard-rules.pro` now keeps it.
 
-`tools/cinder-lab.py` tests a change to what the model is given, before the change goes into the
-app. Copy it to the phone and run it in the Shell tab (`python3 /sdcard/Download/cinder-lab.py`).
+`tools/offline-lab.py` tests a change to what the model is given, before the change goes into the
+app. Copy it to the phone and run it in the Shell tab (`python3 /sdcard/Download/offline-lab.py`).
 It starts Claude Code as `claude-offline` does, but through a small proxy of its own. The proxy
 changes each request as a variant says, and passes it to the bridge. Each variant does the same
 tasks with the app as installed, and the report says which did better. Nothing on the phone
@@ -918,14 +907,14 @@ changes.
 
 ## Under the hood
 
-Cinder Lite is a **front-end**. It does not contain, copy or reimplement Claude Code. The `claude`
+Airplane Mode Code is a **front-end**. It does not contain, copy or reimplement Claude Code. The `claude`
 program is Anthropic's, published on the public npm registry. **The app downloads it at runtime from
 npm**, and only after you agree. First, it says that Claude Code is distributed separately, under
 Anthropic's own license. Then it waits for a tap. The download is the same file that would install
 on a laptop. The app checks it against the sha512 hash that npm publishes. Then Claude Code's own
-`claude install` installs it. After that, Cinder Lite runs `claude update` once a day, in the
-background. You sign in with **your own** Anthropic account, through the CLI's own login. Cinder
-Lite provides a Linux environment for the program to run in, and a terminal to show it.
+`claude install` installs it. After that, Airplane Mode Code runs `claude update` once a day, in the
+background. You sign in with **your own** Anthropic account, through the CLI's own login. Airplane Mode
+Code provides a Linux environment for the program to run in, and a terminal to show it.
 
 | Layer | What it is |
 |---|---|
@@ -943,10 +932,10 @@ replaces the update check.
 ## What changed from Cinder
 
 Cinder ran `claude --print` over stream-json, and drew the conversation again in Jetpack Compose.
-Cinder Lite instead shows **Claude Code's own terminal UI in a real terminal emulator** (Termux's).
+Airplane Mode Code instead shows **Claude Code's own terminal UI in a real terminal emulator** (Termux's).
 So everything that the TUI does comes from Claude Code itself.
 
-|  | Cinder | Cinder Lite |
+|  | Cinder | Airplane Mode Code |
 |---|---|---|
 | UI | Native Compose chat transcript, tool cards, diffs, markdown/LaTeX | Claude Code's own TUI in Termux's terminal view |
 | Talks to Claude via | `claude --print` + stream-json | An interactive PTY session |
@@ -1003,7 +992,7 @@ Debian.
 ### 2. `targetSdk = 28`, deliberately
 
 Apps that target API 29 or later cannot run programs from their own writable data directory. The
-sandbox depends on that. Termux solved it the same way. This is why Cinder Lite is sideload-only:
+sandbox depends on that. Termux solved it the same way. This is why Airplane Mode Code is sideload-only:
 the Play Store requires a current target API.
 
 ### 3. aapt silently renames `.gz` assets
@@ -1016,7 +1005,7 @@ add `noCompress`.
 ### 4. Claude Code wants a real terminal
 
 `claude auth login` puts the terminal in raw mode and reads keystrokes directly. Given a pipe, it
-never reads stdin. Cinder solved this with a small forkpty JNI library, only for login. Cinder Lite
+never reads stdin. Cinder solved this with a small forkpty JNI library, only for login. Airplane Mode Code
 runs everything in a PTY through Termux's terminal emulator. So the TUI, login and resizing all work
 as they should.
 
@@ -1032,7 +1021,7 @@ After that, apk still failed to write its database, with "Permission denied". Ci
 semaphore and treated the error as cosmetic, because every file is on disk by then. The real cause:
 SELinux denies hard links in an app's storage, and apk saves its database through a hard link.
 Without the database, apk forgot everything it installed. So `apk del` and `apk upgrade` did not
-work, and each `apk add` installed shared dependencies again. Cinder Lite runs proot with
+work, and each `apk add` installed shared dependencies again. Airplane Mode Code runs proot with
 `--link2symlink`, as Termux's proot-distro does. This imitates hard links with symlinks, and apk
 keeps its records.
 
@@ -1043,7 +1032,7 @@ place. Android 15 kernels with 16 KB page-size compatibility check whether a `ma
 from the linker. To do this, they copy the linker's file path into a small buffer. Some builds (seen
 on the `6.6.30-android15-8` emulator kernel) do not handle a path that is too long. The kernel then
 dereferences an error pointer and panics, and the device restarts. Cinder put the linker at a path
-of more than 70 characters. Cinder Lite keeps the guest path (`/usr/local/androidlibexec/linker64`),
+of more than 70 characters. Airplane Mode Code keeps the guest path (`/usr/local/androidlibexec/linker64`),
 but stores the file at a short host path (`files/lx/`) that is bound to it.
 
 <br>
@@ -1061,7 +1050,7 @@ The build uses Gradle 9.8, AGP 9.4 and Kotlin 2.4.
 
 ```sh
 git lfs install            # once per machine
-git clone https://github.com/hahnfeld/cinder-lite.git && cd cinder-lite/android
+git clone https://github.com/hahnfeld/airplane-mode-code.git && cd airplane-mode-code/android
 ./gradlew assembleRelease
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
@@ -1079,10 +1068,10 @@ The model cannot be tested away from a phone. `offline check`, in the Shell tab,
 **Signing.** Release builds are signed with the key named in `local.properties` (gitignored):
 
 ```properties
-cinder.storeFile=keystore/cinder-lite-release.jks
-cinder.storePassword=…
-cinder.keyAlias=cinder-lite
-cinder.keyPassword=…
+signing.storeFile=keystore/release.jks
+signing.storePassword=…
+signing.keyAlias=release
+signing.keyPassword=…
 ```
 
 Without those lines, `assembleRelease` makes an unsigned APK. Every update must be signed with the
@@ -1091,7 +1080,7 @@ the keystore. Do not give out debug builds. They are debuggable, so anyone with 
 phone could read the Claude Code login from the app's storage.
 
 **Adding a module.** In the code, add-ons are called modules. A module is a package under
-`app/src/main/java/app/cinder/module/`, and a folder under `app/src/main/assets/modules/<id>/`. The
+`app/src/main/java/app/airplanemodecode/module/`, and a folder under `app/src/main/assets/modules/<id>/`. The
 folder has:
 
 - `bin/`: helpers, on PATH while the module is on;
@@ -1102,7 +1091,8 @@ The module's Kotlin object implements `Module` (`module/Module.kt`). It override
 needs: an install for the first time it is turned on, prelude lines, request files, activity hooks.
 List it in `Modules.all`. Manifest components that only this module uses get
 `android:enabled="false"`, and go in its `components`. The base (`MainActivity`, `SessionService`,
-`Sandbox`) reaches a module only through `Modules`. The iOS app's `CinderModule` has the same shape.
+`Sandbox`) reaches a module only through `Modules`. The iOS app's module protocol
+(`ios/AirplaneModeCode/App/Modules/Module.swift`) has the same shape.
 
 **Claude Code updates.** The app needs no changes for these. Claude Code is in its standard native
 install, in the sandbox's home (`/root/.local/bin/claude`). Its own update check slowed every start,
@@ -1118,7 +1108,7 @@ sideloading it, not the code (see also [Installing](#installing)):
   from 2027), certified devices install apps only from developers registered with Google. This
   includes sideloaded apps. Unverified apps need an "advanced" install process with a waiting
   period. To avoid this for your users, register in the Android Developer Console, and register the
-  `app.cinderlite` package name with your release signing key.
+  `app.airplanemodecode` package name with your release signing key.
 - *Advanced Protection mode*, if a user turns it on, blocks apps from outside an app store.
 
 **16 KB page sizes.** Every 64-bit native program that the app ships is 16 KB-aligned. So it runs
@@ -1130,9 +1120,9 @@ natively on devices with 16 KB pages. This includes `libtermux.so`. Termux's pub
 
 ## Licensing and attribution
 
-Cinder Lite is by Matt Hahnfeld. It is a fork of
+Airplane Mode Code is by Matt Hahnfeld. It is a fork of
 [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator. Both are MIT licensed.
-[`LICENSE`](../LICENSE) carries the original Cinder copyright notice next to Cinder Lite's, as the
+[`LICENSE`](../LICENSE) carries the original Cinder copyright notice next to Airplane Mode Code's, as the
 MIT license requires.
 
 A few files in this repository are under other licenses: `app/src/main/cpp/termux.c` (Apache-2.0,

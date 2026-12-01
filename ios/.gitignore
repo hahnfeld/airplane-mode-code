@@ -1,5 +1,5 @@
 build/
 *.xcodeproj/xcuserdata/
 .claude/
-CinderLite.xcodeproj/
+AirplaneModeCode.xcodeproj/
 __pycache__/

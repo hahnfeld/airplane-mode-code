@@ -243,7 +243,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         )
         // The phone, the Linux on it, Claude Code fetched into that, and the tools Claude uses: lit by the last three rows.
         val diagram = Diagram(listOf(R.drawable.ic_phone, R.drawable.ic_terminal, R.drawable.ic_download, R.drawable.ic_package), (steps.size - 3 until steps.size).toList())
-        open(checklist("Setting up Cinder Lite", steps, diagram = diagram) { launchClaude(sandbox, app) }.also { setup = it })
+        open(checklist("Setting up Airplane Mode Code", steps, diagram = diagram) { launchClaude(sandbox, app) }.also { setup = it })
     }
 
     /** Setup's done: Claude starts. */
@@ -722,11 +722,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private const val SHELL = "exec \$SHELL"
 
         /**
-         * Shown before Claude Code is downloaded, as the iOS app's longer notice is. Claude Code isn't Cinder
-         * Lite's to hand out: it's Anthropic's (© Anthropic PBC), under its own license. So its download, the
+         * Shown before Claude Code is downloaded, as the iOS app's longer notice is. Claude Code isn't this
+         * app's to hand out: it's Anthropic's (© Anthropic PBC), under its own license. So its download, the
          * latest from npm, is the user's call, made by a tap, never automatic.
          */
-        private const val CLAUDE_NOTICE = "Anthropic's software, not part of Cinder Lite. About 240 MB. " +
+        private const val CLAUDE_NOTICE = "Anthropic's software, not part of Airplane Mode Code. About 240 MB. " +
             "Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)."
 
         /** The two terminals the app keeps, each with its own session: switching keeps both alive. */

@@ -113,7 +113,7 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         entered = true
         if (!isInPictureInPictureMode && !runCatching { enterPictureInPictureMode(params()) }.getOrDefault(false)) {
             failure = "Android won't show the phone screen in picture-in-picture: this phone doesn't support it, or " +
-                "it's off for Cinder Lite (Settings → Apps → Special app access → Picture-in-picture)"
+                "it's off for Airplane Mode Code (Settings → Apps → Special app access → Picture-in-picture)"
             close()
         }
     }

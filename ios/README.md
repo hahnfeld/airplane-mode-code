@@ -1,28 +1,28 @@
-# Cinder Lite for iOS
+# Airplane Mode Code for iOS
 
 **Claude Code with no laptop, on an iPhone or iPad.**
 
 This app installs the real Claude Code CLI on an iPhone or iPad, and runs it there. You get Claude
 Code's own terminal screen, a shell next to it, and a small Alpine Linux system (the sandbox) with
 `apk`, git, Python and Node.js. You sign in with `/login` and use the Claude plan you already pay
-for. This is the iOS version of [Cinder Lite for Android](../android/). It has the same tabs, keys,
+for. This is the iOS version of [Airplane Mode Code for Android](../android/). It has the same tabs, keys,
 menu and `phone` command.
 
 The iOS app is slower than the Android app, because it runs the sandbox in an emulator (see below).
 You also build it and sideload it yourself: you install it from a file, not from the App Store. It
 has no Offline Model, so it needs an internet connection.
 
-Cinder Lite is by Matt Hahnfeld: https://github.com/hahnfeld/cinder-lite
+Airplane Mode Code is by Matt Hahnfeld: https://github.com/hahnfeld/airplane-mode-code
 
 > Independent: not affiliated with or endorsed by Anthropic. Sideload only. iPhone/iPad, iOS 16+.
 
 ## What it is (and what it isn't)
 
-Cinder Lite is a **front-end**. It does not contain, copy, or reimplement Claude Code. On first run
+Airplane Mode Code is a **front-end**. It does not contain, copy, or reimplement Claude Code. On first run
 it says that Claude Code is Anthropic's software, distributed separately under its own license, and
 waits for you to tap **Download**. Only then does it download npm's current `linux-arm64-musl` build of
 Claude Code, the one `npm install` would fetch on a laptop, and check it against the sha512 npm
-publishes. Claude Code's own `claude install` then sets it up, and from then on Cinder Lite runs
+publishes. Claude Code's own `claude install` then sets it up, and from then on Airplane Mode Code runs
 `claude update` once a day, in the background.
 You sign in with **your own** Anthropic account through the CLI's own `/login`.
 
@@ -41,7 +41,7 @@ difference from Android:
 
 ## Installing
 
-Cinder Lite isn't in the App Store. Install the IPA with a sideloading app that signs it with your
+Airplane Mode Code isn't in the App Store. Install the IPA with a sideloading app that signs it with your
 Apple ID:
 
 - **[SideStore](https://sidestore.io)** (recommended): refreshes the signature on the phone itself.
@@ -53,7 +53,7 @@ it for you) and at most 3 sideloaded apps can be active at once. iOS 16+ also ne
 
 To get the IPA, build it on a Mac with `./build-ipa.sh` (see Building), then open it in SideStore or AltStore.
 
-Cinder Lite asks for two memory entitlements (`increased-memory-limit`,
+Airplane Mode Code asks for two memory entitlements (`increased-memory-limit`,
 `extended-virtual-addressing`): the emulator and Claude Code both use a lot of memory. If your
 signing tool can't grant them, the app still runs, but large tasks are more likely to be stopped by iOS.
 
@@ -87,8 +87,8 @@ it picks up at the first unticked row, and if it fails (no connection, no space)
   capitals (`README.md`, `getProp`) are left alone, and backspace right after a fix undoes it.
 - **🎤 voice typing** through iOS speech recognition; Insert pastes what it heard.
 - **Pinch** to change the text size.
-- **Files**: Claude works in `/workspace`, which is Cinder Lite's folder in the Files app
-  (On My iPhone › Cinder Lite). Put files there for Claude, and find what it makes there.
+- **Files**: Claude works in `/workspace`, which is Airplane Mode Code's folder in the Files app
+  (On My iPhone › Airplane Mode Code). Put files there for Claude, and find what it makes there.
 - **Notifications**: when Claude Code needs you (a permission prompt, a question) or finishes a turn
   of a minute or more while you're in another app, you get a notification. iOS asks for permission
   when you turn on Keep running in background, since only then can Claude carry on without you.
@@ -96,16 +96,16 @@ it picks up at the first unticked row, and if it fails (no connection, no space)
 ### Keep running in background
 
 iOS suspends an app soon after you leave it, and with it the emulator and Claude, mid-task. ⋮ →
-Keep running in background keeps Cinder Lite running while a session is: it receives location
-updates, which iOS lets continue in the background. It asks for the coarsest location only; Cinder
-Lite doesn't keep it or send it anywhere. iOS shows its location indicator meanwhile, and it uses more
+Keep running in background keeps Airplane Mode Code running while a session is: it receives location
+updates, which iOS lets continue in the background. It asks for the coarsest location only; Airplane Mode
+Code doesn't keep it or send it anywhere. iOS shows its location indicator meanwhile, and it uses more
 battery, so it's off by default: turn it on for long tasks, or for `phone`, and off afterwards. Like
 Android's, it never lasts indefinitely: it lapses an hour after you last used the app or Claude last
 finished a turn (four hours into a turn that never says it ended), and opening the app renews it.
 
 ## Modules
 
-Out of the box Cinder Lite is a Claude Code runner and nothing more. What goes beyond that comes in
+Out of the box Airplane Mode Code is a Claude Code runner and nothing more. What goes beyond that comes in
 **modules**, each off until you turn it on in ⋮ → **Modules**. A module that's off adds nothing:
 - no commands in the sandbox;
 - no words in what Claude is told at the start of each session, beyond that it exists;
@@ -115,7 +115,7 @@ The Android app has three modules: Phone Use, App Development and Offline Model.
 **Phone Use** so far.
 
 - **Turning one on** adds its commands and its part of Claude's brief, and asks for whatever else it
-  needs. Claude reads its brief when it starts, so Cinder Lite offers to restart Claude
+  needs. Claude reads its brief when it starts, so Airplane Mode Code offers to restart Claude
   (`claude --continue` picks the conversation up again).
 - **Turning one off** asks first, then takes all of that away again.
 
@@ -126,8 +126,8 @@ an app, read what's on screen, tap, type and scroll. iCTRL is a separate open-so
 "runner" drives the screen with Apple's UI-testing tools (XCTest), the same way developers automate
 apps. It plays the role Shizuku and the accessibility service play on Android.
 
-Unlike Android, iOS has no second screen to give Claude: **it uses your real screen**, with Cinder
-Lite in the background. So:
+Unlike Android, iOS has no second screen to give Claude: **it uses your real screen**, with Airplane Mode
+Code in the background. So:
 
 1. Turn on ⋮ → Modules → **Phone Use**. Its checklist, as on Android:
    - **Keep running in background**: **Turn on** (⋮ → Keep running in background, which Phone Use
@@ -139,7 +139,7 @@ Lite in the background. So:
 2. Rows that are already done are ticked. ⋮ → Modules shows Phone Use checked once its list is done;
    until then, tapping it brings the list back.
 3. Ask Claude to do something on the phone. It runs `phone start`; the first time, iCTRL asks
-   whether to allow "Cinder Lite": tap **Allow** within about a minute (once; again only if iCTRL
+   whether to allow "Airplane Mode Code": tap **Allow** within about a minute (once; again only if iCTRL
    forgets the key, after 30 days unused or a reinstall). Then Claude opens apps and works through
    them with `phone ui` (the on-screen elements, numbered), `phone click N 'name'`,
    `phone type N 'name' 'text'`, `phone scroll`, `phone hold` (long-press), `phone doubletap`,
@@ -149,7 +149,7 @@ Lite in the background. So:
    so far: iOS won't let it list them all), `phone info`, and `phone shot` when it needs to see the
    screen. These are the same commands as on Android, with the same output. `phone help` lists
    everything.
-4. Don't use the phone while Claude does. When it's done, `phone stop` brings Cinder Lite back to
+4. Don't use the phone while Claude does. When it's done, `phone stop` brings Airplane Mode Code back to
    the front with its answer.
 
 A few things only iCTRL can do, and `phone help` lists them in an iOS-only section:
@@ -166,10 +166,10 @@ Taps on a listed element go through iCTRL's element lookup when it finds the sam
 same place, so they land even while the screen animates; otherwise they tap its centre.
 
 `phone` talks to the runner on `127.0.0.1:8200` with iCTRL's protocol v1 (each request sealed and
-authenticated with the key from that pairing, kept in `/root/.cinder/ictrl.json`, readable by root
+authenticated with the key from that pairing, kept in `/root/.app-requests/ictrl.json`, readable by root
 only). Turning Phone Use off deletes the key, so using it again takes a new **Allow**; a copy of the
 key made while it was on stays valid until iCTRL forgets it (30 days unused), so if that worries
-you, also remove Cinder Lite from iCTRL's paired clients. Tested against iCTRL's runner (server 1.98.12) in the iOS Simulator.
+you, also remove Airplane Mode Code from iCTRL's paired clients. Tested against iCTRL's runner (server 1.98.12) in the iOS Simulator.
 
 #### The trust model
 
@@ -205,7 +205,7 @@ brew install xcodegen meson ninja llvm lld
 Then, from `ios/`:
 
 ```sh
-./build-ipa.sh        # → build/CinderLite.ipa, unsigned, for SideStore/AltStore
+./build-ipa.sh        # → build/AirplaneModeCode.ipa, unsigned, for SideStore/AltStore
 ```
 
 For development, generate the project and open it in Xcode:
@@ -214,7 +214,7 @@ For development, generate the project and open it in Xcode:
 git submodule update --init ish-AOK
 git -C ish-AOK submodule update --init deps/libapps deps/libarchive deps/smallclue
 xcodegen generate
-open CinderLite.xcodeproj
+open AirplaneModeCode.xcodeproj
 ```
 
 The first build compiles iSH-AOK's emulator with meson (`scripts/build-engine.sh`, a few minutes);
@@ -223,16 +223,16 @@ later builds reuse it. The app runs in the iOS Simulator too.
 The emulator is built from the submodule as it is, plus `scripts/patches/`, which the build applies to
 copies of the files they change (the submodule stays clean). The one patch adds an `aok_files` option,
 which the build turns off: iSH-AOK otherwise compiles `/AOK`'s regression tests, tools, docs and
-add-ons into the binary, about 50 MB that Cinder Lite never uses.
+add-ons into the binary, about 50 MB that Airplane Mode Code never uses.
 
 **Adding a module** (as on Android):
-1. A class conforming to `CinderModule` in `CinderLite/App/Modules/<Name>/`, listed in
-   `Modules.all`.
-2. Its sandbox files in `CinderLite/Guest/modules/<id>/`: `bin/` for its commands and `brief.md`
+1. A class conforming to the module protocol (`AirplaneModeCode/App/Modules/Module.swift`), in
+   `AirplaneModeCode/App/Modules/<Name>/`, listed in `Modules.all`.
+2. Its sandbox files in `AirplaneModeCode/Guest/modules/<id>/`: `bin/` for its commands and `brief.md`
    for its part of Claude's brief.
 3. Everything else it changes in the app, behind `apply(on:)`, so it's off until it's turned on.
 
-`CinderModule` has only what Phone Use needs; Android's `Module` also has installs, request files and
+The iOS module protocol has only what Phone Use needs; Android's `Module` also has installs, request files and
 PATH entries, which an iOS module that needs them would add here the same way.
 
 ### Layout
@@ -240,23 +240,23 @@ PATH entries, which an iOS module that needs them would add here the same way.
 | Path | What |
 |---|---|
 | `project.yml` | the Xcode project (XcodeGen) |
-| `ish-AOK/` | iSH-AOK, a submodule pinned to the commit Cinder Lite is tested with |
+| `ish-AOK/` | iSH-AOK, a submodule pinned to the commit Airplane Mode Code is tested with |
 | `scripts/build-engine.sh` | builds iSH-AOK's emulator libraries for the Simulator or iPhone |
-| `scripts/patches/` | Cinder Lite's changes to iSH-AOK's build, applied by `build-engine.sh` |
-| `CinderLite/Engine/` | the boot sequence (`CinderKernel`) and iSH-AOK's terminal, adapted |
-| `CinderLite/App/` | the app: tabs, keys, menu, setup, autocorrect, notifications, keep-alive |
-| `CinderLite/App/Modules/` | the module interface and registry (`Module.swift`), and each module (`PhoneUse/`) |
-| `CinderLite/Guest/` | what the sandbox sees in `/usr/local`: setup, Claude's brief and hooks, `xdg-open` |
-| `CinderLite/Guest/modules/` | each module's commands and brief (`phone/`: `phone`), there only while it's on |
-| `CinderLite/Resources/` | the Alpine root, the terminal page, the symbols font |
-| `CinderLite/Licenses/` | license texts and third-party notices, shipped in the app |
+| `scripts/patches/` | Airplane Mode Code's changes to iSH-AOK's build, applied by `build-engine.sh` |
+| `AirplaneModeCode/Engine/` | the boot sequence and iSH-AOK's terminal, adapted |
+| `AirplaneModeCode/App/` | the app: tabs, keys, menu, setup, autocorrect, notifications, keep-alive |
+| `AirplaneModeCode/App/Modules/` | the module interface and registry (`Module.swift`), and each module (`PhoneUse/`) |
+| `AirplaneModeCode/Guest/` | what the sandbox sees in `/usr/local`: setup, Claude's brief and hooks, `xdg-open` |
+| `AirplaneModeCode/Guest/modules/` | each module's commands and brief (`phone/`: `phone`), there only while it's on |
+| `AirplaneModeCode/Resources/` | the Alpine root, the terminal page, the symbols font |
+| `AirplaneModeCode/Licenses/` | license texts and third-party notices, shipped in the app |
 
 ## Licensing and attribution
 
 Everything in `ios/` is GPL-3.0 ([LICENSE](LICENSE)), because it is built on iSH-AOK (GPL-3.0, by
 Theodore Dubois, Michael Miller and the iSH contributors). The Android app and the rest of the
 repository are MIT. Third-party components, their licenses and where to get their source are listed
-in [CinderLite/Licenses/THIRD-PARTY-NOTICES.md](CinderLite/Licenses/THIRD-PARTY-NOTICES.md), which
+in [AirplaneModeCode/Licenses/THIRD-PARTY-NOTICES.md](AirplaneModeCode/Licenses/THIRD-PARTY-NOTICES.md), which
 ships inside the app.
 
 **Claude Code itself is not included.** It is Anthropic's software under its own terms

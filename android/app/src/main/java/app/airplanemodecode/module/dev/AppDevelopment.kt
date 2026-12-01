@@ -28,7 +28,7 @@ object AppDevelopment : Module {
 
     // Measured on the Android 15 emulator: the JDK 262 MB, Termux's tools 57, android.jar 26, jadx 75,
     // apktool 15; the device's libraries 259.
-    private const val DOWNLOAD = "About 450 MB in all. Keep Cinder Lite open."
+    private const val DOWNLOAD = "About 450 MB in all. Keep the app open."
     private const val TERMUX = "/data/data/com.termux/files/usr"
 
     // Termux's tools go after Alpine's own dirs, never before. Termux ships bionic coreutils (sort,

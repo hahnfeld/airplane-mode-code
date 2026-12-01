@@ -33,8 +33,8 @@ class ShellService(private val context: Context?) : IShellService.Stub() {
     constructor() : this(null)
 
     /**
-     * Only Cinder Lite (and Shizuku itself, which runs as the shell or root) may call in. Shizuku
-     * hands this binder to Cinder Lite alone; this holds even if it ever leaked.
+     * Only Airplane Mode Code (and Shizuku itself, which runs as the shell or root) may call in. Shizuku
+     * hands this binder to Airplane Mode Code alone; this holds even if it ever leaked.
      */
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         val caller = Binder.getCallingUid()
@@ -101,7 +101,7 @@ class ShellService(private val context: Context?) : IShellService.Stub() {
         val shell = (context ?: error("this Shizuku version is too old for the phone screen"))
             .createPackageContext("com.android.shell", 0)
         val display = shell.getSystemService(DisplayManager::class.java)
-            .createVirtualDisplay("Cinder Lite phone screen", width, height, dpi, surface, displayFlags())
+            .createVirtualDisplay("Airplane Mode Code phone screen", width, height, dpi, surface, displayFlags())
         val id = display.display.displayId
         displays[id] = display
         // No keyboard for the phone screen's text fields: Android would otherwise show it on the

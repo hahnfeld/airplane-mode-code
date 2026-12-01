@@ -47,7 +47,7 @@ import java.util.concurrent.locks.ReentrantLock
  * them, only say whether the one asked for is there.
  *
  * Two of AICore's rules shape this. It answers only while the app is the one on screen, so a
- * request that arrives while Cinder Lite is in the background waits until it's back ([visible]).
+ * request that arrives while Airplane Mode Code is in the background waits until it's back ([visible]).
  * And its context is small next to what Claude Code sends, so tool descriptions are cut down, a long
  * tool result is cut to its ends, and a conversation that still outgrows the model's limit is refused,
  * for Claude Code to compact ([Chat.fit]).
@@ -193,7 +193,7 @@ class Nano(
 
     /**
      * What ML Kit's usage reports to Google could be sent with: the uploaders Google's reporting library
-     * (datatransport) finds in the installed app's manifest. Cinder Lite's manifest takes out the service
+     * (datatransport) finds in the installed app's manifest. Airplane Mode Code's manifest takes out the service
      * that lists them, so there should be none, and a report is dropped as it's made.
      */
     fun reporters(): List<String> = runCatching {
@@ -618,7 +618,7 @@ class Nano(
             if (!fits) return reply.error("invalid_request_error",
                 "prompt is too long: ${tokens ?: estimate(chat)} tokens > $budget maximum")
             reply.start(tokens ?: estimate(chat))
-            now?.let { it.tokens = tokens ?: estimate(chat); it.tries = tries; it.doing = "waiting for Cinder Lite to be on screen" }
+            now?.let { it.tokens = tokens ?: estimate(chat); it.tries = tries; it.doing = "waiting for the app to be on screen" }
             if (!awaitScreen(reply)) return
             now?.let { it.doing = "the model is reading the prompt"; it.reading = System.currentTimeMillis(); it.firstWord = 0 }
             val error = try {
@@ -638,7 +638,7 @@ class Nano(
             } catch (e: Stuck) {
                 Log.w(TAG, "the model stopped responding (${e.message})")
                 return reply.error("api_error", "The phone's model stopped responding (${e.message}). Nothing was lost: send your " +
-                    "message again. If it keeps happening, ⋮ → Quit, and open Cinder Lite again.")
+                    "message again. If it keeps happening, ⋮ → Quit, and open the app again.")
             } catch (e: CancellationException) {
                 return   // the client went away
             } catch (e: Exception) {
@@ -649,7 +649,7 @@ class Nano(
             Log.w(TAG, "generate failed (AICore error $code)", error)
             now?.doing = when (code) {
                 GenAiException.ErrorCode.BUSY -> "waiting to ask again: Android is limiting how much the model is used (AICore's quota)"
-                GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "asking again: Cinder Lite wasn't on screen"
+                GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "asking again: the app wasn't on screen"
                 GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> "asking again with less: AICore refused the size"
                 else -> "AICore failed (error ${code ?: "unknown"})"
             }
@@ -668,7 +668,7 @@ class Nano(
         }
     }
 
-    /** AICore refuses an app that isn't on screen, so wait for Cinder Lite to be. False if the client gave up first. */
+    /** AICore refuses an app that isn't on screen, so wait for Airplane Mode Code to be. False if the client gave up first. */
     private fun awaitScreen(reply: Reply): Boolean {
         val until = System.currentTimeMillis() + OFF_SCREEN_MS
         var told = false
@@ -677,8 +677,8 @@ class Nano(
             // Long enough off screen that it wasn't a glance at another app: the user is told the work has stopped.
             if (!told && System.currentTimeMillis() > until - OFF_SCREEN_MS + AWAY_MS) { told = true; runCatching { away() } }
             if (System.currentTimeMillis() > until) {
-                reply.error("api_error", "Waited ${OFF_SCREEN_MS / 60_000} minutes for Cinder Lite to be on screen, then gave up: the phone's model " +
-                    "only works while the app is open. Nothing was lost: send your message again, and keep Cinder Lite open until it answers.")
+                reply.error("api_error", "Waited ${OFF_SCREEN_MS / 60_000} minutes for the app to be on screen, then gave up: the phone's model " +
+                    "only works while the app is open. Nothing was lost: send your message again, and keep the app open until it answers.")
                 return false
             }
             Thread.sleep(300)
@@ -846,9 +846,9 @@ class Nano(
         runCatching { ask { model.client.countTokens(request) }.totalTokens }.getOrNull()?.takeIf { it > 0 }
 
     private fun explain(code: Int?, error: Throwable): String = when (code) {
-        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "The answer was cut off because Cinder Lite left the screen: the phone's " +
+        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "The answer was cut off because the app left the screen: the phone's " +
             "model only works while the app is open. Keep it open and send: continue"
-        GenAiException.ErrorCode.BUSY -> "Android is limiting how much Cinder Lite may use the phone's model right now (AICore's " +
+        GenAiException.ErrorCode.BUSY -> "Android is limiting how much Airplane Mode Code may use the phone's model right now (AICore's " +
             "quota for an app). Nothing was lost: wait a minute, then send your message again. (offline status says more.)"
         GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "Android's battery allowance for the phone's model is used " +
             "up for now (AICore's quota for an app); it comes back by itself. Nothing was lost. (offline status says more.)"
@@ -1013,9 +1013,9 @@ class Nano(
         private class Answer(val text: String, val calls: List<Piece.Call>, val firstMs: Long, val totalMs: Long)
 
         fun run() {
-            out("Cinder Lite offline model test")
+            out("Airplane Mode Code offline model test")
             out("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            if (!nano.visible()) out("! Cinder Lite isn't on screen: AICore will refuse. Run this from the Shell tab and stay on it.")
+            if (!nano.visible()) out("! The app isn't on screen: AICore will refuse. Run this from the Shell tab and stay on it.")
             nano.environment().forEach(out)
             out("")
             out("== Models")
@@ -1208,7 +1208,7 @@ class Nano(
         const val COMPUTE_ERROR = 5
         const val ASK_MS = 20_000L
         const val TEST_MS = 10 * 60_000L
-        /** How long a request waits for Cinder Lite to come back on screen: a little less than Claude Code waits for an answer (claude-offline's API_TIMEOUT_MS), so that the bridge's own word on it is what the user reads. */
+        /** How long a request waits for Airplane Mode Code to come back on screen: a little less than Claude Code waits for an answer (claude-offline's API_TIMEOUT_MS), so that the bridge's own word on it is what the user reads. */
         const val OFF_SCREEN_MS = 25 * 60_000L
         /**
          * How long the model may be silent before it's taken to have hung ([watched]): before its first word, which
