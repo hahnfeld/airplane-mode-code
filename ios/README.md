@@ -52,6 +52,8 @@ it for you) and at most 3 sideloaded apps can be active at once. iOS 16+ also ne
 (Settings → Privacy & Security → Developer Mode) for apps signed this way.
 
 To get the IPA, build it on a Mac with `./build-ipa.sh` (see Building), then open it in SideStore or AltStore.
+On the home screen, the app's name is "Air Mode Code", so that it fits. Everywhere else it is
+"Airplane Mode Code".
 
 Airplane Mode Code asks for two memory entitlements (`increased-memory-limit`,
 `extended-virtual-addressing`): the emulator and Claude Code both use a lot of memory. If your
@@ -226,13 +228,13 @@ which the build turns off: iSH-AOK otherwise compiles `/AOK`'s regression tests,
 add-ons into the binary, about 50 MB that Airplane Mode Code never uses.
 
 **Adding a module** (as on Android):
-1. A class conforming to the module protocol (`AirplaneModeCode/App/Modules/Module.swift`), in
-   `AirplaneModeCode/App/Modules/<Name>/`, listed in `Modules.all`.
+1. A class conforming to `AppModule` in `AirplaneModeCode/App/Modules/<Name>/`, listed in
+   `Modules.all`.
 2. Its sandbox files in `AirplaneModeCode/Guest/modules/<id>/`: `bin/` for its commands and `brief.md`
    for its part of Claude's brief.
 3. Everything else it changes in the app, behind `apply(on:)`, so it's off until it's turned on.
 
-The iOS module protocol has only what Phone Use needs; Android's `Module` also has installs, request files and
+`AppModule` has only what Phone Use needs; Android's `Module` also has installs, request files and
 PATH entries, which an iOS module that needs them would add here the same way.
 
 ### Layout
@@ -243,7 +245,7 @@ PATH entries, which an iOS module that needs them would add here the same way.
 | `ish-AOK/` | iSH-AOK, a submodule pinned to the commit Airplane Mode Code is tested with |
 | `scripts/build-engine.sh` | builds iSH-AOK's emulator libraries for the Simulator or iPhone |
 | `scripts/patches/` | Airplane Mode Code's changes to iSH-AOK's build, applied by `build-engine.sh` |
-| `AirplaneModeCode/Engine/` | the boot sequence and iSH-AOK's terminal, adapted |
+| `AirplaneModeCode/Engine/` | the boot sequence (`GuestKernel`) and iSH-AOK's terminal, adapted |
 | `AirplaneModeCode/App/` | the app: tabs, keys, menu, setup, autocorrect, notifications, keep-alive |
 | `AirplaneModeCode/App/Modules/` | the module interface and registry (`Module.swift`), and each module (`PhoneUse/`) |
 | `AirplaneModeCode/Guest/` | what the sandbox sees in `/usr/local`: setup, Claude's brief and hooks, `xdg-open` |

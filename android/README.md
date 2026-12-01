@@ -67,6 +67,9 @@ icons. They are not photos of a phone.*
 2. Open the file. Android asks you to allow your browser or file app to install apps. Allow it, then
    install.
 
+On the home screen, the app's name is "Air Mode Code", so that it fits. Everywhere else it is
+"Airplane Mode Code".
+
 The app is not on Google Play. It targets an older Android version on purpose
 ([why](#2-targetsdk--28-deliberately)), and Google Play does not accept that. Two Android rules can
 affect a sideloaded app:
@@ -1091,8 +1094,7 @@ The module's Kotlin object implements `Module` (`module/Module.kt`). It override
 needs: an install for the first time it is turned on, prelude lines, request files, activity hooks.
 List it in `Modules.all`. Manifest components that only this module uses get
 `android:enabled="false"`, and go in its `components`. The base (`MainActivity`, `SessionService`,
-`Sandbox`) reaches a module only through `Modules`. The iOS app's module protocol
-(`ios/AirplaneModeCode/App/Modules/Module.swift`) has the same shape.
+`Sandbox`) reaches a module only through `Modules`. The iOS app's `AppModule` has the same shape.
 
 **Claude Code updates.** The app needs no changes for these. Claude Code is in its standard native
 install, in the sandbox's home (`/root/.local/bin/claude`). Its own update check slowed every start,

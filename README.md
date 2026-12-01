@@ -131,7 +131,8 @@ Do this on Wi-Fi, before you travel.
 1. On your phone, download the APK from
    [Releases](https://github.com/hahnfeld/airplane-mode-code/releases). An APK is an Android app file.
 2. Open the file. Allow your browser or file app to install apps. Then install.
-3. Open the app, and allow access to your files.
+3. Open the app, and allow access to your files. On the home screen, its name is "Air Mode Code",
+   so that it fits.
 4. Tap **Download** to get Claude Code.
 5. When Claude Code starts, type `/login` and sign in.
 
