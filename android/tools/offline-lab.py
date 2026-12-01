@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "18"
+VERSION = "19"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -47,6 +47,10 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/offline-lab.txt")
 #   Those, with the rule put firmly (it knows a lot; never ask what a well-known name means): 5 of 6, none by a
 #   tool. In the app. The one it missed it answered wrongly, where before it asked: Kandy as a city in Queensland.
 #   With leave to say it's unsure of a fact: 5 of 6 still, the miss a question back again. Not kept.
+#   "find", put three ways, against those six questions: the wording in the app 2 of 3 and 5 of 6; the wording before
+#   it 2 of 3 (another one) and 2 of 6; the rule without "without tools" 2 of 3 and 4 of 6; the rule as one about such
+#   questions only 3 of 3 and 4 of 6, asking who Ella was again. So "find" goes wrong one time in three however the
+#   model is told, on a different one each time, and the wording in the app stays.
 #   Adding up a number from each of six files across a compaction ("sums"): 1 or 2 of 5 however the model
 #   is told. A limit of the model, not of the wording: numbers swapped or made up in the summary, the Read
 #   tool's line number taken for the file's, a file short.
@@ -148,35 +152,6 @@ def with_plain(body, ctx):
 
 
 # name: (what it is, what it does to a request on its way to the bridge)
-# The wording that got the model answering questions about the world (5 of 6) lost it the "find" task, which the
-# wording before it passed every time: it read a file or all five and said the line wasn't there. These put that
-# wording back a piece at a time. Each writes the line on the network itself where it differs from the bridge's.
-FIRM = ("- You know a lot about the world: places, travel, history, science, language. Answer such questions directly from memory, without tools. "
-        "Never ask what a well-known name means: take its best-known meaning, say which, and answer.")
-WAS_ONLINE = "Online: use curl to fetch pages or files the user asks for. Ask the user before installing packages."
-
-
-def with_was(body, ctx):
-    """The instructions as they were before: a coding agent, asking first, with no word on what it knows."""
-    def change(system):
-        system = (system.replace("a helpful assistant and coding agent in", "a coding agent in")
-                  .replace("ask first if a task is unclear.", "ask first if the request is unclear.").replace(FIRM + "\n", ""))
-        return system.rstrip() + "\n" + WAS_ONLINE if ctx["online"] and system.rstrip().endswith("## Network") else system
-    system_text(body, change)
-
-
-def with_memory(body, ctx):
-    system_text(body, lambda system: system.replace("directly from memory, without tools.", "directly from memory."))
-
-
-SCOPED = ("- For questions about the world (places, travel, history, science, language), answer directly from memory. "
-          "Never ask what a well-known name means: take its best-known meaning, say which, and answer.")
-
-
-def with_scoped(body, ctx):
-    system_text(body, lambda system: system.replace(FIRM, SCOPED))
-
-
 VARIANTS = {
     "baseline": ("the app as installed", None),
     "plain": ("what the model reads of a file, without the Read tool's line numbers", with_plain),
@@ -184,9 +159,6 @@ VARIANTS = {
     "note": ("a word after the user's message when the network has changed under the conversation", with_note),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading),
-    "was": ("the instructions as they were before the model was told to answer questions about the world", with_was),
-    "memory": ("the rule on what it knows, without the words \"without tools\"", with_memory),
-    "scoped": ("that rule as one about such questions only, not about what the model knows", with_scoped),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
 PLAN = ["sums"]

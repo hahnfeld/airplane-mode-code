@@ -895,7 +895,8 @@ different wordings, not repeats.
   coding agent, it knows a lot about the world, it must answer from memory, and it must never ask
   what a well-known name means. Also, `curl` is for an address the user gives, and cannot search
   the web. Together: 5 of 6, none through a tool. The cost: the one it missed, it answered wrongly
-  where before it asked.
+  where before it asked. A task that finds one line among a few files passed 2 of 3 times with the old
+  wording and 2 of 3 with the new: it fails about that often however the model is told.
 - **A line after every tool result** ("carry on: answer the user, or call the tool you need next"),
   to prevent empty replies: worse. The model answered after the first of six files.
 - **Temperature.** Google's advice for choosing tools on the phone is 0 to 0.2. Here, 0 did no
