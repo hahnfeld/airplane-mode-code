@@ -119,7 +119,7 @@ the 32-bit proot loader.
   keep their scrollback) · Restart the one you're looking at · Recent sessions (picks a past
   conversation back up in the Claude tab; one from the phone's model carries its glyph) · Settings ·
   Quit (ends both, and closes the app)
-- **Settings** — a list like Android's own, each row with a line glyph: Autocorrect (on/off) ·
+- **Settings** — a list like Android's own, each main row with a line glyph: Autocorrect (on/off) ·
   each module's switch, with its choices under it while it's on · Reinstall sandbox
   (a clean reset that keeps your login and `/workspace`, after you confirm; modules whose downloads
   it deletes come back off) · the app's version. Back closes it

@@ -82,12 +82,12 @@ object OfflineModel : Module {
 
     private fun use(ctx: Context) = if (prefs(ctx).getString(USE, AUTO) == ALWAYS) ALWAYS else AUTO
 
-    override fun choices(ctx: Context) = listOf(Triple("When offline", AUTO, R.drawable.ic_when_offline), Triple("Always", ALWAYS, R.drawable.ic_always))
-        .map { (title, value, icon) -> Choice(title, icon, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
+    override fun choices(ctx: Context) = listOf("When offline" to AUTO, "Always" to ALWAYS)
+        .map { (title, value) -> Choice(title, use(ctx) == value) { prefs(ctx).edit().putString(USE, value).apply() } } +
         // A model AICore offers this app but hasn't fetched for it: an app has to ask (Google's own
         // sample calls download() on this state), and the checklist only asks when no model is ready.
         states.filterValues { it == FeatureStatus.DOWNLOADABLE || it == FeatureStatus.DOWNLOADING }.keys.map { which ->
-            Choice("Get ${which.label}",R.drawable.ic_download, chosen = false, restart = false) { confirmFetch(ctx, which) }
+            Choice("Get ${which.label}", chosen = false, restart = false) { confirmFetch(ctx, which) }
         }
 
     /** A model being fetched, as a line for under the terminal ([status]). */

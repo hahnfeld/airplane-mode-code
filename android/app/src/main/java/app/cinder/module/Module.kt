@@ -123,10 +123,10 @@ interface Module {
 }
 
 /**
- * One of a module's entries in Settings: its label and glyph, whether it's the alternative in force, and
+ * One of a module's entries in Settings: its label, whether it's the alternative in force, and
  * choosing it. [restart] says the choice only counts once Claude starts again; false for an action.
  */
-class Choice(val title: String, val icon: Int, val chosen: Boolean, val restart: Boolean = true, val choose: () -> Unit)
+class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true, val choose: () -> Unit)
 
 /** The modules, which are on, and switching them. */
 object Modules {

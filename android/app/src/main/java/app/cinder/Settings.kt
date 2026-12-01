@@ -58,7 +58,7 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
             // Its own entries, under it: alternatives, one of them chosen, and actions (Get…), which have no button.
             if (on) for (choice in module.choices(activity)) {
                 val radio = if (choice.restart) RadioButton(activity).apply { isChecked = choice.chosen } else null
-                row(choice.icon, choice.title, end = radio, indent = true) {
+                row(null, choice.title, end = radio) {
                     if (choice.chosen) return@row
                     choice.choose()
                     refresh()
@@ -93,14 +93,15 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
 
     /**
      * Glyph, title, [summary] and [end]: a switch or radio button, which only shows, as the whole row is what's
-     * tapped; unless [onEnd], which makes it a target of its own. An indented row's glyph lines up with the text above.
+     * tapped; unless [onEnd], which makes it a target of its own. A row with no glyph is one under a module: its
+     * text lines up with the text above.
      */
-    private fun row(icon: Int, title: String, summary: String? = null, end: CompoundButton? = null, indent: Boolean = false,
+    private fun row(icon: Int?, title: String, summary: String? = null, end: CompoundButton? = null,
                     onEnd: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
         val row = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(56)
-            setPadding(dp(if (indent) 72 else 16), dp(10), dp(16), dp(10))
+            minimumHeight = dp(if (icon == null) 48 else 56)
+            setPadding(dp(if (icon == null) 72 else 16), dp(10), dp(16), dp(10))
             if (onClick != null) {
                 setBackgroundResource(attr(android.R.attr.selectableItemBackground))
                 setOnClickListener { tap(onClick) }
@@ -112,11 +113,11 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
                 else -> "Off"
             }
         }
-        row.addView(ImageView(activity).apply {
+        if (icon != null) row.addView(ImageView(activity).apply {
             setImageResource(icon)
             setColorFilter(Color.LTGRAY)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(if (indent) 16 else 32) })
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(32) })
         row.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             addView(text(title, 16f, Color.WHITE))
