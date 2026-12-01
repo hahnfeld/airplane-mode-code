@@ -1,8 +1,8 @@
-# Third-party software in Cinder Lite
+# Third-party software in Airplane Mode Code
 
-Cinder Lite is a fork of [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator.
+Airplane Mode Code is a fork of [Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator.
 Its own code is MIT licensed (see `LICENSE` in the source repository,
-https://github.com/hahnfeld/cinder-lite). The APK also contains the components below. Their license
+https://github.com/hahnfeld/airplane-mode-code). The APK also contains the components below. Their license
 texts are in this directory, and corresponding source for each is at the link given.
 
 ## Bundled components
@@ -13,9 +13,8 @@ texts are in this directory, and corresponding source for each is at the link gi
 | libtalloc (`libtalloc.so.2`) | talloc 2.5.0 — Termux package `libtalloc_2.5.0_aarch64.deb` (sha256 `556591f4…c58ad5a7`) | LGPL-3.0 (`LGPL-3.0.txt`, `GPL-3.0.txt`) | https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz — build recipe: https://github.com/termux/termux-packages/tree/master/packages/libtalloc |
 | libandroid-shmem | 0.7 — Termux package `libandroid-shmem_0.7_aarch64.deb` | BSD-3-Clause (`libandroid-shmem-LICENSE.txt`) | https://github.com/termux/libandroid-shmem/tree/v0.7 |
 | Termux terminal-view / terminal-emulator | 0.118.0 | Apache-2.0 (`Apache-2.0.txt`) | https://github.com/termux/termux-app/tree/v0.118.0 |
-| `libtermux.so` | built from termux-app v0.118.0 `terminal-emulator/src/main/jni/termux.c`, unmodified | Apache-2.0 (`Apache-2.0.txt`) | `app/src/main/cpp/termux.c` in the Cinder Lite repository |
+| `libtermux.so` | built from termux-app v0.118.0 `terminal-emulator/src/main/jni/termux.c`, unmodified | Apache-2.0 (`Apache-2.0.txt`) | `app/src/main/cpp/termux.c` in the Airplane Mode Code repository |
 | Shizuku API (`dev.rikka.shizuku:api`, `provider`) | 13.1.5 | MIT (`Shizuku-API-LICENSE.txt`) | https://github.com/RikkaApps/Shizuku-API |
-| hev-socks5-tunnel (`libhev-socks5-tunnel.so`, with hev-socks5-core, hev-task-system, yaml and lwIP built in) | 2.19.0 — its release `hev-socks5-tunnel.aar`, unmodified (sha256 `fbbf014c…b4ba02b0`) | MIT; lwIP BSD-3-Clause (`hev-socks5-tunnel-LICENSE.txt`) | https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.19.0 |
 | Kotlin standard library, AndroidX annotation | per build | Apache-2.0 (`Apache-2.0.txt`) | https://github.com/JetBrains/kotlin, https://android.googlesource.com/platform/frameworks/support |
 | ML Kit GenAI Prompt API (`com.google.mlkit:genai-prompt`, `genai-common`, `common`) | 1.0.0-beta5 | **Not open source**: [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms). For the Offline Model module | https://developers.google.com/ml-kit/genai/prompt/android |
 | ML Kit GenAI schema (`genai-schema`), Google Play services base libraries (`play-services-base`, `basement`, `tasks`) | 1.0.0-alpha2; 18.x | **Not open source**: [Android Software Development Kit License](https://developer.android.com/studio/terms.html). Used by ML Kit | https://developers.google.com/android/guides/setup |
@@ -53,5 +52,5 @@ licenses.
 
 **Claude Code is not included.** It is Anthropic's software under its own terms
 (https://code.claude.com/docs/en/legal-and-compliance) and is downloaded at runtime from Anthropic's
-npm package. Claude and Claude Code are trademarks of Anthropic PBC; Cinder Lite is unofficial and
+npm package. Claude and Claude Code are trademarks of Anthropic PBC; Airplane Mode Code is unofficial and
 not endorsed by or affiliated with Anthropic.

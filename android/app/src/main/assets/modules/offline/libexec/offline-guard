@@ -2,17 +2,75 @@
 # offline-guard: stops a command that needs the internet when the phone has none. Claude Code runs it
 # before each Bash command of a claude-offline session (a PreToolUse hook), with the command on stdin.
 #
-# The model is told to assume it's offline and to ask before using the network, and a small model
-# doesn't always do as it's told: asked to look something up, it reached for curl. Offline, that can
-# only fail, and failing teaches it to try another way. So here it's refused before it runs, with the
-# reason, and the model is left to tell the user. With a connection this does nothing: Claude Code
-# asks the user about the command as it would any other.
-command=$(jq -r '.tool_input.command // empty')
-# A network command where a command goes (first, or after ; & | ( or sudo and the like), not the same word as an argument.
-printf %s "$command" | grep -Eq '(^|[;&|(]|(^|[[:space:];&|(])(sudo|exec|time|then|do|else|xargs)[[:space:]])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?(curl|wget|ping|ssh|scp|sftp|rsync|nc|telnet|ftp|apk[[:space:]]+(add|update|upgrade|fetch)|(pip|pip3|pipx)[[:space:]]+(install|download)|python3?[[:space:]]+-m[[:space:]]+pip[[:space:]]+install|npm[[:space:]]+(install|i|ci|update|add)|npx|yarn[[:space:]]+(add|install)|git[[:space:]]+(clone|pull|push|fetch)|cargo[[:space:]]+install|go[[:space:]]+(get|install)|gem[[:space:]]+install)([[:space:]]|$)' || exit 0
-. /usr/local/libexec/offline-bridge 2>/dev/null || exit 0
-online=$(curl -s -m 5 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/cinder/online" | jq -r '.online' 2>/dev/null)
+# Offline, the model is told to use only what's installed and to ask when something has to be fetched,
+# and a small model doesn't always do as it's told: asked to look something up, it reached for curl.
+# Offline, that can only fail, and failing teaches it to try another way. So here it's refused before it
+# runs, with the reason, and the model is left to tell the user. With a connection this does nothing:
+# Claude Code asks the user about the command as it would any other.
+#
+# Only a command that can't mean anything but the internet is refused: one aimed at this phone
+# (localhost, a file, a folder) is let through, and so is anything this doesn't know. A wrong refusal
+# can't be overruled by the user, where a command let through only fails as it would have.
+# (tools/guard-test.sh has what's refused and what isn't, case by case.)
+input=$(cat)
+command=$(printf %s "$input" | jq -r '.tool_input.command // empty')
+# Where this session's last refusal is kept, to know a command that's being tried over and over (below).
+last=/tmp/offline-guard-$(printf %s "$input" | jq -r '.session_id // "none"' | tr -cd 'A-Za-z0-9_-')
+# On one line, as the shell would take it: a new line ends a command as ; does, what's inside quotes
+# is one word whatever it holds, and a here-document's text (everything from its <<) isn't commands.
+flat=$(printf %s "$command" | awk 'BEGIN { RS = "\001" } {
+  q = ""; out = ""; prev = ""; n = length($0)
+  for (i = 1; i <= n; i++) {
+    c = substr($0, i, 1)
+    if (c == "\\" && q != "\047") { i++; d = substr($0, i, 1); out = out (d == "\n" ? " " : c d); prev = d; continue }
+    if (q == "") {
+      if (substr($0, i, 2) == "<<" && substr($0, i, 3) != "<<<") break
+      if (c == "\"" || c == "\047") q = c
+      else if (c == "\n") c = ";"
+    } else if (c == q) q = ""
+    else if (c == "\n" || c == ";" || c == "&" || c == "|" || (c == "(" && prev != "$")) c = " "
+    out = out c; prev = c
+  }
+  print out
+}')
+# Each use of a command, with its arguments: where a command goes (first, or after ; & | ( ` or sudo
+# and the like), not the same word as an argument.
+at='(^|[;&|(`]|(^|[[:space:];&|(])(sudo|exec|time|then|do|else|xargs)[[:space:]])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?'
+uses() { printf '%s\n' "$flat" | grep -Eo "$at($1)([[:space:]][^;&|]*|[;&|)]|\$)"; }
+here='localhost|(^|[^0-9.])(127|10|192\.168)\.[0-9]|\[::1\]|file://|[[:space:]](--help|--version|-V|-h)([[:space:])]|$)'
+path='[[:space:]]\.{0,2}/|[[:space:]]\.{1,2}([[:space:])]|$)'
+needs_internet() {
+  uses 'curl|wget' | grep -Eqv -- "$here" && return 0
+  uses 'apk[[:space:]]+(add|update|upgrade)' | grep -q . && return 0
+  uses '(pip3?|pipx|python3?[[:space:]]+-m[[:space:]]+pip)[[:space:]]+install' | sed -E 's/(-r|--requirement)[[:space:]=]+[^[:space:]]+//g' |
+    grep -Eqv -- "[[:space:]](-e|--editable|--no-index)([[:space:])]|\$)|$path" && return 0
+  uses 'npm[[:space:]]+(install|i|ci|add)' | grep -Eqv -- "--offline|$path" && return 0
+  uses 'git[[:space:]]+clone' | grep -v 'file://' | grep -Eq '://|[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:' && return 0
+  uses 'git[[:space:]]+(fetch|pull|push)' | grep -Eqv -- "$path" && return 0
+  return 1
+}
+needs_internet || { rm -f "$last"; exit 0; }
+# (Read only if it's there: a file that can't be read ends a shell that tries, with a status Claude Code takes for a refusal.)
+bridge=/usr/local/libexec/offline-bridge
+[ -r "$bridge" ] || exit 0
+. "$bridge"
+online=$(curl -s -m 5 -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/bridge/online" | jq -r '.online' 2>/dev/null)
 # Only a plain "no" from the app refuses anything: if it can't be asked, the command is Claude Code's to ask about.
-[ "$online" = false ] || exit 0
+[ "$online" = false ] || { rm -f "$last"; exit 0; }
+# The same command refused for the third time running: the model isn't taking no for an answer (it has been
+# seen to try one command dozens of times), so the turn is stopped and the user is told, where a refusal
+# would only be read and tried again.
+sum=$(printf %s "$command" | cksum)
+times=1
+[ "$(sed -n 1p "$last" 2>/dev/null)" = "$sum" ] && times=$(($(sed -n 2p "$last" 2>/dev/null || echo 0) + 1))
+printf '%s\n%s\n' "$sum" "$times" > "$last" 2>/dev/null
+if [ "$times" -ge 3 ]; then
+  rm -f "$last"
+  # (Both: refused, so that it isn't run this time either, and the turn ended.)
+  jq -n --arg c "$(printf %s "$command" | head -c 120)" '{continue: false, stopReason:
+    ("Stopped: the phone has no internet connection, and the model kept trying a command that needs one (" + $c + "). Ask for something that needs no network, or reconnect and ask again."),
+    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The phone has no internet connection, and this command was not run."}}'
+  exit 0
+fi
 jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason:
   "The phone has no internet connection right now, so this command cannot work, and it was not run. Do not try another way to reach the network. Tell the user what you wanted to fetch or install, and why, and ask them to tell you when the phone is online again."}}'

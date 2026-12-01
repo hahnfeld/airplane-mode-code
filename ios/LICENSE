@@ -1,4 +1,4 @@
-Cinder Lite for iOS
+Airplane Mode Code for iOS
 Copyright (c) 2026 Matt Hahnfeld
 
 This program is free software: you can redistribute it and/or modify it under
@@ -13,7 +13,7 @@ Everything under ios/ is covered by this license, because the app is built on
 iSH-AOK (https://github.com/emkey1/ish-AOK), which is GPL-3.0; files taken from
 it keep their original copyright notices. The rest of this repository (the
 Android app and the root files) is MIT, see ../LICENSE. Third-party components
-and their licenses are listed in CinderLite/Licenses/THIRD-PARTY-NOTICES.md,
+and their licenses are listed in AirplaneModeCode/Licenses/THIRD-PARTY-NOTICES.md,
 which ships inside the app.
 
 Claude Code is not included. It is Anthropic's software, downloaded at the

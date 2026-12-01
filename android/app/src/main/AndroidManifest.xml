@@ -17,12 +17,13 @@
         android:label="${appName}"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Cinder">
+        android:theme="@style/Theme.App">
 
         <!-- configChanges: rotating, folding or changing font scale / locale just resizes the
              terminal (SIGWINCH) instead of recreating the activity. -->
         <activity
             android:name=".MainActivity"
+            android:label="${launcherLabel}"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection"
@@ -39,7 +40,7 @@
             android:name=".SessionService"
             android:exported="false" />
 
-        <!-- Modules' components (app/cinder/module/) are on only while their module is (Modules.set),
+        <!-- Modules' components (app/airplanemodecode/module/) are on only while their module is (Modules.set),
              so one that's off can't run or show up in Settings. Most start android:enabled="false"
              here; the exceptions say why. -->
 
@@ -63,7 +64,7 @@
             android:name=".module.phone.PhoneAccessibility"
             android:enabled="false"
             android:exported="true"
-            android:label="Cinder Lite phone screen"
+            android:label="Airplane Mode Code phone screen"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -71,18 +72,6 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/phone_accessibility" />
-        </service>
-
-        <!-- Network Monitor: runs only during a capture (traffic start to traffic stop). Android asks for
-             VPN consent when the module is turned on and shows a key icon while it runs. -->
-        <service
-            android:name=".module.traffic.TrafficVpn"
-            android:enabled="false"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
         </service>
 
         <!-- Hands a sandbox file to the app the user picks (xdg-open on a file): read-only, and only

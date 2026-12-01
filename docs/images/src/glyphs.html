@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><script src="glyphs.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #15130F; font-family: Roboto, "Liberation Sans", Arial, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; display: inline-block; }
+.grid { display: grid; grid-template-columns: repeat(3, 200px); padding: 8px 16px; }
+.cell { display: flex; align-items: center; height: 48px; font-size: 15px; }
+.cell svg { margin-right: 16px; flex: none; }
+</style></head><body><div class="grid" id="g"></div>
+<script>
+const items = [['autocorrect','Autocorrect'],['phone_use','Phone Use'],['app_development','App Development'],
+  ['offline_model','Offline Model'],['reinstall','Clean reinstall'],['about','Credits']];
+document.getElementById('g').innerHTML = items.map(([n,t]) =>
+  `<div class="cell"><svg width="24" height="24" viewBox="0 0 24 24"><path d="${G[n]}" fill="none" stroke="#CCCCCC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${t}</div>`).join('');
+</script></body></html>

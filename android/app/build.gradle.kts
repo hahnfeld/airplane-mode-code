@@ -5,42 +5,45 @@ plugins {
 }
 
 // Lets a checkout install over an app that was first sideloaded under a different id, without
-// that id living in the published source. Set `cinder.applicationId=...` in local.properties
-// (gitignored); everyone else builds app.cinderlite.
+// that id living in the published source. Set `app.applicationId=...` in local.properties
+// (gitignored); everyone else builds app.airplanemodecode.
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
-    namespace = "app.cinder"
+    namespace = "app.airplanemodecode"
     compileSdk = 37
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = localProperties.getProperty("cinder.applicationId") ?: "app.cinderlite"
+        applicationId = localProperties.getProperty("app.applicationId") ?: "app.airplanemodecode"
         // A second install (a test build beside the real one) can carry its own name on the home screen:
-        // `cinder.appName=Cinder Lite Test` in local.properties, with its own cinder.applicationId.
-        manifestPlaceholders["appName"] = localProperties.getProperty("cinder.appName") ?: "Cinder Lite"
+        // `app.appName=Airplane Mode Code Test` in local.properties, with its own app.applicationId.
+        manifestPlaceholders["appName"] = localProperties.getProperty("app.appName") ?: "Airplane Mode Code"
+        // The label under the home-screen icon: short enough that launchers don't cut it ("Airplane Mode…").
+        // The full name stays the app's own (app info, Settings). A test build's app.appName is used for both.
+        manifestPlaceholders["launcherLabel"] = localProperties.getProperty("app.appName") ?: "Air Mode Code"
         minSdk = 30
         // Deliberately 28: apps targeting API 29+ cannot exec binaries out of their own
         // writable data directory, which is exactly what the sandbox needs to do. Termux
         // used the same approach. Sideload only — Play Store requires a current target.
         targetSdk = 28
-        versionCode = 43
-        versionName = "2.6.0-lite"
+        versionCode = 44
+        versionName = "2.7.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
     // Release signing comes from local.properties (gitignored), never from the repo:
-    //   cinder.storeFile=keystore/cinder-lite-release.jks   (relative to the project root)
-    //   cinder.storePassword=…  cinder.keyAlias=…  cinder.keyPassword=…
+    //   signing.storeFile=keystore/release.jks   (relative to the project root)
+    //   signing.storePassword=…  signing.keyAlias=…  signing.keyPassword=…
     // Every update must be signed with the same key, or it won't install over the previous one.
-    val releaseSigning = localProperties.getProperty("cinder.storeFile")?.let { store ->
+    val releaseSigning = localProperties.getProperty("signing.storeFile")?.let { store ->
         signingConfigs.create("release") {
             storeFile = rootProject.file(store)
-            storePassword = localProperties.getProperty("cinder.storePassword")
-            keyAlias = localProperties.getProperty("cinder.keyAlias")
-            keyPassword = localProperties.getProperty("cinder.keyPassword")
+            storePassword = localProperties.getProperty("signing.storePassword")
+            keyAlias = localProperties.getProperty("signing.keyAlias")
+            keyPassword = localProperties.getProperty("signing.keyPassword")
         }
     }
     buildTypes {
@@ -49,9 +52,9 @@ android {
             // R8 drops unused Kotlin/library code (~2 MB). The stock rules keep classes with native
             // methods by name, which is what libtermux's JNI entry points need. Keep each release's
             // build/outputs/mapping/release/mapping.txt to read its stack traces.
-            // `cinder.minify=false` in local.properties builds a test release without R8: bigger, but its
+            // `app.minify=false` in local.properties builds a test release without R8: bigger, but its
             // stack traces read as written, and it tells a shrinking problem from any other.
-            val minify = localProperties.getProperty("cinder.minify") != "false"
+            val minify = localProperties.getProperty("app.minify") != "false"
             isMinifyEnabled = minify
             isShrinkResources = minify
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -61,7 +64,8 @@ android {
     buildFeatures { aidl = true }   // IShellService, Phone Use's Shizuku user service interface
 
     // targetSdk 28 is deliberate (see above) and this app is never published to Play.
-    lint { disable += "ExpiredTargetSdkVersion" }
+    // No AppCompat here either, so its advice on custom views doesn't apply.
+    lint { disable += listOf("ExpiredTargetSdkVersion", "AppCompatCustomView") }
 
     // Assets are binaries and an already-gzipped tarball. Leaving aapt to compress them makes
     // AssetManager refuse to stream anything over ~1 MB, which is what broke the rootfs unpack.
@@ -88,13 +92,18 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation(libs.termux.terminal.view)
-    // Phone Use: adb-shell access through the Shizuku app (⋮ → Shizuku); see module/phone/ShizukuBridge.
+    // Phone Use: adb-shell access through the Shizuku app; see module/phone/ShizukuBridge.
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
-    // hev-socks5-tunnel 2.19.0 (MIT), its release AAR as published (sha256 fbbf014c1c4c6d1e0922db88542abd9dc726600473bdfdc8039ed157b4ba02b0):
-    // Network Monitor: turns the VPN's packets back into connections for mitmproxy (see module/traffic/TrafficVpn).
-    implementation(files("libs/hev-socks5-tunnel-2.19.0.aar"))
     // Offline Model: Gemini Nano through Android's AICore (see module/offline/Nano). Google's ML Kit Prompt API,
     // which is the only way an app reaches AICore; it brings Play services' base libraries and Kotlin coroutines.
     implementation(libs.mlkit.genai.prompt)
+    // Unit tests (src/test), which run on the build machine: the Offline Model bridge is plain Kotlin apart from
+    // the model itself. org.json as the phone has it (a port of Android's own: the one in the Android jar the tests
+    // see only throws, and the reference library reads JSON more strictly than Android does).
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.launcher)
+    testImplementation(libs.android.json)
 }
+
+tasks.withType<Test>().configureEach { useJUnitPlatform() }

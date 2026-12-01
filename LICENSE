@@ -1,7 +1,7 @@
 MIT License
 
 Copyright (c) 2026 Cinder contributors
-Copyright (c) 2026 Matt Hahnfeld (Cinder Lite)
+Copyright (c) 2026 Matt Hahnfeld (Airplane Mode Code)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -22,7 +22,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-Cinder Lite is a fork of Cinder (https://huggingface.co/SmallAICreator/cinder).
+Airplane Mode Code is a fork of Cinder (https://huggingface.co/SmallAICreator/cinder).
 The MIT license above applies to this repository's own source, except:
 
   android/app/src/main/cpp/termux.c  Apache-2.0, from termux-app v0.118.0
@@ -40,7 +40,7 @@ which ships inside the APK.
 
 ios/ is not under this license: it is GPL-3.0 (ios/LICENSE), because the iOS app
 is built on iSH-AOK's GPL-3.0 emulator. Its third-party notices are in
-ios/CinderLite/Licenses/THIRD-PARTY-NOTICES.md, which ships inside the app.
+ios/AirplaneModeCode/Licenses/THIRD-PARTY-NOTICES.md, which ships inside the app.
 
 Claude Code is not bundled. It is downloaded at runtime and remains subject to
 Anthropic's terms: https://code.claude.com/docs/en/legal-and-compliance

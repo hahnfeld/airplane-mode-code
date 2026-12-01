@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Cinder" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#15130F</item>
-        <item name="android:navigationBarColor">#1D1A15</item>
-        <item name="android:windowBackground">#15130F</item>
+    <!-- Behind everything, and the bars on top of it: the key row, Settings' title bar. -->
+    <color name="ground">#15130F</color>
+    <color name="bar">#1D1A15</color>
+    <!-- colorAccent: switches, radio buttons and dialogs' buttons in the app's orange (Checklist.ORANGE). -->
+    <style name="Theme.App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/bar</item>
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">#E07A3A</item>
     </style>
 </resources>

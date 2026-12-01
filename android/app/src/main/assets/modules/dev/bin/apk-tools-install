@@ -36,7 +36,7 @@ else
   echo "  have jadx"
 fi
 
-# The apktool and jadx commands are wrappers that come with App Development (Cinder Lite writes
+# The apktool and jadx commands are wrappers that come with App Development (Airplane Mode Code writes
 # them into /usr/local/bin while the module is on), so the usual names work wherever these live.
 
 echo
