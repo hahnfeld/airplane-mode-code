@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.CompoundButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -14,14 +15,13 @@ import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
-import app.cinder.module.Choice
 import app.cinder.module.Module
 import app.cinder.module.Modules
 
 /**
  * ⋮ → Settings, over the whole screen until Back, laid out like Android's own: a glyph that says what
  * each row is without the words, its title, and a switch. An add-on with options of its own opens a
- * second screen for them, in the same pane ([page]). Every row goes through [MainActivity]'s own flows,
+ * second screen for them, in the same pane ([page]), as the app's own row opens Credits. Every row goes through [MainActivity]'s own flows,
  * and the screen is drawn again from what's set whenever the window gets focus back ([refresh]): a
  * dialog of theirs closed, or the user came back from elsewhere.
  */
@@ -30,8 +30,8 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
     private val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val scroll = ScrollView(activity).apply { addView(list) }
     private val title = text("Settings", 20f, Color.WHITE).apply { isAccessibilityHeading = true }
-    /** The add-on whose own screen is showing; null for the list. */
-    private var page: Module? = null
+    /** The screen showing over the list (an add-on's options, Credits, the notices); null for the list. */
+    private var page: Page? = null
     /** Until when taps are ignored: a second one before the dialog the first opened is up would open another. */
     private var quiet = 0L
 
@@ -43,23 +43,27 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
         addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
+    private val name = activity.applicationInfo.loadLabel(activity.packageManager).toString()
+    private val version = "Version " + activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+
+    /** A screen in the pane: its bar title, the one Back returns to (null: the list), and its rows; false if it has none now. */
+    private class Page(val title: String, val up: Page?, val draw: () -> Boolean)
+
     init { refresh() }
 
     fun refresh() {
         list.removeAllViews()
-        // An add-on's screen only while it's on and ready: turned off, or its checklist back, meanwhile, it's the list.
-        val choices = page?.takeIf { Modules.isOn(activity, it) && it.isReady(activity, sandbox) }?.choices(activity).orEmpty()
-        if (choices.isEmpty()) page = null
+        if (page?.draw?.invoke() == false) page = null
         title.text = page?.title ?: "Settings"
         view.accessibilityPaneTitle = title.text
-        if (page != null) options(choices) else main()
+        if (page == null) main()
     }
 
-    /** Back, or the bar's arrow: from an add-on's screen to the list; from the list, out of Settings. */
-    fun back() = if (page == null) activity.closeSettings() else open(null)
+    /** Back, or the bar's arrow: a screen back; from the list, out of Settings. */
+    fun back() = page?.let { open(it.up) } ?: activity.closeSettings()
 
-    private fun open(module: Module?) {
-        page = module
+    private fun open(to: Page?) {
+        page = to
         refresh()
         scroll.scrollTo(0, 0)
     }
@@ -83,7 +87,7 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
                 alert = unfinished, onEnd = toggle.takeIf { unfinished || options }) {
                 when {
                     unfinished -> activity.turnOn(module)
-                    on && options -> open(module)
+                    on && options -> open(Page(module.title, null) { options(module) })
                     else -> toggle()
                 }
             }
@@ -93,11 +97,13 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
         // The app and its version: last, set apart as a group with no heading (the space an untitled category takes,
         // 16dp + 8dp + 8dp), as Android's Settings sets apart "About phone".
         list.addView(View(activity), LinearLayout.LayoutParams(-1, dp(32)))
-        row(R.drawable.ic_about, "Cinder Lite", "Version " + activity.packageManager.getPackageInfo(activity.packageName, 0).versionName)
+        row(R.drawable.ic_about, name, version) { open(Page("Credits", null) { credits(); true }) }
     }
 
     /** An add-on's own screen: its alternatives, one of them chosen, as a list of radio buttons; its actions (Get…) under its glyph. */
-    private fun options(choices: List<Choice>) {
+    private fun options(module: Module): Boolean {
+        // Only while it's on and ready: turned off, or its checklist back, meanwhile, it's the list.
+        val choices = module.takeIf { Modules.isOn(activity, it) && it.isReady(activity, sandbox) }?.choices(activity).orEmpty()
         for (choice in choices) {
             val radio = if (choice.restart) RadioButton(activity).apply { isChecked = choice.chosen } else null
             row(choice.icon.takeIf { radio == null }, choice.title, end = radio) {
@@ -107,7 +113,51 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
                 if (choice.restart) activity.offerRestart()
             }
         }
+        return choices.isNotEmpty()
     }
+
+    /** Who this app owes: Cinder first, whose sandbox it's built on; then what it ships, from the notices. */
+    private fun credits() {
+        header("Built on")
+        link("Cinder", "By SmallAICreator, who worked out how to run Claude Code on Alpine Linux on a phone. " +
+            "This app is built on that work.", "https://huggingface.co/SmallAICreator/cinder")
+        row(null, "Claude Code", "Anthropic's software, not part of this app: you download it at setup. " +
+            "This app isn't affiliated with Anthropic.")
+        header("Included")
+        row(null, "proot", "Runs Linux on Android · GPL-2.0")
+        row(null, "Alpine Linux", "The Linux system · GPL-2.0, MIT and others")
+        row(null, "Termux terminal view", "The terminal · Apache-2.0")
+        row(null, "Noto Sans Symbols 2", "The terminal's symbols · SIL OFL 1.1")
+        row(null, "Shizuku API", "For Phone Use · MIT")
+        row(null, "Google ML Kit", "For Offline Model · not open source")
+        row(null, "All notices and licenses", "Versions, sources and full texts") { open(Page("Notices and licenses", page) { notices(); true }) }
+        list.addView(View(activity), LinearLayout.LayoutParams(-1, dp(32)))
+        row(null, name, "$version · MIT licensed\nBy Matt Hahnfeld")
+    }
+
+    /** The notices file that ships in the APK, under its own headings, then each license text it names: to read, and copy. */
+    private fun notices() {
+        val read = { file: String -> activity.assets.open("licenses/$file").bufferedReader().use { it.readText() } }
+        val notices = read(NOTICES).split(Regex("^#+ ", RegexOption.MULTILINE)).filter { it.isNotBlank() }
+            .map { it.substringBefore('\n') to it.substringAfter('\n') }
+        val texts = (activity.assets.list("licenses").orEmpty().sorted() - NOTICES).map { it to read(it) }
+        for ((heading, body) in notices + texts) {
+            header(heading)
+            list.addView(text(plain(body), 14f, Color.LTGRAY).apply {
+                setTextIsSelectable(true)
+                setPadding(dp(16), 0, dp(16), dp(8))
+            })
+        }
+    }
+
+    /** A row that opens [url] in the browser, and tells TalkBack so. */
+    private fun link(title: String, summary: String, url: String) = row(null, title, summary) { SessionService.openUrl(activity, url) }
+        .setAccessibilityDelegate(object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "open in browser"))
+            }
+        })
 
     private fun bar() = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -137,7 +187,7 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
      * by 32dp, 16dp after the text; the switch at the end of a frame at least 72dp wide.
      */
     private fun row(icon: Int?, title: String, summary: String? = null, end: CompoundButton? = null, alert: Boolean = false,
-                    onEnd: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+                    onEnd: (() -> Unit)? = null, onClick: (() -> Unit)? = null): View {
         val leading = icon == null && end is RadioButton
         val row = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -184,6 +234,7 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
             }
         }
         list.addView(row)
+        return row
     }
 
     private fun tap(action: () -> Unit) {
@@ -199,6 +250,16 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
     }
 
     private fun attr(id: Int) = TypedValue().also { activity.theme.resolveAttribute(id, it, true) }.resourceId
+
+    private companion object {
+        const val NOTICES = "THIRD-PARTY-NOTICES.md"
+
+        /** Text to read on a phone: Markdown's marks gone, a table's rows a paragraph each, each paragraph one line, to wrap. */
+        fun plain(s: String) = s.lines().filterNot { it.startsWith("|-") }
+            .joinToString("\n") { if (it.startsWith("|")) it.trim('|', ' ').replace(" | ", " · ") + "\n" else it.trim() }
+            .replace(Regex("(?<!\n)\n(?!\n)"), " ").replace(Regex("\n{3,}"), "\n\n").trim()
+            .replace(Regex("\\[(.+?)]\\((.+?)\\)"), "$1 ($2)").replace("**", "").replace("`", "")
+    }
 
     /** Layout sizes in dp, so they keep to the glyphs' scale; text sizes stay sp (TextView's own unit). */
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()

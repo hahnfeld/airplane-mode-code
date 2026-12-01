@@ -51,7 +51,7 @@ class SessionService : Service() {
         watcher = object : FileObserver(dir, MOVED_TO or CLOSE_WRITE) {
             override fun onEvent(event: Int, path: String?) {
                 when (path) {
-                    "open-request" -> take(File(dir, path)).trim().let { if (it.startsWith("/")) openFile(it) else openUrl(it) }
+                    "open-request" -> take(File(dir, path)).trim().let { if (it.startsWith("/")) openFile(it) else openUrl(this@SessionService, it) }
                     "notify-request" -> runCatching { JSONObject(take(File(dir, path))) }.getOrNull()?.let(::onHook)
                     in moduleRequests -> {
                         // A module that's off answers nothing: its request is just removed.
@@ -70,18 +70,6 @@ class SessionService : Service() {
      * regular file is read ([readSandboxFile]): not a link (to /dev/zero, say), a pipe that would block, or a huge file.
      */
     private fun take(file: File) = readSandboxFile(file).orEmpty().also { file.delete() }
-
-    /** Only web pages, in a browser: anything in the sandbox can call xdg-open, and other schemes
-     *  (or an https link another app claims) reach payment, SMS and other apps' deep links. */
-    private fun openUrl(url: String) {
-        val uri = Uri.parse(url)
-        if (uri.scheme != "https") return
-        val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        // The default browser, by package: a bare https intent goes to whichever app claims the link.
-        packageManager.resolveActivity(Intent(view).setData(Uri.parse("https://example.com")), PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo?.packageName?.takeIf { it != "android" }?.let(view::setPackage)
-        runCatching { startActivity(view) }
-    }
 
     /**
      * A sandbox file, in the app the user picks: never one chosen for them, since anything in the
@@ -189,6 +177,18 @@ class SessionService : Service() {
             )
             val off = !nm.areNotificationsEnabled() || nm.getNotificationChannel(ALERT_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
             return if (off) null else nm
+        }
+
+        /** Only web pages, in a browser: anything in the sandbox can call xdg-open, and other schemes
+         *  (or an https link another app claims) reach payment, SMS and other apps' deep links. */
+        fun openUrl(ctx: Context, url: String) {
+            val uri = Uri.parse(url)
+            if (uri.scheme != "https") return
+            val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // The default browser, by package: a bare https intent goes to whichever app claims the link.
+            ctx.packageManager.resolveActivity(Intent(view).setData(Uri.parse("https://example.com")), PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName?.takeIf { it != "android" }?.let(view::setPackage)
+            runCatching { ctx.startActivity(view) }
         }
 
         fun start(ctx: Context) {
