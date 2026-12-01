@@ -23,8 +23,8 @@ updates, the same as on a laptop.
 You sign in with `/login` and use the Claude plan you already pay for. You need no API key, and you
 pay nothing per token.
 
-So you can work from a plane seat, an airport gate, a train or a hotel room. Fix a bug, write a
-script, organise files or build an app. With no signal at all, the experimental
+The app is for people who travel without a laptop. You can fix a bug, write a script, organise
+files or build an app from your phone. With no internet at all, the experimental
 [Offline Model](#offline-model-experimental) add-on can keep Claude Code working. It uses the
 phone's own built-in model, on phones that have one. That model is a smaller helper, not Claude.
 

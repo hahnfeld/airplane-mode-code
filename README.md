@@ -4,17 +4,13 @@
 
 <!-- screenshot wanted: Claude Code running in the app on an Android phone, mid-task, with the keys row visible. A real photo or screen capture from the owner's phone, not a drawing. -->
 
-You are in seat 23C, at an airport gate, or on a train with a weak signal. Your laptop is at home.
-This app installs the real Claude Code CLI on your Android phone. Claude Code runs on the phone
-itself, in a small Linux system. You sign in with `/login` and use the Claude plan you already pay
-for. You need no API key, and you pay nothing per token. On some phones, an experimental add-on
-keeps Claude Code working in airplane mode.
+This app installs the real Claude Code CLI on your Android phone, so you can use Claude Code when
+you travel without a laptop. Claude Code runs on the phone itself, in a small Linux system. You
+sign in with `/login` and use the Claude plan you already pay for. You need no API key, and you pay
+nothing per token. On some phones, an experimental add-on keeps Claude Code working with no
+internet.
 
-## Why I built this
-
-I used to work for an airline. Much of travel happens in airports, on planes and in hotel rooms.
-Often there is no laptop and no good signal. I built this app so that you can use Claude Code in
-those places too.
+I used to work for an airline, and I built this app for people who travel.
 
 ## What you get
 
