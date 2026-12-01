@@ -68,7 +68,9 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
         }
         header("Reset")
         row(R.drawable.ic_reinstall, "Clean reinstall", "Keeps your login and files") { activity.confirmReinstall() }
-        header(null)   // the app and its version: last, in a group of its own with no heading, as Android's "About phone"
+        // The app and its version: last, set apart as a group with no heading (the space an untitled category takes,
+        // 16dp + 8dp + 8dp), as Android's Settings sets apart "About phone".
+        list.addView(View(activity), LinearLayout.LayoutParams(-1, dp(32)))
         row(R.drawable.ic_about, "Cinder Lite", "Version " + activity.packageManager.getPackageInfo(activity.packageName, 0).versionName)
     }
 
@@ -86,13 +88,10 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
         addView(text("Settings", 20f, Color.WHITE).apply { isAccessibilityHeading = true })
     }
 
-    /**
-     * A group's heading, as Android's Settings has them: 14sp medium in the accent, over the glyphs at the screen's
-     * edge, 24dp above it and 8dp to its group. With no [title], only the space: a group set apart without a name.
-     */
-    private fun header(title: String?) = list.addView(text(title ?: "", 14f, Checklist.ORANGE).apply {
+    /** A group's heading, as Android's Settings has them: 14sp medium in the accent, over the glyphs, 24dp above, 8dp below. */
+    private fun header(title: String) = list.addView(text(title, 14f, Checklist.ORANGE).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        if (title == null) visibility = View.INVISIBLE else isAccessibilityHeading = true
+        isAccessibilityHeading = true
         setPadding(dp(16), dp(24), dp(16), dp(8))
     })
 
