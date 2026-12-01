@@ -68,6 +68,7 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
         }
         header("Reset")
         row(R.drawable.ic_reinstall, "Clean reinstall", "Keeps your login and files") { activity.confirmReinstall() }
+        header(null)   // the app and its version: last, in a group of its own with no heading, as Android's "About phone"
         row(R.drawable.ic_about, "Cinder Lite", "Version " + activity.packageManager.getPackageInfo(activity.packageName, 0).versionName)
     }
 
@@ -85,23 +86,30 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
         addView(text("Settings", 20f, Color.WHITE).apply { isAccessibilityHeading = true })
     }
 
-    private fun header(title: String) = list.addView(text(title, 14f, Checklist.ORANGE).apply {
-        typeface = Typeface.DEFAULT_BOLD
-        isAccessibilityHeading = true
-        setPadding(dp(16), dp(20), dp(16), dp(4))   // at the screen's edge, over the glyphs: a level above the rows
+    /**
+     * A group's heading, as Android's Settings has them: 14sp medium in the accent, over the glyphs at the screen's
+     * edge, 24dp above it and 8dp to its group. With no [title], only the space: a group set apart without a name.
+     */
+    private fun header(title: String?) = list.addView(text(title ?: "", 14f, Checklist.ORANGE).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        if (title == null) visibility = View.INVISIBLE else isAccessibilityHeading = true
+        setPadding(dp(16), dp(24), dp(16), dp(8))
     })
 
     /**
      * Glyph, title, [summary] and [end]: a switch or radio button, which only shows, as the whole row is what's
-     * tapped; unless [onEnd], which makes it a target of its own. A row with no glyph is one under a module: set in
-     * from the module's name, and quieter.
+     * tapped; unless [onEnd], which makes it a target of its own. A row with no glyph is one under a module, as
+     * Android's Settings lays out what depends on a switch: right under it, not set in, its text in the same column
+     * as every title; and its radio button leads, where a glyph would be.
      */
     private fun row(icon: Int?, title: String, summary: String? = null, end: CompoundButton? = null,
                     onEnd: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+        val leading = icon == null && end is RadioButton
         val row = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(if (icon == null) 48 else 56)
-            setPadding(dp(if (icon == null) 96 else 16), dp(10), dp(16), dp(10))
+            minimumHeight = dp(56)   // one line 56dp, two 72dp: the 16dp above and below the text makes the rest
+            setPadding(dp(16), 0, dp(16), 0)
+            clipToPadding = false   // a leading radio button's 32dp sits 4dp into the padding, centred where a glyph is
             if (onClick != null) {
                 setBackgroundResource(attr(android.R.attr.selectableItemBackground))
                 setOnClickListener { tap(onClick) }
@@ -118,17 +126,21 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
             setColorFilter(Color.LTGRAY)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(32) })
-        row.addView(LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(if (icon == null) text(title, 15f, Color.LTGRAY) else text(title, 16f, Color.WHITE))
-            // A row with a switch of its own is a module waiting on its setup: its summary asks for that.
-            if (summary != null) addView(text(summary, 14f, if (onEnd != null) Checklist.ORANGE else Color.LTGRAY))
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        if (end != null) row.addView(end.apply {
+        val button = end?.apply {
             isFocusable = onEnd != null
             if (onEnd == null) isClickable = false
             else { contentDescription = title; setOnClickListener { tap(onEnd) } }
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(16) })
+        }
+        if (button != null && leading) row.addView(button, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(-4); marginEnd = dp(28) })
+        // Text from 72dp on every row, glyph or not.
+        row.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(16), 0, dp(16))
+            addView(text(title, 16f, Color.WHITE))
+            // A row with a switch of its own is a module waiting on its setup: its summary asks for that.
+            if (summary != null) addView(text(summary, 14f, if (onEnd != null) Checklist.ORANGE else Color.LTGRAY))
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (icon == null && !leading) marginStart = dp(56) })
+        if (button != null && !leading) row.addView(button, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(16) })
         list.addView(row)
     }
 
