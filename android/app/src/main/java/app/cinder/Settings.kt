@@ -46,7 +46,7 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
             activity.autocorrects = !activity.autocorrects
             refresh()
         }
-        header("Modules")
+        header("Add-ons")
         val enabled = Modules.enabled(activity)
         for (module in Modules.all) {
             val on = module in enabled
@@ -66,8 +66,8 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
                 }
             }
         }
-        header("Sandbox")
-        row(R.drawable.ic_reinstall, "Reinstall sandbox", "Keeps your login and /workspace") { activity.confirmReinstall() }
+        header("Reset")
+        row(R.drawable.ic_reinstall, "Clean reinstall", "Keeps your login and files") { activity.confirmReinstall() }
         row(R.drawable.ic_about, "Cinder Lite", "Version " + activity.packageManager.getPackageInfo(activity.packageName, 0).versionName)
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""offline check: proves the Offline Model module on this phone, with the phone's own model.
+"""offline check: proves the Offline Model add-on on this phone, with the phone's own model.
 
 Run it in the Shell tab and stay on Cinder Lite: the model only answers while the app is on screen.
   offline check           every check, on the model a session would start on

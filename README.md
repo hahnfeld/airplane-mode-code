@@ -35,27 +35,27 @@ anything Claude Code supports, under Anthropic's terms, just as on a laptop:
 - **Nothing extra running.** Cinder Lite has no accounts, analytics or servers of its own. You sign
   in to Claude with your own account.
 
-## Modules
+## Add-ons
 
-Everything beyond running Claude Code is an optional module, off until you turn it on in
-⋮ → **Settings** on Android, ⋮ → **Modules** on iOS.
+Everything beyond running Claude Code is an optional add-on, off until you turn it on in
+⋮ → **Settings** → **Add-ons** on Android, ⋮ → **Modules** on iOS.
 
-| Module | What Claude can do | Android | iOS |
+| Add-on | What Claude can do | Android | iOS |
 |---|---|---|---|
 | **Phone Use** | Use apps on the phone: open, read, tap, type, scroll | Through [Shizuku](https://shizuku.rikka.app) on a separate screen in a floating window, plus adb-shell commands | Through [iCTRL](https://github.com/OpenMinis/iCTRL), on your real screen |
 | **App Development** | Build Android apps and take APKs apart | JDK, aapt2, d8, apksigner, apktool, jadx | — |
 | **Offline Model** (experimental) | Stand in for Claude with no network: Claude Code runs on the phone's own model | Gemini Nano through Android's AICore, on phones that have it | — |
 
-Each module adds and removes cleanly:
+Each add-on comes and goes cleanly:
 
 - **Turning one on** downloads what it needs, the first time only. It asks for the permissions it
   needs right then, and offers to restart Claude so Claude learns about it.
 - **Turning one off** takes away its commands, Claude's instructions for it and its parts of the
-  app. On Android those parts are switched off in the system itself, so an unused module doesn't
+  app. On Android those parts are switched off in the system itself, so an unused add-on doesn't
   show up in Settings. You can keep its downloads for next time or delete them.
 
-In the code, each module is one folder behind one small interface, with the same shape on both
-platforms.
+In the code, where add-ons are called modules, each is one folder behind one small interface, with
+the same shape on both platforms.
 
 ## Platforms
 
@@ -67,7 +67,7 @@ platforms.
 | License | MIT (the APK also carries Google's ML Kit library, for the optional Offline Model, under Google's own terms) | GPL-3.0 (iSH-AOK is GPL) |
 
 [android/README.md](android/README.md) and [ios/README.md](ios/README.md) have the details:
-installing, each module, the trust model and building.
+installing, each add-on, the trust model and building.
 
 ## Credits and license
 

@@ -253,7 +253,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             } catch (e: Exception) {
                 Log.e(TAG, "setup failed", e)
                 log("failed: ${e.message}")
-                log("check the free space, then ⋮ → Settings → Reinstall sandbox")
+                log("check the free space, then ⋮ → Settings → Clean reinstall")
                 main.post { ui?.showLog() }
             } finally {
                 busy.set(false)
@@ -400,7 +400,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         // While setup's checklist shows, only what can't get in its way: Quit, and starting over.
         if (settingUp) {
             menu.add("Quit").setOnMenuItemClickListener { stop(applicationContext); true }
-            menu.add("Reinstall sandbox").setOnMenuItemClickListener { confirmReinstall(); true }
+            menu.add("Clean reinstall").setOnMenuItemClickListener { confirmReinstall(); true }
             return@apply
         }
         val other = if (shown == Tab.Claude) Tab.Shell else Tab.Claude
@@ -453,14 +453,14 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         if (yes) findFocus()?.clearFocus()   // the terminal's: it can only go to Settings now
     }
 
-    /** Settings → Reinstall sandbox, once the user agrees: it deletes a lot, and one mis-tap shouldn't. */
+    /** Settings → Clean reinstall, once the user agrees: it deletes a lot, and one mis-tap shouldn't. */
     internal fun confirmReinstall() {
         if (working) return
         AlertDialog.Builder(this)
-            .setTitle("Reinstall sandbox?")
+            .setTitle("Clean reinstall?")
             .setMessage("Both sessions end, everything installed in the sandbox is deleted (packages, Claude Code " +
-                "itself, which downloads again, and what modules downloaded), and every module turns off. Your " +
-                "login, settings and /workspace are kept.")
+                "itself, which downloads again, and what add-ons downloaded), and every add-on turns off. Your " +
+                "login, settings and files (/workspace) are kept.")
             .setPositiveButton("Reinstall") { _, _ -> reinstall() }
             .setNegativeButton("Cancel", null)
             .show()
@@ -822,7 +822,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                     ?: runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command
                 sandbox.prootCommand(command)
             } catch (e: Exception) {
-                log("can't start: ${e.message} — try ⋮ → Settings → Reinstall sandbox")
+                log("can't start: ${e.message} — try ⋮ → Settings → Clean reinstall")
                 main.post { ui?.showLog() }
                 return
             }
