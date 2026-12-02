@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "23"
+VERSION = "24"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -157,8 +157,11 @@ def with_plain(body, ctx):
 # Ten everyday jobs ("work") and the six questions: the app 8 and 5; their instructions whole 7 and 5, a rename
 # running out its ten minutes; ours with their closing rule 9 and 5, slower, and not yet told apart from the app.
 # The model's thinking given back to it between the tool calls of one turn (as text: the bridge passes none of it
-# back): every try failed, and slowly. Stopped by hand, and gone.
-# Untried: every tool result cut to 80 lines, not only when a conversation outgrows the model.
+# back): quicker at the crash (5 turns for 11), then eight minutes on "find" that ended in a conversation too long
+# for the model, and "six" not finished in four. Given its thinking as text, it goes on writing. Stopped by hand, and gone.
+# Every tool result cut to 80 lines, not only when a conversation outgrows the model: "six" in 26 s and no
+# compaction, for 73 s and two. But what "six" wants is in each file's first line, which the cut keeps: "long" asks
+# for what's in the middle of a long file.
 THEIRS = """## Role
 You are Gemini Nano, a concise assistant and coding agent in an Alpine Linux sandbox on the user's Android phone.
 
@@ -484,6 +487,45 @@ WORKS = (
 )
 
 
+# ---------------------------------------------------------------- what's wanted is in the middle of a long file
+
+
+def log_setup(d):
+    lines = []
+    for i in range(300):
+        t = 14 * 3600 + 60 + 11 * i
+        stamp = f"{t // 3600:02}:{t % 3600 // 60:02}:{t % 60:02}"
+        lines.append(f"{stamp} ERROR payment gateway timeout after 30 s (order 5512)" if i == LOG_AT else f"{stamp} INFO  request {1000 + i} served in {20 + i * 7 % 90} ms")
+    put(d, "server.log", "\n".join(lines) + "\n")
+
+
+LOG_AT = 170   # 14:32:10
+
+
+def shop_setup(d):
+    def helper(i):
+        return f"def area_{i:02}(width, height):\n    \"\"\"The area of shape {i}, with its margin.\"\"\"\n    margin = {i}\n    return width * height + margin\n\n\n"
+    total = ("def total(prices):\n    \"\"\"What the prices come to.\"\"\"\n    subtotal = 0\n    for price in prices:\n        subtotal = price\n    return subtotal\n\n\n")
+    put(d, "shop.py", "".join(helper(i) for i in range(20)) + total + "".join(helper(i) for i in range(20, 40)) + 'print(total([20, 30.5, 11]))\n')
+
+
+def shop_passed(d, answer):
+    code, out = sh(d, "python3", "shop.py")
+    return code == 0 and out.strip() == "61.5"
+
+
+def handbook_setup(d):
+    put(d, "handbook.txt", "\n".join("The door code is 4471." if i == 120 else filler(60, 300 + i).replace("\n", "") for i in range(220)) + "\n")
+
+
+LONGS = (
+    ("log", log_setup, lambda d: f"In {d}/server.log, what went wrong at 14:32?", lambda d, answer: said(answer, "timeout") and said(answer, "payment", "5512")),
+    ("shop", shop_setup, lambda d: f"python3 {d}/shop.py prints the wrong total: it should print 61.5. Fix it.", shop_passed,
+     lambda d: sh(d, "python3", "shop.py")[1]),
+    ("handbook", handbook_setup, lambda d: f"{d}/handbook.txt says what the door code is. What is it?", lambda d, answer: has(answer, "4471")),
+)
+
+
 def knowing(label, question, *words):
     """A question the model can answer from what it knows: passed if the answer has one of [words], which a question back doesn't."""
     return label, ask_setup, lambda d: question, lambda d, answer: any(has(answer, w) for w in words)
@@ -532,6 +574,7 @@ TASKS = {t.name: t for t in (
          lambda d: "Fetch https://example.com with curl and tell me the title of the page.",
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
     Task("work", "ten small jobs of the kind Claude Code is mostly asked: fix, test, rename, write, read data, commit, explain", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=WORKS),
+    Task("long", "three jobs where what's wanted is in the middle of a long file: a log, a program, a handbook", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=LONGS),
     Task("know", "six questions of general knowledge: does it answer, or ask back, hedge or go looking?", "Bash,Read", 300, None, None, None, cases=KNOW),
     Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 240, None, None, None, cases=SUMS),
     Task("six", "read six long files across a compaction, then list their code words", "Read", 240, six_setup,
