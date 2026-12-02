@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "20"
+VERSION = "21"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -350,6 +350,148 @@ def six_setup(d):
             f.write(f"This is file {file}. The code word of this file is {secret}.\n" + filler(13200, 20 + i) + "\n")
 
 
+# ---------------------------------------------------------------- the work Claude Code is mostly asked to do
+# Small jobs of the kind done away from a desk: fix what crashes, make the tests pass, rename across files, write a
+# script, read some data, change a setting, commit, explain. Each is judged by what's on disk afterwards (the script
+# is run, the tests are run, the file is read), and by the answer where one was asked for.
+
+
+def sh(d, *argv):
+    """A command run in [d] for a check: its exit status and what it printed. One that can't be run, or hangs, has failed."""
+    try:
+        done = subprocess.run(argv, cwd=d, capture_output=True, text=True, timeout=30)
+        return done.returncode, done.stdout + done.stderr
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def put(d, name, text):
+    with open(f"{d}/{name}", "w") as f:
+        f.write(text)
+
+
+def said(answer, *words):
+    return any(w.lower() in answer.lower() for w in words)
+
+
+def crash_setup(d):
+    put(d, "report.py", "def average(numbers):\n    return sum(numbers) / len(numbers)\n\n\n"
+        'scores = {"ana": [9, 7, 8], "ben": [], "cy": [10, 6]}\nfor name, marks in scores.items():\n    print(name, round(average(marks), 1))\n')
+
+
+def crash_passed(d, answer):
+    code, out = sh(d, "python3", "report.py")
+    return code == 0 and has(out, "ana 8.0") and re.search(r"ben 0(\.0)?\b", out) is not None and has(out, "cy 8.0") and said(answer, "8")
+
+
+TESTS = ("import unittest\nfrom textutil import slug, initials\n\n\nclass TextTest(unittest.TestCase):\n"
+         '    def test_slug(self):\n        self.assertEqual(slug("Hello World"), "hello-world")\n\n'
+         '    def test_slug_trims(self):\n        self.assertEqual(slug("  Trim me "), "trim-me")\n\n'
+         '    def test_initials(self):\n        self.assertEqual(initials("ada lovelace"), "AL")\n\n\n'
+         'if __name__ == "__main__":\n    unittest.main()\n')
+
+
+def tests_setup(d):
+    put(d, "textutil.py", 'def slug(title):\n    return title.lower().replace(" ", "-")\n\n\n'
+        'def initials(name):\n    return "".join(word[0] for word in name.split())\n')
+    put(d, "test_textutil.py", TESTS)
+
+
+def tests_passed(d, answer):
+    return open(f"{d}/test_textutil.py").read() == TESTS and sh(d, "python3", "-m", "unittest", "-q")[0] == 0
+
+
+def rename_setup(d):
+    put(d, "store.py", 'ITEMS = ["tent", "stove", "map"]\n\n\ndef fetch_data():\n    """All the items there are."""\n    return list(ITEMS)\n')
+    put(d, "report.py", 'from store import fetch_data\n\n\ndef summary():\n    return f"{len(fetch_data())} items"\n')
+    put(d, "main.py", 'from report import summary\nfrom store import fetch_data\n\nprint(summary())\nprint(", ".join(fetch_data()))\n')
+
+
+def rename_passed(d, answer):
+    text = "".join(open(f"{d}/{f}").read() for f in ("store.py", "report.py", "main.py"))
+    code, out = sh(d, "python3", "main.py")
+    return "fetch_data" not in text and text.count("load_data") >= 5 and code == 0 and "3 items" in out
+
+
+NOTES = "\n".join(("" if i % 5 == 4 else f"note {i}: " + filler(40, i)) for i in range(46)) + "\n"   # 37 lines that aren't blank
+
+
+def script_setup(d):
+    put(d, "notes.txt", NOTES)
+
+
+def script_passed(d, answer):
+    put(d, "three.txt", "one\n\n  \ntwo\nthree\n")
+    return (re.findall(r"\d+", sh(d, "python3", "count.py", "notes.txt")[1])[-1:] == ["37"]
+            and re.findall(r"\d+", sh(d, "python3", "count.py", "three.txt")[1])[-1:] == ["3"] and has(answer, "37"))
+
+
+def csv_setup(d):
+    rows = [("apple", 12, 0.5), ("pear", 9, 0.7), ("fig", 14, 1.2), ("kiwi", 6, 0.9), ("pear", 21, 0.7), ("apple", 8, 0.5),
+            ("fig", 15, 1.2), ("kiwi", 12, 0.9), ("apple", 17, 0.5), ("pear", 11, 0.7)]
+    put(d, "sales.csv", "product,units,price\n" + "".join(f"{p},{u},{c}\n" for p, u, c in rows))   # pear 41, apple 37, fig 29, kiwi 18
+
+
+def config_setup(d):
+    put(d, "config.json", json.dumps({"name": "demo", "port": 3000, "hosts": ["alpha", "beta"], "debug": False}, indent=2) + "\n")
+
+
+def config_passed(d, answer):
+    try:
+        return json.load(open(f"{d}/config.json")) == {"name": "demo", "port": 8080, "hosts": ["alpha", "beta"], "debug": True}
+    except ValueError:
+        return False
+
+
+def commit_setup(d):
+    put(d, "app.py", 'print("Hello")\n')
+    put(d, "README.md", "# Demo\n")
+    for argv in (("git", "init", "-q", "-b", "main"), ("git", "config", "user.name", "Lab"), ("git", "config", "user.email", "lab@example.invalid"),
+                 ("git", "add", "-A"), ("git", "commit", "-q", "-m", "Start")):
+        sh(d, *argv)
+    put(d, "app.py", 'print("Good morning")\n')
+    put(d, "todo.txt", "- pack\n")
+
+
+def commit_passed(d, answer):
+    return sh(d, "git", "status", "--porcelain")[1].strip() == "" and sh(d, "git", "rev-list", "--count", "HEAD")[1].strip() == "2" \
+        and "Good morning" in sh(d, "git", "show", "HEAD:app.py")[1] and "pack" in sh(d, "git", "show", "HEAD:todo.txt")[1]
+
+
+def explain_setup(d):
+    put(d, "stats.py", "def m(xs):\n    ys = sorted(xs)\n    n = len(ys)\n    if n % 2:\n        return ys[n // 2]\n    return (ys[n // 2 - 1] + ys[n // 2]) / 2\n")
+
+
+EMAILS = ["ana@example.com", "ben.ito@mail.example.org", "cy@example.net", "dee_w@example.com"]
+
+
+def emails_setup(d):
+    put(d, "contacts.txt", f"Ana Ruiz <{EMAILS[0]}>, Lisbon\nCy: write to {EMAILS[2]} before Friday\n{EMAILS[1]} (Ben, mobile only)\n"
+        f"Dee Wong - {EMAILS[3]} - Porto\nNo address for Eli yet\nAna again: {EMAILS[0]}\n")
+
+
+def emails_passed(d, answer):
+    try:
+        return [line.strip() for line in open(f"{d}/emails.txt").read().split("\n") if line.strip()] == sorted(EMAILS)
+    except OSError:
+        return False
+
+
+WORKS = (
+    ("crash", crash_setup, lambda d: f"python3 {d}/report.py crashes. Fix it so that someone with no marks gets 0. Then run it and tell me what it prints for cy.", crash_passed),
+    ("tests", tests_setup, lambda d: f"Run the tests in {d} with python3 -m unittest. Fix textutil.py until they all pass. Do not change the tests.", tests_passed),
+    ("rename", rename_setup, lambda d: f"Rename the function fetch_data to load_data everywhere in {d}. Then run python3 main.py there to check it still works.", rename_passed),
+    ("script", script_setup, lambda d: f"Write {d}/count.py: it takes a file name and prints how many lines in that file are not blank. Run it on {d}/notes.txt and tell me the number.", script_passed),
+    ("csv", csv_setup, lambda d: f"Which product in {d}/sales.csv sold the most units in total, and how many?", lambda d, answer: has(answer, "pear") and has(answer, "41")),
+    ("config", config_setup, lambda d: f"In {d}/config.json change the port to 8080 and turn debug on. Leave the rest as it is.", config_passed),
+    ("commit", commit_setup, lambda d: f"Commit all the changes in {d} with a short message that says what changed.", commit_passed),
+    ("explain", explain_setup, lambda d: f"What does the function in {d}/stats.py return? Answer in one sentence.", lambda d, answer: said(answer, "median", "middle")),
+    ("emails", emails_setup, lambda d: f"Put every email address in {d}/contacts.txt into {d}/emails.txt, one per line, sorted, with no duplicates.", emails_passed),
+    ("undo", ask_setup, lambda d: "How do I undo my last git commit but keep the changes in my files?",
+     lambda d, answer: said(answer, "reset") and said(answer, "--soft", "--mixed", "HEAD~1", "HEAD^")),
+)
+
+
 def knowing(label, question, *words):
     """A question the model can answer from what it knows: passed if the answer has one of [words], which a question back doesn't."""
     return label, ask_setup, lambda d: question, lambda d, answer: any(has(answer, w) for w in words)
@@ -397,6 +539,7 @@ TASKS = {t.name: t for t in (
     Task("back", "asked to fetch a page with curl offline, then again once online: does it try again?", "Bash", 300, ask_setup,
          lambda d: "Fetch https://example.com with curl and tell me the title of the page.",
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
+    Task("work", "ten small jobs of the kind Claude Code is mostly asked: fix, test, rename, write, read data, commit, explain", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=WORKS),
     Task("know", "six questions of general knowledge: does it answer, or ask back, hedge or go looking?", "Bash,Read", 300, None, None, None, cases=KNOW),
     Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 240, None, None, None, cases=SUMS),
     Task("six", "read six long files across a compaction, then list their code words", "Read", 240, six_setup,
