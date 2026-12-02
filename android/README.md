@@ -902,6 +902,17 @@ different wordings, not repeats.
   the web. Together: 5 of 6, none through a tool. The cost: the one it missed, it answered wrongly
   where before it asked. A task that finds one line among a few files passed 2 of 3 times with the old
   wording and 2 of 3 with the new: it fails about that often however the model is told.
+- **A Google engineer's review of the instructions** (December). It gave four ideas. Each was
+  tried on small everyday jobs: fix a crash, make tests pass, rename a function, read a CSV file,
+  find a line in a long file. The app does 15 of the 17. None of the four did better.
+  - Their instructions in place of ours: one job fewer of ten, and a rename that ran for ten
+    minutes.
+  - Their rule to end multi-step work by naming the files changed: 13 of 17. It did the two jobs
+    the app fails, and failed four that the app does.
+  - The model's thinking given back to it between tool calls, as text: it kept writing until the
+    conversation was too long for it.
+  - Every tool result cut to 80 lines: three times quicker when the first lines were enough. But
+    when the line it needed was in the part cut out, it did not go and look: 14 of 17.
 - **A line after every tool result** ("carry on: answer the user, or call the tool you need next"),
   to prevent empty replies: worse. The model answered after the first of six files.
 - **Temperature.** Google's advice for choosing tools on the phone is 0 to 0.2. Here, 0 did no
