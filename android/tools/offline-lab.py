@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "22"
+VERSION = "23"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -154,9 +154,11 @@ def with_plain(body, ctx):
 # name: (what it is, what it does to a request on its way to the bridge)
 # From a review of the instructions by a Google engineer (December 2026), which put the model's losing its place
 # down to how it attends (most layers see only the last few hundred tokens) and to its thinking being thrown away.
-# Untried: their instructions whole; their closing rule alone; the model's thinking kept between the tool calls of
-# one turn (the bridge passes none of it back); and every tool result cut to 80 lines, not only when a
-# conversation outgrows the model.
+# Ten everyday jobs ("work") and the six questions: the app 8 and 5; their instructions whole 7 and 5, a rename
+# running out its ten minutes; ours with their closing rule 9 and 5, slower, and not yet told apart from the app.
+# The model's thinking given back to it between the tool calls of one turn (as text: the bridge passes none of it
+# back): every try failed, and slowly. Stopped by hand, and gone.
+# Untried: every tool result cut to 80 lines, not only when a conversation outgrows the model.
 THEIRS = """## Role
 You are Gemini Nano, a concise assistant and coding agent in an Alpine Linux sandbox on the user's Android phone.
 
@@ -188,22 +190,6 @@ def with_theirs(body, ctx):
 
 def with_closing(body, ctx):
     system_text(body, lambda system: system.replace("- Reply to the user in plain text only, never by printing output through a tool.", CLOSING))
-
-
-GIVEN = [0]   # how many pieces of thinking the "thoughts" variant has given back: none, and it changed nothing
-
-
-def with_thoughts(body, ctx):
-    """The model's thinking since the user last spoke, given back to it as what it said before each tool call."""
-    messages = body.get("messages") or []
-    spoke = max((i for i, m in enumerate(messages) if m.get("role") == "user" and (isinstance(m.get("content"), str) or any(
-        b.get("type") == "text" and not b.get("text", "").lstrip().startswith(("<system-reminder>", "# Environment")) for b in m.get("content") or []))), default=0)
-    for message in messages[spoke:]:
-        if message.get("role") == "assistant" and isinstance(message.get("content"), list):
-            kept = [{"type": "text", "text": b["thinking"]} if b.get("type") == "thinking" and b.get("thinking", "").strip() else b
-                    for b in message["content"]]
-            GIVEN[0] += sum(1 for was, now in zip(message["content"], kept) if was is not now)
-            message["content"] = kept
 
 
 def clamp(text, most=80, head=50, tail=30, wide=300):
@@ -238,7 +224,6 @@ VARIANTS = {
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading),
     "theirs": ("the instructions a Google engineer proposed, whole, with their lines on the network", with_theirs),
     "closing": ("ours, with their rule to end multi-step work by naming the files changed and what remains", with_closing),
-    "thoughts": ("the model's thinking kept between the tool calls of one turn", with_thoughts),
     "clamp": ("every tool result cut to its first 50 lines and last 30", with_clamp),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
@@ -922,8 +907,6 @@ def main():
         rs = [r for t in tasks for r in runs[(v, t)]]
         say(f"{v}: {sum(1 for r in rs if r['ok'])} of {len(rs)} passed; replies of nothing {sum(r['empty'] for r in rs)}, "
             f"calls not needed {sum(r['extra'] for r in rs)}, {sum(r['seconds'] for r in rs):.0f} s in all")
-        if v == "thoughts":
-            say(f"  thinking given back to the model: {GIVEN[0]} pieces" + ("" if GIVEN[0] else " (Claude Code sent none of it back: this variant changed nothing)"))
         for t in tasks:
             good = [r for r in runs[(v, t)] if r["ok"]]
             say(f"  {t:<5} {len(good)}/{len(runs[(v, t)])}" +
