@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "25"
+VERSION = "26"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -164,15 +164,12 @@ def with_plain(body, ctx):
 #   in 26 s and no compaction, for 75 s and two. But asked for a line in the middle of a long file ("long"), it read
 #   the cut file, called it nonsense and looked no further; and the long program it "fixed" in two calls, which can
 #   only have been by changing the line at the end that it could see. Not kept.
-# Still open: ours with their closing rule, 9 of the ten jobs for the app's 8 (the rename and the CSV done, the email
-# addresses lost, the tests four times as slow), and not yet tried on "find", "long" or "six".
-CLOSING = "- Tool outputs are hidden from the user. Write your full answer in plain text, and end multi-step sandbox work by naming files changed and any remaining step."
-
-
-def with_closing(body, ctx):
-    system_text(body, lambda system: system.replace("- Reply to the user in plain text only, never by printing output through a tool.", CLOSING))
-
-
+#   Ours with their closing rule (end multi-step work by naming the files changed and what remains): 9 of the ten
+#   jobs for the app's 8, the rename and the CSV done and the email addresses lost; but 1 of 3 on "find" for 3, and
+#   the long program rewritten without the line that prints its total. 13 of 17 in all for the app's 15, and a
+#   quarter slower. Not kept.
+# So the instructions stay as they were. What the app itself gets wrong, every time: the rename (one use missed,
+# then 47 calls of patching) and the CSV (one command fails, and it says the file may be empty).
 VARIANTS = {
     "baseline": ("the app as installed", None),
     "plain": ("what the model reads of a file, without the Read tool's line numbers", with_plain),
@@ -180,7 +177,6 @@ VARIANTS = {
     "note": ("a word after the user's message when the network has changed under the conversation", with_note),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading),
-    "closing": ("ours, with their rule to end multi-step work by naming the files changed and what remains", with_closing),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
 PLAN = ["sums"]
