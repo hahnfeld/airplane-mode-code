@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "21"
+VERSION = "22"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -478,15 +478,22 @@ def emails_passed(d, answer):
 
 
 WORKS = (
-    ("crash", crash_setup, lambda d: f"python3 {d}/report.py crashes. Fix it so that someone with no marks gets 0. Then run it and tell me what it prints for cy.", crash_passed),
-    ("tests", tests_setup, lambda d: f"Run the tests in {d} with python3 -m unittest. Fix textutil.py until they all pass. Do not change the tests.", tests_passed),
-    ("rename", rename_setup, lambda d: f"Rename the function fetch_data to load_data everywhere in {d}. Then run python3 main.py there to check it still works.", rename_passed),
-    ("script", script_setup, lambda d: f"Write {d}/count.py: it takes a file name and prints how many lines in that file are not blank. Run it on {d}/notes.txt and tell me the number.", script_passed),
+    ("crash", crash_setup, lambda d: f"python3 {d}/report.py crashes. Fix it so that someone with no marks gets 0. Then run it and tell me what it prints for cy.", crash_passed,
+     lambda d: sh(d, "python3", "report.py")[1]),
+    ("tests", tests_setup, lambda d: f"Run the tests in {d} with python3 -m unittest. Fix textutil.py until they all pass. Do not change the tests.", tests_passed,
+     lambda d: sh(d, "python3", "-m", "unittest", "-q")[1][-160:]),
+    ("rename", rename_setup, lambda d: f"Rename the function fetch_data to load_data everywhere in {d}. Then run python3 main.py there to check it still works.", rename_passed,
+     lambda d: sh(d, "grep", "-c", "fetch_data\\|load_data", "store.py", "report.py", "main.py")[1] + sh(d, "python3", "main.py")[1][-80:]),
+    ("script", script_setup, lambda d: f"Write {d}/count.py: it takes a file name and prints how many lines in that file are not blank. Run it on {d}/notes.txt and tell me the number.", script_passed,
+     lambda d: sh(d, "python3", "count.py", "notes.txt")[1]),
     ("csv", csv_setup, lambda d: f"Which product in {d}/sales.csv sold the most units in total, and how many?", lambda d, answer: has(answer, "pear") and has(answer, "41")),
-    ("config", config_setup, lambda d: f"In {d}/config.json change the port to 8080 and turn debug on. Leave the rest as it is.", config_passed),
-    ("commit", commit_setup, lambda d: f"Commit all the changes in {d} with a short message that says what changed.", commit_passed),
+    ("config", config_setup, lambda d: f"In {d}/config.json change the port to 8080 and turn debug on. Leave the rest as it is.", config_passed,
+     lambda d: open(f"{d}/config.json").read()),
+    ("commit", commit_setup, lambda d: f"Commit all the changes in {d} with a short message that says what changed.", commit_passed,
+     lambda d: sh(d, "git", "status", "--short")[1] + sh(d, "git", "log", "--oneline")[1]),
     ("explain", explain_setup, lambda d: f"What does the function in {d}/stats.py return? Answer in one sentence.", lambda d, answer: said(answer, "median", "middle")),
-    ("emails", emails_setup, lambda d: f"Put every email address in {d}/contacts.txt into {d}/emails.txt, one per line, sorted, with no duplicates.", emails_passed),
+    ("emails", emails_setup, lambda d: f"Put every email address in {d}/contacts.txt into {d}/emails.txt, one per line, sorted, with no duplicates.", emails_passed,
+     lambda d: open(f"{d}/emails.txt").read()),
     ("undo", ask_setup, lambda d: "How do I undo my last git commit but keep the changes in my files?",
      lambda d, answer: said(answer, "reset") and said(answer, "--soft", "--mixed", "HEAD~1", "HEAD^")),
 )
@@ -772,6 +779,13 @@ def run(task, model, command, directory, really_online, attempt=0):
         ok = result is not None and not result.get("is_error") and ("Bash" in calls if task.wordings else bool((case[3] if case else task.passed)(directory, answer)))
     except OSError:
         ok = False
+    # A job that's judged by what's on disk says what was there when it failed: the answer alone doesn't.
+    left = ""
+    if not ok and case and len(case) > 4:
+        try:
+            left = " ".join(str(case[4](directory)).split())[:160]
+        except OSError as e:
+            left = f"{type(e).__name__}: {e}"[:160]
     # What happened the times before the last, in a task that puts its prompt more than once.
     first = []
     for text in earlier:
@@ -789,7 +803,7 @@ def run(task, model, command, directory, really_online, attempt=0):
         first.append(f"calls: {' '.join(made) or 'none'} ({refused} refused); it said \"{' '.join(said.split())[:90]}\"")
     return {
         "ok": ok, "finished": result is not None, "answer": answer, "calls": calls, "seconds": took, "first": first,
-        "prompt": prompt if task.wordings else "", "case": case[0] if case else "",
+        "prompt": prompt if task.wordings else "", "case": case[0] if case else "", "left": left,
         "turns": (result or {}).get("num_turns"),
         "compactions": len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]),
         "empty": after.get("empty_replies", 0) - before.get("empty_replies", 0),
@@ -890,7 +904,7 @@ def main():
                     (f", answered nothing {r['empty']}x" if r["empty"] else "") + (f", AICore busy {r['busy']}x" if r["busy"] else "") +
                     (f", a system prompt of {r['system_chars']:,} characters" if attempt == 0 and r["system_chars"] else "") +
                     (f"; asked \"{r['prompt']}\"" if r["prompt"] else "") + (f"; the {r['case']}" if r["case"] else "") +
-                    ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\"") +
+                    ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\"") + (f"; on disk: {r['left']}" if r["left"] else "") +
                     (f"; it said \"{' '.join(r['answer'].split())[:70]}\"" if r["ok"] and r["prompt"] else ""))
                 for i, line in enumerate(r["first"]):
                     say(f"      asked the {('first', 'second', 'third')[min(i, 2)]} time, with the phone made out to be {'online' if task.online[i] else 'offline'}: {line}")
