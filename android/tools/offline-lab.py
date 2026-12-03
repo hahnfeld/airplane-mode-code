@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "37"
+VERSION = "38"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -196,8 +196,14 @@ def with_plain(body, ctx):
 # has no way on in it. And a way on takes three commands (find, read the number, click). So here phone is a simpler
 # command for this model, as the add-on's own would be made: open and tap print the whole screen, scrolled through,
 # as plain text, and tap takes the text of an item and scrolls to it itself.
-PHONE_NOTE = ("- Phone Use is on. To use an app on the phone: phone open <app name>, then phone tap 'text' to go into an item on its screen, "
-              "and phone back to return. Each prints the whole screen as text.\n"
+#   That, with a note of two lines: 2 of 5, and the first real steps through an app. For the security update it
+#   opened Settings, tapped System, then Security update: the right kind of thing, though the date is kept elsewhere.
+#   But for the Android version it read Settings' first screen and said 16, from what it knows of the phone and
+#   not from the screen. It called a tool named "phone open", which there isn't. And it tapped Security & privacy
+#   without the quotes, which the shell took for two commands.
+# So the note says where the commands are run, that the text is quoted, and that the answer is what the screens say.
+PHONE_NOTE = ("- Phone Use is on. To use an app on the phone, run these in Bash: phone open 'app name', then phone tap 'text' (in quotes) to go into "
+              "an item on its screen, and phone back to return. Each prints the whole screen as text: answer from what the screens say, not from memory.\n"
               "- Android's pm, am, settings and dumpsys commands also work here. Search long output with grep, for example: pm list packages | grep -i chrome")
 # The phone command the model is given: the real one's start, open, find, click, key and read, put together.
 PHONE = r'''#!/usr/bin/env python3
@@ -228,7 +234,7 @@ def show(first):
     print("\n".join(lines) if lines else "(no text: " + " ".join(out.split())[:200] + ")")
     if "more below" in out:
         print("(and more below)")
-    print("To go into one of these: phone tap 'its text'. To go back: phone back.")
+    print("To go into one of these: phone tap 'its text' (keep the quotes). To go back: phone back.")
 
 
 def fail(code, out):
