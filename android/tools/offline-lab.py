@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "30"
+VERSION = "31"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -645,6 +645,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     """Passes a request on to the bridge, changed as the variant in force says, and its answer back as it comes."""
     protocol_version = "HTTP/1.1"
     change, ctx, changed, failed = None, {}, 0, []
+    sizes = []   # of each of a run's requests for an answer, in characters of what the model is to read
     pretend = None   # whether the phone is made out to be online (None: as it is)
 
     def log_message(self, *args):
@@ -701,6 +702,12 @@ class Proxy(http.server.BaseHTTPRequestHandler):
                 data = json.dumps(body).encode()
             except Exception as e:   # the request goes on as it was, and the report says so
                 Proxy.failed.append(f"{type(e).__name__}: {e}")
+        if data and self.path.startswith("/v1/messages") and "count_tokens" not in self.path:
+            try:
+                sent = json.loads(data)
+                Proxy.sizes.append(len(json.dumps([sent.get("system"), sent.get("messages")])))
+            except ValueError:
+                pass
         url, _ = bridge()
         host, port = url.split("//", 1)[1].split(":")
         upstream = http.client.HTTPConnection(host, int(port), timeout=3600)
@@ -817,6 +824,7 @@ def run(task, model, command, directory, really_online, attempt=0):
     """One task, once: Claude Code through the proxy. What it answered, what it called, and how the bridge found it."""
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
+    Proxy.sizes = []
     case = task.cases[attempt % len(task.cases)] if task.cases else None
     (case[1] if case else task.setup)(directory)
     before = status()
@@ -884,6 +892,7 @@ def run(task, model, command, directory, really_online, attempt=0):
         "prompt": prompt if task.wordings else "", "case": case[0] if case else "", "left": left, "trail": trail,
         "turns": (result or {}).get("num_turns"),
         "compactions": len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]),
+        "sizes": list(Proxy.sizes),
         "empty": after.get("empty_replies", 0) - before.get("empty_replies", 0),
         "busy": after.get("busy_replies", 0) - before.get("busy_replies", 0),
         "system_chars": (after.get("last_request") or {}).get("system_chars"),
@@ -1002,6 +1011,8 @@ def main():
                     (f"; asked \"{r['prompt']}\"" if r["prompt"] else "") + (f"; the {r['case']}" if r["case"] else "") +
                     ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\"") + (f"; on disk: {r['left']}" if r["left"] else "") +
                     (f"; it said \"{' '.join(r['answer'].split())[:70]}\"" if r["ok"] and r["prompt"] else ""))
+                if not r["ok"] and "API Error" in r["answer"]:
+                    say(f"      its requests, in characters: {', '.join(f'{n:,}' for n in r['sizes'][-6:])} (the model takes some 130,000)")
                 for line in r["trail"] if not r["ok"] or t in NEEDS else []:
                     say(f"      it ran: {line}")
                 for i, line in enumerate(r["first"]):
