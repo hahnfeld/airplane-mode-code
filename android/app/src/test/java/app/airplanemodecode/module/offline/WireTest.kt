@@ -31,6 +31,19 @@ class WireTest {
         check("and never after a tool's result", !midway.backOnline() && midway.turns[1].pieces.size == 1)
     }
 
+    @Test fun `an add-ons lines are given once the user says its word`() {
+        val brief = "## Environment\n- Installed: bash.\n\n## Network\n"
+        val notes = mapOf("phone" to "- Phone Use is on.\n- Android's commands work here.\n", "other" to "- Other.\n")
+        fun asked(vararg pieces: Piece) = Chat("m", brief, mutableListOf(Turn(true, pieces.toMutableList())), emptyList(), 100, null, true, null).also { it.notes(notes) }
+        check("not in a conversation that doesn't mention it", asked(Piece.Text("Fix the tests.")).system == brief)
+        check("under what's installed, once the user says the word, and only that add-on's",
+            asked(Piece.Text("What is the Phone's battery level?")).system == "## Environment\n- Installed: bash.\n- Phone Use is on.\n- Android's commands work here.\n\n## Network\n")
+        check("a word inside another doesn't count, nor one in Claude Code's own notes or a tool's result",
+            asked(Piece.Text("Is this a smartphone?")).system == brief && asked(Piece.Text("<system-reminder>\nphone"), Piece.Text("hi")).system == brief
+                && asked(Piece.Result("1", "Bash", "phone", false)).system == brief)
+        check("the heading the network line goes under is still last", asked(Piece.Text("my phones")).also { it.network(true) }.system.endsWith("## Network\n$NETWORK_ONLINE"))
+    }
+
     @Test fun `the line on the network is kept current`() {
         fun briefed(system: String) = Chat("m", system, mutableListOf(Turn(true, mutableListOf(Piece.Text("hi")))), emptyList(), 100, null, true, null)
         val brief = "## Rules\n- Act.\n\n## Network\n"

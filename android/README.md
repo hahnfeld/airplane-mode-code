@@ -642,11 +642,13 @@ How a session on the phone's model is different:
   model as soon as the app leaves the screen. If you do leave, a notification says that the work is
   paused until you come back.
 
-**With Phone Use on**, the phone's model can use the phone too. It can run Android's commands (`pm`,
-`am`, `settings`, `dumpsys`). It can also open an app and go through its screens: `phone open
-Settings`, `phone tap 'About phone'`, `phone back`. Each of these prints the whole screen as text.
-It manages short errands: for example, it read the Android version from Settings → About phone. It
-does not manage long ones. App Development is not yet offered to the phone's model: its commands are
+**With Phone Use on**, the phone's model can use the phone too. Say the word "phone" in what you
+ask ("what is the phone's battery level?", "open Settings on the phone and tell me the Android
+version"). The model is told how to use the phone only in a conversation that mentions it. It can
+run Android's commands (`pm`, `am`, `settings`, `dumpsys`). It can also open an app and go through
+its screens: `phone open Settings`, `phone tap 'About phone'`, `phone back`. Each of these prints
+the whole screen as text. It manages short errands: for example, it read the Android version from
+Settings → About phone. It does not manage long ones. App Development is not yet offered to the phone's model: its commands are
 there, but the model is not told about them.
 
 #### Commands and settings
@@ -928,7 +930,10 @@ different wordings, not repeats.
   scrolled through, as plain text, and `tap` finds the item by its text. With that and a note of two
   lines, worded three ways: 2, 3, then 4 of 5. The last wording says that what the phone has must be
   read from a screen, never said from memory. Android's commands now go through Shizuku by
-  themselves, so a bare `pm` works.
+  themselves, so a bare `pm` works. But given to every conversation, that note cost the everyday
+  jobs: 15 of 22, where the app does 19 without it. So the model gets the note only once you have
+  said "phone". A conversation that never mentions the phone is sent exactly what it was sent
+  before.
 - **A line after every tool result** ("carry on: answer the user, or call the tool you need next"),
   to prevent empty replies: worse. The model answered after the first of six files.
 - **Temperature.** Google's advice for choosing tools on the phone is 0 to 0.2. Here, 0 did no
@@ -1137,9 +1142,10 @@ folder has:
 - `libexec/`: other files for the sandbox;
 - `brief.md`: what Claude is told about the module.
 
-For sessions on the phone's model, `libexec/` can also have `offline-note-<id>.md` (lines added to
-the model's instructions, under what is installed) and `offline-cmd-<name>` (a command these
-sessions get as `<name>`, first on PATH). `claude-offline` puts them in place. Write them for a small
+For sessions on the phone's model, `libexec/` can also have `offline-note-<word>.md` and
+`offline-cmd-<name>`. The note is a few lines for the model's instructions. The app adds them,
+under what is installed, once the user has said `<word>` (Phone Use's is `offline-note-phone.md`).
+The command is one these sessions get as `<name>`, first on PATH; `claude-offline` puts it there. Write them for a small
 model, and try them on a phone first.
 
 The module's Kotlin object implements `Module` (`module/Module.kt`). It overrides only what it

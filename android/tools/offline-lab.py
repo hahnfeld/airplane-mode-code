@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "41"
+VERSION = "42"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -208,9 +208,13 @@ def with_plain(body, ctx):
 #   With the note saying that what this phone has is never to come from memory: 4 of 5. It opened Settings, tapped
 #   About phone and read the version off the screen. (The fifth, the security update's date, is three screens
 #   down a way nobody would guess; it went looking through System's, and said truly that it wasn't there.)
-# That is in the app now, so the proxy no longer adds it: Phone Use's two-line note, its simpler phone command, and
-# pm, am, settings, dumpsys, cmd and input going through Shizuku by themselves (an add-on's offline-note-<id>.md and
-# offline-cmd-<name>, which claude-offline puts in place). App Development has no note: its line was never tried.
+#   But that note in every conversation, on the 22 everyday jobs: 15, for the app's 19 (the rename ran out its ten
+#   minutes in 144 calls, "who is Ella?" was asked back again, a how-to was run and not answered).
+# So it is in the app, and the proxy no longer adds it, but the model gets the note only once the user has said
+# "phone": a conversation that never does is sent what it was sent before. Phone Use's two-line note
+# (offline-note-phone.md, which the bridge adds), its simpler phone command, and pm, am, settings, dumpsys, cmd and
+# input going through Shizuku by themselves (offline-cmd-<name>, which claude-offline puts first on PATH). App
+# Development has no note: its line was never tried.
 NEEDS ={"phone": "phone", "dev": "d8"}   # the command a task can't be done without: its add-on is on if it's there
 
 

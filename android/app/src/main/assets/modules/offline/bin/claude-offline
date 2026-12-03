@@ -146,11 +146,9 @@ export API_TIMEOUT_MS=1800000
 # (It ends with the heading "## Network", and nothing under it: the app writes that line, into every request, by
 # whether the phone has a connection then. Written here once, a session that began offline went on saying so
 # after the phone was back online, and wouldn't try the network again until asked whether it had one.)
-# Another add-on that's on may have a few lines for this model, tried on a phone (its libexec/offline-note-<id>.md),
-# which go under what's installed. Claude's notes on the add-ons are written for Claude, and run to several times
-# the size of all of this.
-brief=$(notes=$(awk '{ sub(/\r$/, ""); print }' /usr/local/libexec/offline-note-*.md 2>/dev/null) awk '
-  { print } /^- Installed:/ && ENVIRON["notes"] != "" { print ENVIRON["notes"] }' /usr/local/libexec/offline-brief.md)
+# (Another add-on's few lines for this model, its libexec/offline-note-<word>.md, aren't written here either: the
+# app adds them to a request once the user has said the word, and to no conversation that hasn't.)
+brief="$(cat /usr/local/libexec/offline-brief.md)"
 
 # offline check asks what a session would be started with, without starting one: nothing has been written yet.
 if [ -n "$CLAUDE_OFFLINE_DRY" ]; then

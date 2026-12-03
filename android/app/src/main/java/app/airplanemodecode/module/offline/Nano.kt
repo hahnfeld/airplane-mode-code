@@ -473,11 +473,17 @@ class Nano(
      */
     private fun condense(chat: Chat) = chat.condense(CORE_TOOLS, DESCRIPTION, LEAN_ARGUMENTS)
 
+    /** What the add-ons that are on have for this model (their libexec/offline-note-<word>.md), by the word each is about. */
+    private fun notes(): Map<String, String> = java.io.File(ctx.filesDir, "libexec").listFiles().orEmpty()
+        .filter { it.name.startsWith("offline-note-") && it.name.endsWith(".md") }
+        .associate { it.name.removePrefix("offline-note-").removeSuffix(".md") to runCatching { it.readText() }.getOrDefault("") }
+
     /** [chat]'s size as the model it would go to counts it, without running the model; the estimate if AICore won't say. */
     override fun count(chat: Chat): Int {
         val model = (Which.named(chat.model) ?: latest ?: preferred())?.let { model(it) } ?: return estimate(chat)
         condense(chat)
         chat.unclutter()
+        chat.notes(notes())
         chat.network(chat.lab["online"]?.toBooleanStrictOrNull() ?: online())
         return count(model, request(chat, model, native(model), 256)) ?: estimate(chat)
     }
@@ -554,6 +560,7 @@ class Nano(
         condense(chat)
         val advice = chat.unclutter()
         val toldOnline = chat.lab["online"]?.toBooleanStrictOrNull() ?: online()
+        chat.notes(notes())
         chat.network(toldOnline)
         // And once more, after the user's words, when a conversation that was offline finds the phone back online.
         // (Of the session's own requests, the ones with tools: its asides to the model, for a title and the like,
