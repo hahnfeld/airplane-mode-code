@@ -4,7 +4,8 @@
 # bounds, and going into an item takes three commands (find it, read its number, click it). A small model read
 # the first screen it got and stopped there. Here open and tap print the whole screen, scrolled through, as
 # plain text, and tap takes an item's text and scrolls to it itself. Everything else goes to the real command.
-# What it prints was tried on a phone word for word (tools/offline-lab.py): change it there first.
+# What it prints was tried on a phone word for word, with Phone Use's note: 4 of 5 jobs (the record is in
+# tools/offline-lab.py).
 import os, re, subprocess, sys
 
 REAL = "/usr/local/bin/phone"

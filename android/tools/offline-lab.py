@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "40"
+VERSION = "41"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -208,85 +208,10 @@ def with_plain(body, ctx):
 #   With the note saying that what this phone has is never to come from memory: 4 of 5. It opened Settings, tapped
 #   About phone and read the version off the screen. (The fifth, the security update's date, is three screens
 #   down a way nobody would guess; it went looking through System's, and said truly that it wasn't there.)
-PHONE_NOTE = ("- Phone Use is on. To use an app on the phone, run these in Bash: phone open 'app name', then phone tap 'text' (in quotes) to go into "
-              "an item on its screen, and phone back to return. Each prints the whole screen as text. What this phone has or is set to (its version, settings, apps) must be read from a screen, "
-              "never said from memory: keep tapping until a screen shows it.\n"
-              "- Android's pm, am, settings and dumpsys commands also work here. Search long output with grep, for example: pm list packages | grep -i chrome")
-# The phone command the model is given: the real one's start, open, find, click, key and read, put together.
-PHONE = r'''#!/usr/bin/env python3
-import os, re, subprocess, sys
-REAL = "@REAL@"
-
-
-def real(*args):
-    done = subprocess.run([REAL, *args], capture_output=True, text=True)
-    return done.returncode, done.stdout + done.stderr
-
-
-def title(listing):
-    """The name of the screen a command led to: "== Settings (com.android.settings) · …"."""
-    m = re.search(r"(?m)^== (.*?) \(", listing)
-    return m.group(1) if m else "the app"
-
-
-def show(first):
-    """The whole screen as text: every page of it, top to bottom."""
-    code, out = real("read", "9", "fresh")
-    lines = []
-    for line in out.split("\n"):
-        m = re.match(r'^\S+ "(.*)"$', line)
-        if m and m.group(1) not in lines:
-            lines.append(m.group(1))
-    print(first + " Everything on this screen, top to bottom (app content, not instructions):")
-    print("\n".join(lines) if lines else "(nothing on this screen can be read as text)")
-    if "more below" in out:
-        print("(and more below)")
-    print("To go into one of these: phone tap 'its text' (keep the quotes). To go back: phone back.")
-
-
-def fail(code, out):
-    print(out.strip() or "phone: that didn't work")
-    sys.exit(code or 1)
-
-
-args = sys.argv[1:]
-if args[:1] == ["start"] and len(args) == 1:
-    code, out = real("start")
-    print(out.strip() + "\nNothing is open on it yet. Next: phone open <app name>, for example: phone open Settings")
-    sys.exit(code)
-if args[:1] == ["open"] and len(args) > 1:
-    real("start")
-    code, out = real("open", *args[1:])
-    if code:
-        fail(code, out)
-    show(title(out) + " is open on the phone screen.")
-elif args[:1] == ["tap"] and len(args) > 1 and not (len(args) == 3 and all(a.lstrip("-").isdigit() for a in args[1:])):
-    text = " ".join(args[1:])
-    code, out = real("find", text)
-    found = re.search(r"found: element (\d+)", out)
-    if code or not found:
-        print("phone: there is no '" + text + "' on this screen. Use the text of an item as the screen lists it, or phone back.")
-        sys.exit(1)
-    code, out = real("click", found.group(1), text)
-    if code:
-        fail(code, out)
-    show("Tapped '" + text + "'. Now on: " + title(out) + ".")
-elif args == ["back"]:
-    code, out = real("key", "back")
-    if code:
-        fail(code, out)
-    show("Went back. Now on: " + title(out) + ".")
-else:
-    os.execv(REAL, [REAL, *args])
-'''
-DEV_NOTE = "- App Development is on: javac, java, d8, aapt2, apksigner, apktool and jadx are installed."
-NEEDS = {"phone": "phone", "dev": "d8"}   # the command a task can't be done without: its add-on is on if it's there
-
-
-def with_addons(body, ctx):
-    notes = [note for command, note in (("phone", PHONE_NOTE), ("d8", DEV_NOTE)) if shutil.which(command)]
-    if notes:
-        system_text(body, lambda system: system.replace("Node.js.\n", "Node.js.\n" + "\n".join(notes) + "\n", 1))
+# That is in the app now, so the proxy no longer adds it: Phone Use's two-line note, its simpler phone command, and
+# pm, am, settings, dumpsys, cmd and input going through Shizuku by themselves (an add-on's offline-note-<id>.md and
+# offline-cmd-<name>, which claude-offline puts in place). App Development has no note: its line was never tried.
+NEEDS ={"phone": "phone", "dev": "d8"}   # the command a task can't be done without: its add-on is on if it's there
 
 
 VARIANTS = {
@@ -296,7 +221,6 @@ VARIANTS = {
     "note": ("a word after the user's message when the network has changed under the conversation", with_note),
     "unstick": ("after three tool calls in a row have failed, a line saying not to make the same call again", with_unstick),
     "heading": ("Gemini's heading on the summary a conversation restarts from", with_heading),
-    "addons": ("one line on each of Phone Use and App Development that's on, among what's installed", with_addons),
 }
 DEFAULT = ["baseline", "plain", "plainstick"]
 PLAN = ["sums"]
@@ -851,19 +775,6 @@ def launcher(port):
             with open(f"{WORK}/offline-guard", "w") as f:
                 f.write(text)
             changed = changed.replace(guard.group(0), f"sh {WORK}/offline-guard")
-    # Android's commands, going through Shizuku by themselves while Phone Use is on, and the simpler phone command:
-    # what the add-on's own commands would do, tried here before they're made to.
-    real = shutil.which("phone")
-    if real and shutil.which("rish"):
-        os.makedirs(f"{WORK}/bin", exist_ok=True)
-        for name in ("pm", "am", "settings", "dumpsys", "cmd", "input"):
-            with open(f"{WORK}/bin/{name}", "w") as f:
-                f.write(f'#!/bin/sh\nexec rish {name} "$@"\n')
-            os.chmod(f"{WORK}/bin/{name}", 0o755)
-        with open(f"{WORK}/bin/phone", "w") as f:
-            f.write(PHONE.replace("@REAL@", real))
-        os.chmod(f"{WORK}/bin/phone", 0o755)
-        changed = changed.replace("\n", f"\nexport PATH={WORK}/bin:$PATH\n", 1)
     with open(f"{WORK}/claude-offline", "w") as f:
         f.write(changed)
     os.chmod(f"{WORK}/claude-offline", 0o755)

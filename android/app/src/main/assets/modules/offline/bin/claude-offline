@@ -195,19 +195,20 @@ case " $* " in
   *" -p "*|*" --print "*) ;;
   *) printf '%s\n' "$dealt" > "$entries" ;;
 esac
-# And commands of its own for this model (its libexec/offline-cmd-<name>), first on the session's PATH as <name>:
-# Phone Use's phone, simpler than the one Claude uses. Each is written aside and renamed into place, so a
-# session starting while another runs never takes one away from it; one whose add-on is off now goes.
-cmds="$CLAUDE_CONFIG_DIR/bin"
+# And commands for this model alone (its libexec/offline-cmd-<name>), first on the session's PATH as <name>: a
+# simpler form of one of its own, say. Each is written aside and renamed into place, so a session starting while
+# another runs never takes one away from it; one whose add-on has been turned off goes.
+cmds="$CLAUDE_CONFIG_DIR/offline-bin"
 for cmd in "$cmds"/*; do
   [ -e "/usr/local/libexec/offline-cmd-${cmd##*/}" ] || rm -f "$cmd"
 done
+ahead=
 for cmd in /usr/local/libexec/offline-cmd-*; do
   [ -f "$cmd" ] || continue
   name=${cmd##*/offline-cmd-}
-  mkdir -p "$cmds" && cp "$cmd" "$cmds/.$name.$$" && chmod 755 "$cmds/.$name.$$" && mv -f "$cmds/.$name.$$" "$cmds/$name"
+  mkdir -p "$cmds" && cp "$cmd" "$cmds/.$name.$$" && chmod 755 "$cmds/.$name.$$" && mv -f "$cmds/.$name.$$" "$cmds/$name" && ahead="$cmds:"
 done
-[ ! -f "$cmds/$name" ] || export PATH="$cmds:$PATH"
+export PATH="$ahead$PATH"
 # The model is loaded while Claude Code starts up, not on the first request.
 (curl -s -m 90 -X POST -H "Authorization: Bearer $OFFLINE_TOKEN" "$OFFLINE_URL/bridge/warm?$model" >/dev/null 2>&1 &)
 

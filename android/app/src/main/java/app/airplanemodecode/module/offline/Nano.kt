@@ -663,7 +663,7 @@ class Nano(
                 // the preview answers with a plain compute error (seen at 46,847 tokens against 32,768).
                 GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> if (again) { budget = budget * 3 / 4; continue }
             }
-            return reply.error(if (code == GenAiException.ErrorCode.BUSY) "overloaded_error" else "api_error", explain(code, error))
+            return reply.error(if (code == GenAiException.ErrorCode.BUSY) "overloaded_error" else "api_error", explain(code, error, small = (tokens ?: estimate(chat)) < limit / 2))
         }
     }
 
@@ -844,13 +844,18 @@ class Nano(
     private fun count(model: Model, request: GenerateContentRequest): Int? =
         runCatching { ask { model.client.countTokens(request) }.totalTokens }.getOrNull()?.takeIf { it > 0 }
 
-    private fun explain(code: Int?, error: Throwable): String = when (code) {
+    /** What went wrong, for the user. [small]: the request was under half the model's limit, by the bridge's own count. */
+    private fun explain(code: Int?, error: Throwable, small: Boolean): String = when (code) {
         GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "The answer was cut off because the app left the screen: the phone's " +
             "model only works while the app is open. Keep it open and send: continue"
         GenAiException.ErrorCode.BUSY -> "Android is limiting how much the app may use the phone's model right now (AICore's " +
             "quota for an app). Nothing was lost: wait a minute, then send your message again. (offline status says more.)"
         GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "Android's battery allowance for the phone's model is used " +
             "up for now (AICore's quota for an app); it comes back by itself. Nothing was lost. (offline status says more.)"
+        // AICore now and then fails like this, several times running, on a request nowhere near the limit, which then
+        // goes through when it's sent again (seen at 2,000 characters): that isn't the conversation's length.
+        COMPUTE_ERROR if small -> "The phone's model failed on this request (AICore's compute error), though it was far from " +
+            "too long. Nothing was lost: send your message again. If it keeps happening, ⋮ → Quit, and open the app again."
         GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> "The conversation is too long for the on-device model even after " +
             "trimming. /compact or /clear, or lower the limit: offline set limit <tokens>."
         GenAiException.ErrorCode.NOT_AVAILABLE, GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE, GenAiException.ErrorCode.AICORE_INCOMPATIBLE ->
