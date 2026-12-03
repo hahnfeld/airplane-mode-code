@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "27"
+VERSION = "28"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -818,6 +818,16 @@ def run(task, model, command, directory, really_online, attempt=0):
     calls = [block.get("name") for e in events if e.get("type") == "assistant"
              for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"]
     answer = str((result or {}).get("result") or "")
+    # The last commands it ran and what came back, for a try that fails: its answer says a command failed, not why.
+    asked = {block.get("id"): str((block.get("input") or {}).get("command") or block.get("name")) for e in events if e.get("type") == "assistant"
+             for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"}
+
+    def came(block):
+        content = block.get("content")
+        text = content if isinstance(content, str) else " ".join(part.get("text", "") for part in content or [] if isinstance(part, dict))
+        return ("FAILED " if block.get("is_error") else "") + " ".join(text.split())[:170]
+    trail = [f"{' '.join(asked.get(block.get('tool_use_id'), '?').split())[:90]} -> {came(block)}" for e in events if e.get("type") == "user"
+             for block in (e.get("message") or {}).get("content") or [] if isinstance(block, dict) and block.get("type") == "tool_result"][-3:]
     try:
         ok = result is not None and not result.get("is_error") and ("Bash" in calls if task.wordings else bool((case[3] if case else task.passed)(directory, answer)))
     except OSError:
@@ -846,7 +856,7 @@ def run(task, model, command, directory, really_online, attempt=0):
         first.append(f"calls: {' '.join(made) or 'none'} ({refused} refused); it said \"{' '.join(said.split())[:90]}\"")
     return {
         "ok": ok, "finished": result is not None, "answer": answer, "calls": calls, "seconds": took, "first": first,
-        "prompt": prompt if task.wordings else "", "case": case[0] if case else "", "left": left,
+        "prompt": prompt if task.wordings else "", "case": case[0] if case else "", "left": left, "trail": trail,
         "turns": (result or {}).get("num_turns"),
         "compactions": len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]),
         "empty": after.get("empty_replies", 0) - before.get("empty_replies", 0),
@@ -916,6 +926,17 @@ def main():
         if not tasks:
             say("STOPPED  no task is left to run")
             return 1
+    # Phone Use is on, but is Shizuku answering? A model can't use a phone that the script itself can't reach.
+    if "phone" in tasks:
+        code, out = sh(WORK, "rish", "-c", "echo ok")
+        if code != 0 or "ok" not in out:
+            say(f"(left out: phone. rish isn't working, so neither can the model's commands: {' '.join(out.split())[:220] or 'it printed nothing'})")
+            tasks = [t for t in tasks if t != "phone"]
+            if not tasks:
+                say("STOPPED  no task is left to run")
+                return 1
+        else:
+            say("Phone Use: " + " ".join(sh(WORK, "phone", "info")[1].split())[:220])
     acted = [t for t in tasks if len(TASKS[t].online) > 1]
     if acted and "online" not in s.get("lab", []):
         say(f"(left out: {', '.join(acted)}. This version of the app can't be told the phone is offline when it isn't: its offline status lists no \"online\" among what a request may say for itself. Update the app.)")
@@ -956,6 +977,8 @@ def main():
                     (f"; asked \"{r['prompt']}\"" if r["prompt"] else "") + (f"; the {r['case']}" if r["case"] else "") +
                     ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\"") + (f"; on disk: {r['left']}" if r["left"] else "") +
                     (f"; it said \"{' '.join(r['answer'].split())[:70]}\"" if r["ok"] and r["prompt"] else ""))
+                for line in [] if r["ok"] else r["trail"]:
+                    say(f"      it ran: {line}")
                 for i, line in enumerate(r["first"]):
                     say(f"      asked the {('first', 'second', 'third')[min(i, 2)]} time, with the phone made out to be {'online' if task.online[i] else 'offline'}: {line}")
                 if VARIANTS[v][1] and not Proxy.changed:
