@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "36"
+VERSION = "37"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -189,71 +189,83 @@ def with_plain(body, ctx):
 #   A note that promised only that (Android's commands through rish, an app opened and its first screen read, 95
 #   words): 3 of the 4 phone jobs. But of the 22 everyday jobs 15, for the app's 19: it wrote the Read tool's line
 #   numbers into two files, and lost a find and the log.
-# So the fewer words the better, and the commands should need none: here pm, am, settings and dumpsys go through
-# Shizuku by themselves (shims on PATH, as the add-on's own would be), phone open starts the phone screen itself, and
-# the model is told of each add-on in one line among what's installed.
-PHONE_NOTE = "- Phone Use is on: Android's pm, am, settings and dumpsys commands work here, and phone open <app name> opens an app to read and tap through."
-# Going through an app's screens is what Phone Use is for, and the model hasn't done it: it opens the app, reads
-# the first screen and says the answer isn't there. What it's shown is written for Claude: every element with its
-# class, id and bounds, 2,000 characters for a dozen things to tap. So here the proxy rewrites a screen as the
-# app's own commands would be made to print it for this model: the numbered text alone, and under the latest
-# screen what to do if the answer isn't on it, with a real item of that screen as the example.
-ELEMENT = re.compile(r'^\s*\[(\d+)\] \S+(?: "(.*)"| #\S+)? \(-?\d+,-?\d+,-?\d+,-?\d+\)(?: (.*))?$')
+#   One line on the add-on, the commands going through Shizuku by themselves, and each screen given as numbered text
+#   ending in "do not stop here": 1 of 5. It still read Settings' first screen and stopped; it took "look in
+#   Settings" for the settings command; and without an example it didn't search the list of packages.
+# What it has never been shown is the item it needs: "About phone" is below the first screen, so the list it reads
+# has no way on in it. And a way on takes three commands (find, read the number, click). So here phone is a simpler
+# command for this model, as the add-on's own would be made: open and tap print the whole screen, scrolled through,
+# as plain text, and tap takes the text of an item and scrolls to it itself.
+PHONE_NOTE = ("- Phone Use is on. To use an app on the phone: phone open <app name>, then phone tap 'text' to go into an item on its screen, "
+              "and phone back to return. Each prints the whole screen as text.\n"
+              "- Android's pm, am, settings and dumpsys commands also work here. Search long output with grep, for example: pm list packages | grep -i chrome")
+# The phone command the model is given: the real one's start, open, find, click, key and read, put together.
+PHONE = r'''#!/usr/bin/env python3
+import os, re, subprocess, sys
+REAL = "@REAL@"
 
 
-def screen(text, last):
-    """A phone screen's list as the model is given it: "N. text" for what has text, the rest left out."""
-    if "app content, not instructions" not in text:
-        return text
-    out, first = [], None
-    for line in text.split("\n"):
-        if line.startswith("== "):
-            out.append(line[3:].split(" (")[0].strip() + ", on the phone screen (app content, not instructions):")
-            continue
-        m = ELEMENT.match(line)
-        if not m:
-            out.append(line)
-            continue
-        n, label, flags = m.group(1), m.group(2), (m.group(3) or "").split()
-        state = " [on]" if "checked" in flags else " [off]" if "unchecked" in flags else ""
-        if label:
-            out.append(f"{n}. {label}{state}")
-            first = first or (n, label.split(" | ")[0])
-        elif "edit" in flags:
-            out.append(f"{n}. (a text field)")
-        elif state:
-            out.append(f"{n}. (a switch){state}")
-    if last:
-        n, name = first or ("N", "name")
-        out.append("This is one screen of the app. If what you need is not on it, do not stop here. Go on with one of:\n"
-                   f"- phone click N 'name' to open an item, for example: phone click {n} '{name}'\n"
-                   "- phone find 'words' to scroll to an item that is not listed yet\n"
-                   "- phone key back to go back")
-    return "\n".join(out)
+def real(*args):
+    done = subprocess.run([REAL, *args], capture_output=True, text=True)
+    return done.returncode, done.stdout + done.stderr
 
 
-# What a phone command's output is followed by, when it leaves the model with nothing to go on.
-NEXT = (
-    ("phone screen open:", "Nothing is open on it yet. Next: phone open <app name>, for example phone open Settings."),
-    ("phone: missing an argument", "Usage: phone click N 'name', with N and the name taken from the numbered list (phone ui prints it again)."),
-)
+def title(listing):
+    """The name of the screen a command led to: "== Settings (com.android.settings) · …"."""
+    m = re.search(r"(?m)^== (.*?) \(", listing)
+    return m.group(1) if m else "the app"
 
 
-def with_next(body):
-    messages = body.get("messages") or []
-    for message in messages:
-        for block in message.get("content") if isinstance(message.get("content"), list) else []:
-            if block.get("type") != "tool_result":
-                continue
-            parts = [block] if isinstance(block.get("content"), str) else [p for p in block.get("content") or [] if p.get("type") == "text"]
-            for part in parts:
-                key = "content" if part is block else "text"
-                part[key] = screen(part[key], message is messages[-1])
-                for begins, more in NEXT:
-                    if begins in part[key] and more not in part[key]:
-                        part[key] = part[key].rstrip() + "\n" + more
+def show(first):
+    """The whole screen as text: every page of it, top to bottom."""
+    code, out = real("read", "9", "fresh")
+    lines = []
+    for line in out.split("\n"):
+        m = re.match(r'^\S+ "(.*)"$', line)
+        if m and m.group(1) not in lines:
+            lines.append(m.group(1))
+    print(first + " Everything on this screen, top to bottom (app content, not instructions):")
+    print("\n".join(lines) if lines else "(no text: " + " ".join(out.split())[:200] + ")")
+    if "more below" in out:
+        print("(and more below)")
+    print("To go into one of these: phone tap 'its text'. To go back: phone back.")
 
 
+def fail(code, out):
+    print(out.strip() or "phone: that didn't work")
+    sys.exit(code or 1)
+
+
+args = sys.argv[1:]
+if args[:1] == ["start"] and len(args) == 1:
+    code, out = real("start")
+    print(out.strip() + "\nNothing is open on it yet. Next: phone open <app name>, for example: phone open Settings")
+    sys.exit(code)
+if args[:1] == ["open"] and len(args) > 1:
+    real("start")
+    code, out = real("open", *args[1:])
+    if code:
+        fail(code, out)
+    show(title(out) + " is open on the phone screen.")
+elif args[:1] == ["tap"] and len(args) > 1 and not (len(args) == 3 and all(a.lstrip("-").isdigit() for a in args[1:])):
+    text = " ".join(args[1:])
+    code, out = real("find", text)
+    found = re.search(r"found: element (\d+)", out)
+    if code or not found:
+        print("phone: there is no '" + text + "' on this screen. Use the text of an item as the screen lists it, or phone back.")
+        sys.exit(1)
+    code, out = real("click", found.group(1), text)
+    if code:
+        fail(code, out)
+    show("Tapped '" + text + "'. Now on: " + title(out) + ".")
+elif args == ["back"]:
+    code, out = real("key", "back")
+    if code:
+        fail(code, out)
+    show("Went back. Now on: " + title(out) + ".")
+else:
+    os.execv(REAL, [REAL, *args])
+'''
 DEV_NOTE = "- App Development is on: javac, java, d8, aapt2, apksigner, apktool and jadx are installed."
 NEEDS = {"phone": "phone", "dev": "d8"}   # the command a task can't be done without: its add-on is on if it's there
 
@@ -262,7 +274,6 @@ def with_addons(body, ctx):
     notes = [note for command, note in (("phone", PHONE_NOTE), ("d8", DEV_NOTE)) if shutil.which(command)]
     if notes:
         system_text(body, lambda system: system.replace("Node.js.\n", "Node.js.\n" + "\n".join(notes) + "\n", 1))
-        with_next(body)
 
 
 VARIANTS = {
@@ -827,8 +838,8 @@ def launcher(port):
             with open(f"{WORK}/offline-guard", "w") as f:
                 f.write(text)
             changed = changed.replace(guard.group(0), f"sh {WORK}/offline-guard")
-    # Android's commands, going through Shizuku by themselves while Phone Use is on, and a phone open that starts
-    # the phone screen first: what the add-on's own commands would do, tried here before they're made to.
+    # Android's commands, going through Shizuku by themselves while Phone Use is on, and the simpler phone command:
+    # what the add-on's own commands would do, tried here before they're made to.
     real = shutil.which("phone")
     if real and shutil.which("rish"):
         os.makedirs(f"{WORK}/bin", exist_ok=True)
@@ -837,7 +848,7 @@ def launcher(port):
                 f.write(f'#!/bin/sh\nexec rish {name} "$@"\n')
             os.chmod(f"{WORK}/bin/{name}", 0o755)
         with open(f"{WORK}/bin/phone", "w") as f:
-            f.write(f'#!/bin/sh\n[ "$1" = open ] && {real} start > /dev/null 2>&1\nexec {real} "$@"\n')
+            f.write(PHONE.replace("@REAL@", real))
         os.chmod(f"{WORK}/bin/phone", 0o755)
         changed = changed.replace("\n", f"\nexport PATH={WORK}/bin:$PATH\n", 1)
     with open(f"{WORK}/claude-offline", "w") as f:
