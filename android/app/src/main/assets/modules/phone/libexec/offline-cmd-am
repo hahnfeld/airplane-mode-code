@@ -1,0 +1,4 @@
+#!/bin/sh
+# Android's am through Shizuku, in sessions on the phone's model (and pm, settings, dumpsys, cmd and input
+# beside it). Told they work, the model's first try is the bare command, which has no rights in the sandbox.
+exec rish am "$@"
