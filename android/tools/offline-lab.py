@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "39"
+VERSION = "40"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -205,7 +205,9 @@ def with_plain(body, ctx):
 #   of 5. Clock opened. For the security update it made seven commands through Settings, quoted, there and back,
 #   and said truly that no screen it reached gave the date. But the Android version it still gave as 16 from
 #   Settings' first screen, where the phone's name is: what it knows of a Pixel 10 Pro, not what this one has.
-# So the note says that what this phone has is never to come from memory.
+#   With the note saying that what this phone has is never to come from memory: 4 of 5. It opened Settings, tapped
+#   About phone and read the version off the screen. (The fifth, the security update's date, is three screens
+#   down a way nobody would guess; it went looking through System's, and said truly that it wasn't there.)
 PHONE_NOTE = ("- Phone Use is on. To use an app on the phone, run these in Bash: phone open 'app name', then phone tap 'text' (in quotes) to go into "
               "an item on its screen, and phone back to return. Each prints the whole screen as text. What this phone has or is set to (its version, settings, apps) must be read from a screen, "
               "never said from memory: keep tapping until a screen shows it.\n"
@@ -1117,8 +1119,10 @@ def main():
                 if not r["ok"] and "API Error" in r["answer"]:
                     say(f"      its requests, in characters: {', '.join(f'{n:,}' for n in r['sizes'][-6:])} (the model takes some 130,000)")
                 trail = r["trail"] if not r["ok"] or t in NEEDS else []
-                for i, line in enumerate(trail):   # all of the last screen of a try that failed, the start of the others
-                    say(f"      it ran: {line if not r['ok'] and i == len(trail) - 1 else line[:420]}")
+                # All of the last screen of a try that failed. Of the others only the start: a screen of the user's phone
+                # has their name, number and accounts on it, and the report is a file in Downloads.
+                for i, line in enumerate(trail):
+                    say(f"      it ran: {line if not r['ok'] and i == len(trail) - 1 else line[:150]}")
                 for i, line in enumerate(r["first"]):
                     say(f"      asked the {('first', 'second', 'third')[min(i, 2)]} time, with the phone made out to be {'online' if task.online[i] else 'offline'}: {line}")
                 if VARIANTS[v][1] and not Proxy.changed:
