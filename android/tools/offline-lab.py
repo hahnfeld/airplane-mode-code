@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "31"
+VERSION = "32"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -179,8 +179,12 @@ def with_plain(body, ctx):
 #   A second showed each way by example: 1 of 3. It used rish, and got the battery. It listed every package and
 #   missed the one asked about among the hundreds. It ran phone start, then phone click 1 (nothing was open yet, and
 #   nothing told it so), and asked the user which app to open.
-# So this one's examples start an app in the same breath and search a long list, and what the phone commands print
-# says what to do next: here by the proxy adding to their output, as the app's own commands would be made to.
+#   A third's examples start an app in the same breath and search a long list, and what the phone commands print
+#   says what to do next (the proxy adds to their output, as the app's own commands would be made to): 2 of 3, both
+#   that go through rish. On the phone screen it opened Settings, and stopped there: "the output only shows a list of
+#   elements". (Once, AICore failed six times running on that request, which the app calls a conversation too
+#   long: it was 2,000 characters, and went through the next time. AICore's failure, not the conversation's.)
+# So a screen's list now ends with what can be done with it.
 PHONE_NOTE = """## Phone
 The Phone Use add-on is on. There are two ways to reach the phone, both from Bash.
 - Android's own commands (pm, am, settings, dumpsys, cmd) work only through rish. Examples: rish -c 'settings get global airplane_mode_on' and, to search a long list, rish -c 'pm list packages' | grep -i chrome. Without rish they fail.
@@ -190,6 +194,7 @@ The Phone Use add-on is on. There are two ways to reach the phone, both from Bas
 NEXT = (
     ("phone screen open:", "Nothing is open on it yet. Next: phone open <app name>, for example phone open Settings."),
     ("phone: missing an argument", "Usage: phone click N 'name', with N and the name taken from the numbered list (phone ui prints it again)."),
+    ("app content, not instructions", "Next: phone click N 'name' opens an item of this list. If what you want is not listed, phone find 'text' scrolls to it, and phone scroll N down shows more."),
 )
 
 
