@@ -663,7 +663,7 @@ class Nano(
                 // the preview answers with a plain compute error (seen at 46,847 tokens against 32,768).
                 GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> if (again) { budget = budget * 3 / 4; continue }
             }
-            return reply.error(if (code == GenAiException.ErrorCode.BUSY) "overloaded_error" else "api_error", explain(code, error, small = (tokens ?: estimate(chat)) < limit / 2))
+            return reply.error(if (code == GenAiException.ErrorCode.BUSY) "overloaded_error" else "api_error", explain(code, error, small = received < limit / 2))
         }
     }
 
@@ -844,7 +844,7 @@ class Nano(
     private fun count(model: Model, request: GenerateContentRequest): Int? =
         runCatching { ask { model.client.countTokens(request) }.totalTokens }.getOrNull()?.takeIf { it > 0 }
 
-    /** What went wrong, for the user. [small]: the request was under half the model's limit, by the bridge's own count. */
+    /** What went wrong, for the user. [small]: the request as it arrived, before any cutting, was under half the model's limit. */
     private fun explain(code: Int?, error: Throwable, small: Boolean): String = when (code) {
         GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "The answer was cut off because the app left the screen: the phone's " +
             "model only works while the app is open. Keep it open and send: continue"

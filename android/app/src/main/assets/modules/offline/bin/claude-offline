@@ -149,7 +149,7 @@ export API_TIMEOUT_MS=1800000
 # Another add-on that's on may have a few lines for this model, tried on a phone (its libexec/offline-note-<id>.md),
 # which go under what's installed. Claude's notes on the add-ons are written for Claude, and run to several times
 # the size of all of this.
-brief=$(notes=$(cat /usr/local/libexec/offline-note-*.md 2>/dev/null) awk '
+brief=$(notes=$(awk '{ sub(/\r$/, ""); print }' /usr/local/libexec/offline-note-*.md 2>/dev/null) awk '
   { print } /^- Installed:/ && ENVIRON["notes"] != "" { print ENVIRON["notes"] }' /usr/local/libexec/offline-brief.md)
 
 # offline check asks what a session would be started with, without starting one: nothing has been written yet.
@@ -206,7 +206,8 @@ ahead=
 for cmd in /usr/local/libexec/offline-cmd-*; do
   [ -f "$cmd" ] || continue
   name=${cmd##*/offline-cmd-}
-  mkdir -p "$cmds" && cp "$cmd" "$cmds/.$name.$$" && chmod 755 "$cmds/.$name.$$" && mv -f "$cmds/.$name.$$" "$cmds/$name" && ahead="$cmds:"
+  mkdir -p "$cmds" && cp "$cmd" "$cmds/.$name.$$" && chmod 755 "$cmds/.$name.$$" && mv -f "$cmds/.$name.$$" "$cmds/$name" && ahead="$cmds:" ||
+    rm -f "$cmds/.$name.$$"
 done
 export PATH="$ahead$PATH"
 # The model is loaded while Claude Code starts up, not on the first request.

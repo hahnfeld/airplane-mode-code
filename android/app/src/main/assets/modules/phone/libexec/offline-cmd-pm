@@ -1,2 +1,5 @@
 #!/bin/sh
-exec rish pm "$@"
+# See offline-cmd-am.
+c=${0##*/}
+for a; do c="$c '$(printf %s "$a" | sed "s/'/'\\\\''/g")'"; done
+exec rish -c "$c"

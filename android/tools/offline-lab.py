@@ -171,8 +171,8 @@ def with_plain(body, ctx):
 # So the instructions stay as they were. What the app itself gets wrong, every time: the rename (one use missed,
 # then 47 calls of patching) and the CSV (one command fails, and it says the file may be empty).
 # The other add-ons' commands (phone, rish, javac, d8…) are on PATH in a session on the phone's model as in any
-# other, but the model isn't told of them: Claude's own notes on them run to 4,700 characters, four times the whole
-# of this model's instructions. Untried: a few lines on each add-on that's on, in a section of its own.
+# other, but the model wasn't told of them: Claude's own notes on them run to 4,700 characters, four times the
+# whole of this model's instructions. What was tried, for Phone Use:
 #   A first note listed the phone commands, with rish last ("Android shell commands (pm, am, settings, dumpsys):
 #   rish -c 'command'"): 0 of 3. It ran dumpsys and pm without rish, took "Settings" for the settings command, never
 #   opened the phone screen, and stopped at the first command that failed.
