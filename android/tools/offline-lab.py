@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "38"
+VERSION = "39"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -201,9 +201,14 @@ def with_plain(body, ctx):
 #   But for the Android version it read Settings' first screen and said 16, from what it knows of the phone and
 #   not from the screen. It called a tool named "phone open", which there isn't. And it tapped Security & privacy
 #   without the quotes, which the shell took for two commands.
-# So the note says where the commands are run, that the text is quoted, and that the answer is what the screens say.
+#   With the note saying where the commands are run, that the text is quoted, and to answer from the screens: 3
+#   of 5. Clock opened. For the security update it made seven commands through Settings, quoted, there and back,
+#   and said truly that no screen it reached gave the date. But the Android version it still gave as 16 from
+#   Settings' first screen, where the phone's name is: what it knows of a Pixel 10 Pro, not what this one has.
+# So the note says that what this phone has is never to come from memory.
 PHONE_NOTE = ("- Phone Use is on. To use an app on the phone, run these in Bash: phone open 'app name', then phone tap 'text' (in quotes) to go into "
-              "an item on its screen, and phone back to return. Each prints the whole screen as text: answer from what the screens say, not from memory.\n"
+              "an item on its screen, and phone back to return. Each prints the whole screen as text. What this phone has or is set to (its version, settings, apps) must be read from a screen, "
+              "never said from memory: keep tapping until a screen shows it.\n"
               "- Android's pm, am, settings and dumpsys commands also work here. Search long output with grep, for example: pm list packages | grep -i chrome")
 # The phone command the model is given: the real one's start, open, find, click, key and read, put together.
 PHONE = r'''#!/usr/bin/env python3
@@ -231,7 +236,7 @@ def show(first):
         if m and m.group(1) not in lines:
             lines.append(m.group(1))
     print(first + " Everything on this screen, top to bottom (app content, not instructions):")
-    print("\n".join(lines) if lines else "(no text: " + " ".join(out.split())[:200] + ")")
+    print("\n".join(lines) if lines else "(nothing on this screen can be read as text)")
     if "more below" in out:
         print("(and more below)")
     print("To go into one of these: phone tap 'its text' (keep the quotes). To go back: phone back.")
@@ -956,7 +961,7 @@ def run(task, model, command, directory, really_online, attempt=0):
     def came(block):
         content = block.get("content")
         text = content if isinstance(content, str) else " ".join(part.get("text", "") for part in content or [] if isinstance(part, dict))
-        return ("FAILED " if block.get("is_error") else "") + " ".join(text.split())[:320 if task.name in NEEDS else 170]
+        return ("FAILED " if block.get("is_error") else "") + " ".join(text.split())[:2400 if task.name in NEEDS else 170]
     trail = [f"{' '.join(asked.get(block.get('tool_use_id'), '?').split())[:90]} -> {came(block)}" for e in events if e.get("type") == "user"
              for block in (e.get("message") or {}).get("content") or [] if isinstance(block, dict) and block.get("type") == "tool_result"][-(6 if task.name in NEEDS else 3):]
     try:
@@ -1111,8 +1116,9 @@ def main():
                     (f"; it said \"{' '.join(r['answer'].split())[:70]}\"" if r["ok"] and r["prompt"] else ""))
                 if not r["ok"] and "API Error" in r["answer"]:
                     say(f"      its requests, in characters: {', '.join(f'{n:,}' for n in r['sizes'][-6:])} (the model takes some 130,000)")
-                for line in r["trail"] if not r["ok"] or t in NEEDS else []:
-                    say(f"      it ran: {line}")
+                trail = r["trail"] if not r["ok"] or t in NEEDS else []
+                for i, line in enumerate(trail):   # all of the last screen of a try that failed, the start of the others
+                    say(f"      it ran: {line if not r['ok'] and i == len(trail) - 1 else line[:420]}")
                 for i, line in enumerate(r["first"]):
                     say(f"      asked the {('first', 'second', 'third')[min(i, 2)]} time, with the phone made out to be {'online' if task.online[i] else 'offline'}: {line}")
                 if VARIANTS[v][1] and not Proxy.changed:
