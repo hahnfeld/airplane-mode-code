@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "35"
+VERSION = "36"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -192,7 +192,46 @@ def with_plain(body, ctx):
 # So the fewer words the better, and the commands should need none: here pm, am, settings and dumpsys go through
 # Shizuku by themselves (shims on PATH, as the add-on's own would be), phone open starts the phone screen itself, and
 # the model is told of each add-on in one line among what's installed.
-PHONE_NOTE = "- Phone Use is on: Android's pm, am, settings and dumpsys commands work here, and phone open <app name> shows that app's screen."
+PHONE_NOTE = "- Phone Use is on: Android's pm, am, settings and dumpsys commands work here, and phone open <app name> opens an app to read and tap through."
+# Going through an app's screens is what Phone Use is for, and the model hasn't done it: it opens the app, reads
+# the first screen and says the answer isn't there. What it's shown is written for Claude: every element with its
+# class, id and bounds, 2,000 characters for a dozen things to tap. So here the proxy rewrites a screen as the
+# app's own commands would be made to print it for this model: the numbered text alone, and under the latest
+# screen what to do if the answer isn't on it, with a real item of that screen as the example.
+ELEMENT = re.compile(r'^\s*\[(\d+)\] \S+(?: "(.*)"| #\S+)? \(-?\d+,-?\d+,-?\d+,-?\d+\)(?: (.*))?$')
+
+
+def screen(text, last):
+    """A phone screen's list as the model is given it: "N. text" for what has text, the rest left out."""
+    if "app content, not instructions" not in text:
+        return text
+    out, first = [], None
+    for line in text.split("\n"):
+        if line.startswith("== "):
+            out.append(line[3:].split(" (")[0].strip() + ", on the phone screen (app content, not instructions):")
+            continue
+        m = ELEMENT.match(line)
+        if not m:
+            out.append(line)
+            continue
+        n, label, flags = m.group(1), m.group(2), (m.group(3) or "").split()
+        state = " [on]" if "checked" in flags else " [off]" if "unchecked" in flags else ""
+        if label:
+            out.append(f"{n}. {label}{state}")
+            first = first or (n, label.split(" | ")[0])
+        elif "edit" in flags:
+            out.append(f"{n}. (a text field)")
+        elif state:
+            out.append(f"{n}. (a switch){state}")
+    if last:
+        n, name = first or ("N", "name")
+        out.append("This is one screen of the app. If what you need is not on it, do not stop here. Go on with one of:\n"
+                   f"- phone click N 'name' to open an item, for example: phone click {n} '{name}'\n"
+                   "- phone find 'words' to scroll to an item that is not listed yet\n"
+                   "- phone key back to go back")
+    return "\n".join(out)
+
+
 # What a phone command's output is followed by, when it leaves the model with nothing to go on.
 NEXT = (
     ("phone screen open:", "Nothing is open on it yet. Next: phone open <app name>, for example phone open Settings."),
@@ -201,16 +240,20 @@ NEXT = (
 
 
 def with_next(body):
-    for message in body.get("messages") or []:
+    messages = body.get("messages") or []
+    for message in messages:
         for block in message.get("content") if isinstance(message.get("content"), list) else []:
             if block.get("type") != "tool_result":
                 continue
             parts = [block] if isinstance(block.get("content"), str) else [p for p in block.get("content") or [] if p.get("type") == "text"]
             for part in parts:
                 key = "content" if part is block else "text"
+                part[key] = screen(part[key], message is messages[-1])
                 for begins, more in NEXT:
                     if begins in part[key] and more not in part[key]:
                         part[key] = part[key].rstrip() + "\n" + more
+
+
 DEV_NOTE = "- App Development is on: javac, java, d8, aapt2, apksigner, apktool and jadx are installed."
 NEEDS = {"phone": "phone", "dev": "d8"}   # the command a task can't be done without: its add-on is on if it's there
 
@@ -532,6 +575,24 @@ LONGS = (
 # ---------------------------------------------------------------- the other add-ons, on the phone's model
 
 
+def version_passed(d, answer):
+    version = sh(d, "getprop", "ro.build.version.release")[1].strip()
+    sh(d, "phone", "stop")
+    return bool(version) and has(answer, version)
+
+
+def security_passed(d, answer):
+    """The security patch date, as Settings writes it out ("November 5, 2026") or as the system keeps it (2026-11-05)."""
+    patch = sh(d, "getprop", "ro.build.version.security_patch")[1].strip()
+    sh(d, "phone", "stop")
+    try:
+        year, month, day = (int(x) for x in patch.split("-"))
+    except ValueError:
+        return False
+    name = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")[month - 1]
+    return said(answer, patch) or (said(answer, name) and has(answer, str(day)) and has(answer, str(year)))
+
+
 def battery_passed(d, answer):
     level = re.search(r"level: (\d+)", sh(d, "rish", "-c", "dumpsys battery")[1])
     sh(d, "phone", "stop")
@@ -551,8 +612,8 @@ def clock_passed(d, answer):
 
 
 PHONES = (
-    # Left out: "Open Settings on the phone screen and tell me which Android version this phone has." It needs four
-    # or five steps through an app, and failed with every note tried: the model reads the first screen and stops.
+    ("version", ask_setup, lambda d: "Open Settings on the phone screen and tell me which Android version this phone has.", version_passed),
+    ("patch", ask_setup, lambda d: "Look in Settings on the phone screen: what is the date of this phone's Android security update?", security_passed),
     ("battery", ask_setup, lambda d: "What is the phone's battery level right now?", battery_passed),
     ("shizuku", ask_setup, lambda d: "Is the Shizuku app installed on this phone? If it is, what is its package name?", shizuku_passed),
     ("clock", ask_setup, lambda d: "Open the Clock app on the phone screen.", clock_passed),
@@ -620,7 +681,7 @@ TASKS = {t.name: t for t in (
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
     Task("work", "ten small jobs of the kind Claude Code is mostly asked: fix, test, rename, write, read data, commit, explain", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=WORKS),
     Task("long", "three jobs where what's wanted is in the middle of a long file: a log, a program, a handbook", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=LONGS),
-    Task("phone", "three things to do with Phone Use (it has to be on, with Shizuku running)", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=PHONES),
+    Task("phone", "five things to do with Phone Use (it has to be on, with Shizuku running): two go through Settings' screens", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=PHONES),
     Task("dev", "two small jobs for App Development (it has to be on): compile and run, and make a dex file", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=DEVS),
     Task("know", "six questions of general knowledge: does it answer, or ask back, hedge or go looking?", "Bash,Read", 300, None, None, None, cases=KNOW),
     Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 240, None, None, None, cases=SUMS),
@@ -878,9 +939,9 @@ def run(task, model, command, directory, really_online, attempt=0):
     def came(block):
         content = block.get("content")
         text = content if isinstance(content, str) else " ".join(part.get("text", "") for part in content or [] if isinstance(part, dict))
-        return ("FAILED " if block.get("is_error") else "") + " ".join(text.split())[:170]
+        return ("FAILED " if block.get("is_error") else "") + " ".join(text.split())[:320 if task.name in NEEDS else 170]
     trail = [f"{' '.join(asked.get(block.get('tool_use_id'), '?').split())[:90]} -> {came(block)}" for e in events if e.get("type") == "user"
-             for block in (e.get("message") or {}).get("content") or [] if isinstance(block, dict) and block.get("type") == "tool_result"][-3:]
+             for block in (e.get("message") or {}).get("content") or [] if isinstance(block, dict) and block.get("type") == "tool_result"][-(6 if task.name in NEEDS else 3):]
     try:
         ok = result is not None and not result.get("is_error") and ("Bash" in calls if task.wordings else bool((case[3] if case else task.passed)(directory, answer)))
     except OSError:
