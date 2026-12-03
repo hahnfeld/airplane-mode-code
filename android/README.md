@@ -648,8 +648,10 @@ version"). The model is told how to use the phone only in a conversation that me
 run Android's commands (`pm`, `am`, `settings`, `dumpsys`). It can also open an app and go through
 its screens: `phone open Settings`, `phone tap 'About phone'`, `phone back`. Each of these prints
 the whole screen as text. It manages short errands: for example, it read the Android version from
-Settings → About phone. It does not manage long ones. App Development is not yet offered to the phone's model: its commands are
-there, but the model is not told about them.
+Settings → About phone. It does not manage long ones. **With App Development on**, the phone's model can use its tools too, and needs no telling: asked,
+it wrote a small Java program, compiled it with `javac` and ran it. It knows Android's build tools
+by name but not their options (it ran `d8` with options `d8` does not have, and stopped). So it
+does not manage to build an app.
 
 #### Commands and settings
 

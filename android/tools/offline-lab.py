@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "43"
+VERSION = "44"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -216,8 +216,10 @@ def with_plain(body, ctx):
 # So it is in the app, and the proxy no longer adds it, but the model gets the note only once the user has said
 # "phone": a conversation that never does is sent what it was sent before. Phone Use's two-line note
 # (offline-note-phone.md, which the bridge adds), its simpler phone command, and pm, am, settings, dumpsys, cmd and
-# input going through Shizuku by themselves (offline-cmd-<name>, which claude-offline puts first on PATH). App
-# Development has no note: its line was never tried.
+# input going through Shizuku by themselves (offline-cmd-<name>, which claude-offline puts first on PATH).
+# App Development has no note, and needs none for what the model can do with it ("dev"): told nothing, it wrote a
+# Java program, compiled it and ran it. The dex file it didn't make: d8 -d Hello.class -o Hello.dex, which are not
+# d8's options, and at the stack trace that got it stopped.
 NEEDS ={"phone": "phone", "dev": "d8"}   # the command a task can't be done without: its add-on is on if it's there
 
 
