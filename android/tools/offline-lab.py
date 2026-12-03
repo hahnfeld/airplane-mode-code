@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "42"
+VERSION = "43"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -210,6 +210,9 @@ def with_plain(body, ctx):
 #   down a way nobody would guess; it went looking through System's, and said truly that it wasn't there.)
 #   But that note in every conversation, on the 22 everyday jobs: 15, for the app's 19 (the rename ran out its ten
 #   minutes in 144 calls, "who is Ella?" was asked back again, a how-to was run and not answered).
+#   (With the note given only on the word, in the app itself: 4 of 5 phone jobs as before, and 18 of the 22
+#   everyday ones, sent instructions of the same 1,152 characters as ever. Not the same 18 as before: the CSV done
+#   now, the email addresses and a find lost. Something else in the requests had changed since the day before.)
 # So it is in the app, and the proxy no longer adds it, but the model gets the note only once the user has said
 # "phone": a conversation that never does is sent what it was sent before. Phone Use's two-line note
 # (offline-note-phone.md, which the bridge adds), its simpler phone command, and pm, am, settings, dumpsys, cmd and
@@ -954,6 +957,8 @@ def main():
     say(f"offline-lab {VERSION}, " + time.strftime("%Y-%m-%d %H:%M"))
     for line in s.get("environment", []):
         say(line)
+    # Claude Code updates itself, and a new one words its requests otherwise: the same job then goes another way.
+    say("Claude Code: " + (" ".join(sh(".", "claude", "--version")[1].split())[:60] or "version unknown"))
     say("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
     if not model:
         say("STOPPED  the model a session would start on isn't ready: see offline status")
