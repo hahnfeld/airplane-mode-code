@@ -34,19 +34,22 @@ I have not found another app that does all six of these.
    need a computer for that. It works through [Shizuku](https://shizuku.rikka.app) and Android's
    accessibility service.
 
-4. **It builds Android apps on the phone.** Turn on
+4. **It works with no internet, on Android's AICore.** AICore is the part of Android that runs
+   Google's Gemini Nano model on the phone's own AI chip. Turn on
+   [Offline Model](android/README.md#offline-model) and Claude Code uses that model whenever it
+   cannot reach Anthropic. It needs no connection at all, and your work stays on the phone. The app
+   does not carry a model of its own, because AICore already has one. If Phone Use is on as well,
+   the model can do small jobs on the phone. Gemini Nano is far smaller than Claude, so read
+   [what to expect](#add-ons) before you rely on it.
+
+5. **It builds Android apps on the phone.** Turn on
    [App Development](android/README.md#app-development) and Claude can compile an app into an APK
    that you can install. It can also take an existing app apart to see how it works.
 
-5. **It works with the Claude app.** Type `/remote-control` in Claude Code and the session appears
+6. **It works with the Claude app.** Type `/remote-control` in Claude Code and the session appears
    in the official Claude app and at claude.ai/code. You carry on from there while Claude Code
    keeps running on the phone. [Remote Control](https://code.claude.com/docs/en/remote-control)
    needs a Claude plan and an internet connection, so it does not work with the Offline Model.
-
-6. **It works with no internet.** Turn on [Offline Model](android/README.md#offline-model) and
-   Claude Code switches to the phone's own model whenever it cannot reach Anthropic. It needs no
-   connection at all. If Phone Use is on as well, that model can do small jobs on the phone. It is
-   far smaller than Claude, so read [what to expect](#add-ons) before you rely on it.
 
 ## What else is in it
 
