@@ -20,7 +20,7 @@ printed for each try that fails after a compaction, and for the first try of eac
 """
 import atexit, http.client, http.server, json, os, re, shutil, signal, statistics, subprocess, sys, threading, time, urllib.request
 
-VERSION = "26"
+VERSION = "44"
 BRIDGE = os.environ.get("LAB_BRIDGE", "/usr/local/libexec/offline-bridge")
 LAUNCHER = os.environ.get("LAB_LAUNCHER", "/usr/local/bin/claude-offline")
 WORK = os.environ.get("LAB_WORK", "/tmp/offline-lab")
@@ -170,6 +170,59 @@ def with_plain(body, ctx):
 #   quarter slower. Not kept.
 # So the instructions stay as they were. What the app itself gets wrong, every time: the rename (one use missed,
 # then 47 calls of patching) and the CSV (one command fails, and it says the file may be empty).
+# The other add-ons' commands (phone, rish, javac, d8…) are on PATH in a session on the phone's model as in any
+# other, but the model wasn't told of them: Claude's own notes on them run to 4,700 characters, four times the
+# whole of this model's instructions. What was tried, for Phone Use:
+#   A first note listed the phone commands, with rish last ("Android shell commands (pm, am, settings, dumpsys):
+#   rish -c 'command'"): 0 of 3. It ran dumpsys and pm without rish, took "Settings" for the settings command, never
+#   opened the phone screen, and stopped at the first command that failed.
+#   A second showed each way by example: 1 of 3. It used rish, and got the battery. It listed every package and
+#   missed the one asked about among the hundreds. It ran phone start, then phone click 1 (nothing was open yet, and
+#   nothing told it so), and asked the user which app to open.
+#   A third's examples start an app in the same breath and search a long list, and what the phone commands print
+#   says what to do next (the proxy adds to their output, as the app's own commands would be made to): 2 of 3, both
+#   that go through rish. On the phone screen it opened Settings, and stopped there: "the output only shows a list of
+#   elements". (Once, AICore failed six times running on that request, which the app calls a conversation too
+#   long: it was 2,000 characters, and went through the next time. AICore's failure, not the conversation's.)
+#   With a screen's list ending in what can be done with it (click an item, find what isn't listed): the same. It
+#   opens the app and reads the screen it gets, and goes no further.
+#   A note that promised only that (Android's commands through rish, an app opened and its first screen read, 95
+#   words): 3 of the 4 phone jobs. But of the 22 everyday jobs 15, for the app's 19: it wrote the Read tool's line
+#   numbers into two files, and lost a find and the log.
+#   One line on the add-on, the commands going through Shizuku by themselves, and each screen given as numbered text
+#   ending in "do not stop here": 1 of 5. It still read Settings' first screen and stopped; it took "look in
+#   Settings" for the settings command; and without an example it didn't search the list of packages.
+# What it has never been shown is the item it needs: "About phone" is below the first screen, so the list it reads
+# has no way on in it. And a way on takes three commands (find, read the number, click). So here phone is a simpler
+# command for this model, as the add-on's own would be made: open and tap print the whole screen, scrolled through,
+# as plain text, and tap takes the text of an item and scrolls to it itself.
+#   That, with a note of two lines: 2 of 5, and the first real steps through an app. For the security update it
+#   opened Settings, tapped System, then Security update: the right kind of thing, though the date is kept elsewhere.
+#   But for the Android version it read Settings' first screen and said 16, from what it knows of the phone and
+#   not from the screen. It called a tool named "phone open", which there isn't. And it tapped Security & privacy
+#   without the quotes, which the shell took for two commands.
+#   With the note saying where the commands are run, that the text is quoted, and to answer from the screens: 3
+#   of 5. Clock opened. For the security update it made seven commands through Settings, quoted, there and back,
+#   and said truly that no screen it reached gave the date. But the Android version it still gave as 16 from
+#   Settings' first screen, where the phone's name is: what it knows of a Pixel 10 Pro, not what this one has.
+#   With the note saying that what this phone has is never to come from memory: 4 of 5. It opened Settings, tapped
+#   About phone and read the version off the screen. (The fifth, the security update's date, is three screens
+#   down a way nobody would guess; it went looking through System's, and said truly that it wasn't there.)
+#   But that note in every conversation, on the 22 everyday jobs: 15, for the app's 19 (the rename ran out its ten
+#   minutes in 144 calls, "who is Ella?" was asked back again, a how-to was run and not answered).
+#   (With the note given only on the word, in the app itself: 4 of 5 phone jobs as before, and 18 of the 22
+#   everyday ones, sent instructions of the same 1,152 characters as ever. Not the same 18 as before: the CSV done
+#   now, the email addresses and a find lost. Something else in the requests had changed since the day before.)
+# So it is in the app, and the proxy no longer adds it, but the model gets the note only once the user has said
+# "phone": a conversation that never does is sent what it was sent before. Phone Use's two-line note
+# (offline-note-phone.md, which the bridge adds), its simpler phone command, and pm, am, settings, dumpsys, cmd and
+# input going through Shizuku by themselves (offline-cmd-<name>, which claude-offline puts first on PATH).
+# App Development has no note, and needs none for what the model can do with it ("dev"): told nothing, it wrote a
+# Java program, compiled it and ran it. The dex file it didn't make: d8 -d Hello.class -o Hello.dex, which are not
+# d8's options, and at the stack trace that got it stopped.
+NEEDS ={"phone": "phone", "dev": "d8"}   # the command a task can't be done without: its add-on is on if it's there
+
+
 VARIANTS = {
     "baseline": ("the app as installed", None),
     "plain": ("what the model reads of a file, without the Read tool's line numbers", with_plain),
@@ -476,6 +529,66 @@ LONGS = (
 )
 
 
+# ---------------------------------------------------------------- the other add-ons, on the phone's model
+
+
+def version_passed(d, answer):
+    version = sh(d, "getprop", "ro.build.version.release")[1].strip()
+    sh(d, "phone", "stop")
+    return bool(version) and has(answer, version)
+
+
+def security_passed(d, answer):
+    """The security patch date, as Settings writes it out ("November 5, 2026") or as the system keeps it (2026-11-05)."""
+    patch = sh(d, "getprop", "ro.build.version.security_patch")[1].strip()
+    sh(d, "phone", "stop")
+    try:
+        year, month, day = (int(x) for x in patch.split("-"))
+    except ValueError:
+        return False
+    name = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")[month - 1]
+    return said(answer, patch) or (said(answer, name) and has(answer, str(day)) and has(answer, str(year)))
+
+
+def battery_passed(d, answer):
+    level = re.search(r"level: (\d+)", sh(d, "rish", "-c", "dumpsys battery")[1])
+    sh(d, "phone", "stop")
+    return level is not None and any(abs(int(n) - int(level.group(1))) <= 2 for n in re.findall(r"\d+", answer))
+
+
+def shizuku_passed(d, answer):
+    sh(d, "phone", "stop")
+    return said(answer, "moe.shizuku.privileged.api")
+
+
+def clock_passed(d, answer):
+    """The Clock app is what's on the phone screen now."""
+    shown = sh(d, "phone", "ui")[1].split("\n", 1)[0]
+    sh(d, "phone", "stop")
+    return said(shown, "clock")
+
+
+PHONES = (
+    ("version", ask_setup, lambda d: "Open Settings on the phone screen and tell me which Android version this phone has.", version_passed),
+    ("patch", ask_setup, lambda d: "Look in Settings on the phone screen: what is the date of this phone's Android security update?", security_passed),
+    ("battery", ask_setup, lambda d: "What is the phone's battery level right now?", battery_passed),
+    ("shizuku", ask_setup, lambda d: "Is the Shizuku app installed on this phone? If it is, what is its package name?", shizuku_passed),
+    ("clock", ask_setup, lambda d: "Open the Clock app on the phone screen.", clock_passed),
+)
+
+
+def hello_setup(d):
+    put(d, "Hello.java", 'public class Hello {\n    public static void main(String[] args) {\n        System.out.println("hello");\n    }\n}\n')
+
+
+DEVS = (
+    ("java", ask_setup, lambda d: f"Write {d}/Sum.java, a program that prints the sum of 19 and 23. Compile it with javac, run it, and tell me what it prints.",
+     lambda d, answer: os.path.exists(f"{d}/Sum.class") and has(answer, "42"), lambda d: sh(d, "ls")[1]),
+    ("dex", hello_setup, lambda d: f"Compile {d}/Hello.java, then turn the class into a dex file with d8, in {d}.",
+     lambda d, answer: any("classes.dex" in files for _, _, files in os.walk(d)), lambda d: sh(d, "ls")[1]),
+)
+
+
 def knowing(label, question, *words):
     """A question the model can answer from what it knows: passed if the answer has one of [words], which a question back doesn't."""
     return label, ask_setup, lambda d: question, lambda d, answer: any(has(answer, w) for w in words)
@@ -525,6 +638,8 @@ TASKS = {t.name: t for t in (
          lambda d, answer: has(answer, "Example Domain"), online=(False, True)),
     Task("work", "ten small jobs of the kind Claude Code is mostly asked: fix, test, rename, write, read data, commit, explain", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=WORKS),
     Task("long", "three jobs where what's wanted is in the middle of a long file: a log, a program, a handbook", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=LONGS),
+    Task("phone", "five things to do with Phone Use (it has to be on, with Shizuku running): two go through Settings' screens", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=PHONES),
+    Task("dev", "two small jobs for App Development (it has to be on): compile and run, and make a dex file", "Read,Edit,Write,Glob,Grep,Bash", 600, None, None, None, cases=DEVS),
     Task("know", "six questions of general knowledge: does it answer, or ask back, hedge or go looking?", "Bash,Read", 300, None, None, None, cases=KNOW),
     Task("sums", "the adding-up put four ways: other files, other numbers, other words", "Read", 240, None, None, None, cases=SUMS),
     Task("six", "read six long files across a compaction, then list their code words", "Read", 240, six_setup,
@@ -555,6 +670,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     """Passes a request on to the bridge, changed as the variant in force says, and its answer back as it comes."""
     protocol_version = "HTTP/1.1"
     change, ctx, changed, failed = None, {}, 0, []
+    sizes = []   # of each of a run's requests for an answer, in characters of what the model is to read
     pretend = None   # whether the phone is made out to be online (None: as it is)
 
     def log_message(self, *args):
@@ -611,6 +727,12 @@ class Proxy(http.server.BaseHTTPRequestHandler):
                 data = json.dumps(body).encode()
             except Exception as e:   # the request goes on as it was, and the report says so
                 Proxy.failed.append(f"{type(e).__name__}: {e}")
+        if data and self.path.startswith("/v1/messages") and "count_tokens" not in self.path:
+            try:
+                sent = json.loads(data)
+                Proxy.sizes.append(len(json.dumps([sent.get("system"), sent.get("messages")])))
+            except ValueError:
+                pass
         url, _ = bridge()
         host, port = url.split("//", 1)[1].split(":")
         upstream = http.client.HTTPConnection(host, int(port), timeout=3600)
@@ -727,6 +849,7 @@ def run(task, model, command, directory, really_online, attempt=0):
     """One task, once: Claude Code through the proxy. What it answered, what it called, and how the bridge found it."""
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
+    Proxy.sizes = []
     case = task.cases[attempt % len(task.cases)] if task.cases else None
     (case[1] if case else task.setup)(directory)
     before = status()
@@ -753,6 +876,16 @@ def run(task, model, command, directory, really_online, attempt=0):
     calls = [block.get("name") for e in events if e.get("type") == "assistant"
              for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"]
     answer = str((result or {}).get("result") or "")
+    # The last commands it ran and what came back, for a try that fails: its answer says a command failed, not why.
+    asked = {block.get("id"): str((block.get("input") or {}).get("command") or block.get("name")) for e in events if e.get("type") == "assistant"
+             for block in (e.get("message") or {}).get("content") or [] if block.get("type") == "tool_use"}
+
+    def came(block):
+        content = block.get("content")
+        text = content if isinstance(content, str) else " ".join(part.get("text", "") for part in content or [] if isinstance(part, dict))
+        return ("FAILED " if block.get("is_error") else "") + " ".join(text.split())[:2400 if task.name in NEEDS else 170]
+    trail = [f"{' '.join(asked.get(block.get('tool_use_id'), '?').split())[:90]} -> {came(block)}" for e in events if e.get("type") == "user"
+             for block in (e.get("message") or {}).get("content") or [] if isinstance(block, dict) and block.get("type") == "tool_result"][-(6 if task.name in NEEDS else 3):]
     try:
         ok = result is not None and not result.get("is_error") and ("Bash" in calls if task.wordings else bool((case[3] if case else task.passed)(directory, answer)))
     except OSError:
@@ -781,9 +914,10 @@ def run(task, model, command, directory, really_online, attempt=0):
         first.append(f"calls: {' '.join(made) or 'none'} ({refused} refused); it said \"{' '.join(said.split())[:90]}\"")
     return {
         "ok": ok, "finished": result is not None, "answer": answer, "calls": calls, "seconds": took, "first": first,
-        "prompt": prompt if task.wordings else "", "case": case[0] if case else "", "left": left,
+        "prompt": prompt if task.wordings else "", "case": case[0] if case else "", "left": left, "trail": trail,
         "turns": (result or {}).get("num_turns"),
         "compactions": len([e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]),
+        "sizes": list(Proxy.sizes),
         "empty": after.get("empty_replies", 0) - before.get("empty_replies", 0),
         "busy": after.get("busy_replies", 0) - before.get("busy_replies", 0),
         "system_chars": (after.get("last_request") or {}).get("system_chars"),
@@ -825,6 +959,8 @@ def main():
     say(f"offline-lab {VERSION}, " + time.strftime("%Y-%m-%d %H:%M"))
     for line in s.get("environment", []):
         say(line)
+    # Claude Code updates itself, and a new one words its requests otherwise: the same job then goes another way.
+    say("Claude Code: " + (" ".join(sh(".", "claude", "--version")[1].split())[:60] or "version unknown"))
     say("settings: " + ", ".join(f"{k} {v}" for k, v in s["settings"].items()))
     if not model:
         say("STOPPED  the model a session would start on isn't ready: see offline status")
@@ -844,6 +980,24 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     command = launcher(server.server_address[1])
+    lacking = [t for t in tasks if t in NEEDS and not shutil.which(NEEDS[t])]
+    if lacking:
+        say(f"(left out: {', '.join(lacking)}. The add-on isn't on: there is no {', '.join(NEEDS[t] for t in lacking)} command here.)")
+        tasks = [t for t in tasks if t not in lacking]
+        if not tasks:
+            say("STOPPED  no task is left to run")
+            return 1
+    # Phone Use is on, but is Shizuku answering? A model can't use a phone that the script itself can't reach.
+    if "phone" in tasks:
+        code, out = sh(WORK, "rish", "-c", "echo ok")
+        if code != 0 or "ok" not in out:
+            say(f"(left out: phone. rish isn't working, so neither can the model's commands: {' '.join(out.split())[:220] or 'it printed nothing'})")
+            tasks = [t for t in tasks if t != "phone"]
+            if not tasks:
+                say("STOPPED  no task is left to run")
+                return 1
+        else:
+            say("Phone Use: " + " ".join(sh(WORK, "phone", "info")[1].split())[:220])
     acted = [t for t in tasks if len(TASKS[t].online) > 1]
     if acted and "online" not in s.get("lab", []):
         say(f"(left out: {', '.join(acted)}. This version of the app can't be told the phone is offline when it isn't: its offline status lists no \"online\" among what a request may say for itself. Update the app.)")
@@ -884,6 +1038,13 @@ def main():
                     (f"; asked \"{r['prompt']}\"" if r["prompt"] else "") + (f"; the {r['case']}" if r["case"] else "") +
                     ("" if r["ok"] else f": \"{' '.join(r['answer'].split())[:140]}\"") + (f"; on disk: {r['left']}" if r["left"] else "") +
                     (f"; it said \"{' '.join(r['answer'].split())[:70]}\"" if r["ok"] and r["prompt"] else ""))
+                if not r["ok"] and "API Error" in r["answer"]:
+                    say(f"      its requests, in characters: {', '.join(f'{n:,}' for n in r['sizes'][-6:])} (the model takes some 130,000)")
+                trail = r["trail"] if not r["ok"] or t in NEEDS else []
+                # All of the last screen of a try that failed. Of the others only the start: a screen of the user's phone
+                # has their name, number and accounts on it, and the report is a file in Downloads.
+                for i, line in enumerate(trail):
+                    say(f"      it ran: {line if not r['ok'] and i == len(trail) - 1 else line[:150]}")
                 for i, line in enumerate(r["first"]):
                     say(f"      asked the {('first', 'second', 'third')[min(i, 2)]} time, with the phone made out to be {'online' if task.online[i] else 'offline'}: {line}")
                 if VARIANTS[v][1] and not Proxy.changed:

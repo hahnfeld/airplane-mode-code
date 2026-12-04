@@ -1,0 +1,2 @@
+- Phone Use is on. To use an app on the phone, run these in Bash: phone open 'app name', then phone tap 'text' (in quotes) to go into an item on its screen, and phone back to return. Each prints the whole screen as text. What this phone has or is set to (its version, settings, apps) must be read from a screen, never said from memory: keep tapping until a screen shows it.
+- Android's pm, am, settings and dumpsys commands also work here. Search long output with grep, for example: pm list packages | grep -i chrome

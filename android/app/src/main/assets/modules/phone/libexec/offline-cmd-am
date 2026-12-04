@@ -1,0 +1,8 @@
+#!/bin/sh
+# Android's am through Shizuku, in sessions on the phone's model (and pm, settings, dumpsys, cmd and input beside
+# it). Told they work, the model's first try is the bare command, which has no rights in the sandbox. The phone's
+# shell is handed one line, so each argument is quoted for it: text with a space or an & in it stays one
+# argument, and is never run as a command.
+c=${0##*/}
+for a; do c="$c '$(printf %s "$a" | sed "s/'/'\\\\''/g")'"; done
+exec rish -c "$c"

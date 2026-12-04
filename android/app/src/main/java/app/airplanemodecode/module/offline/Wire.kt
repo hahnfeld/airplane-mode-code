@@ -230,6 +230,31 @@ fun Chat.network(online: Boolean) {
 }
 
 /**
+ * Gives the model what another add-on has for it ([notes]: a word, and a few lines on what that add-on's commands
+ * do), under what's installed, once the user has said the word: "phone", for Phone Use. Not before. Put to every
+ * conversation, a hundred words on the phone lost four of 22 everyday jobs (a rename that never ended, a question
+ * asked back that had been answered), and a conversation that never mentions the phone has no use for them.
+ *
+ * The word is one the user wrote, whole ("phones" and "phone's" too, "phoneNumber" not): not one in Claude Code's own
+ * notes, a tool's result, or the summary a conversation restarts from, which the model wrote and which says where
+ * it's running.
+ */
+fun Chat.notes(notes: Map<String, String>) {
+    val said = turns.filter { it.user }.flatMap { it.pieces }.filterIsInstance<Piece.Text>()
+        .filterNot { it.aside() || RESTARTED in it.text.take(200) }.joinToString("\n") { it.text }
+    val wanted = notes.filter { (word, lines) ->
+        lines.isNotBlank() && Regex("\\b" + Regex.escape(word) + "(?:s|['’]s)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(said)
+    }
+    if (wanted.isEmpty()) return
+    system = system.lines().joinToString("\n") { if (it.startsWith(INSTALLED)) it + "\n" + wanted.values.joinToString("\n") { n -> n.trim() } else it }
+}
+
+/** The line of the module's brief that says what's installed: an add-on's lines go under it. */
+const val INSTALLED = "- Installed:"
+/** How Claude Code begins the message a compacted conversation restarts from. */
+private const val RESTARTED = "This session is being continued"
+
+/**
  * Says after the user's latest words that the phone is back online. The line under "## Network" says so too, but a
  * conversation that has the model saying it has no connection goes on saying it: put four ways, a request to fetch
  * a page was tried again once back online none of four times with the line alone, and three of four with this

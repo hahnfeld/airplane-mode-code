@@ -354,6 +354,9 @@ class Nano(
     private val networkTold = object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 32
     }
+    private val notesFor = object : LinkedHashMap<String, Map<String, String>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, String>>?) = size > 32
+    }
     /** The last summary the model wrote for Claude Code, as it wrote it (offline status has it). */
     @Volatile private var lastSummaryText = ""
 
@@ -473,11 +476,24 @@ class Nano(
      */
     private fun condense(chat: Chat) = chat.condense(CORE_TOOLS, DESCRIPTION, LEAN_ARGUMENTS)
 
+    /**
+     * What the add-ons that are on have for this model (their libexec/offline-note-<word>.md), by the word each is
+     * about. As they were when [chat]'s session first asked: its commands were put in place then (claude-offline), and
+     * an add-on turned on or off since has changed neither.
+     */
+    private fun notes(chat: Chat): Map<String, String> {
+        fun read() = java.io.File(ctx.filesDir, "libexec").listFiles().orEmpty()
+            .filter { it.name.startsWith("offline-note-") && it.name.endsWith(".md") }.sortedBy { it.name }
+            .associate { it.name.removePrefix("offline-note-").removeSuffix(".md") to runCatching { it.readText() }.getOrDefault("") }
+        return chat.session?.let { synchronized(notesFor) { notesFor.getOrPut(it, ::read) } } ?: read()
+    }
+
     /** [chat]'s size as the model it would go to counts it, without running the model; the estimate if AICore won't say. */
     override fun count(chat: Chat): Int {
         val model = (Which.named(chat.model) ?: latest ?: preferred())?.let { model(it) } ?: return estimate(chat)
         condense(chat)
         chat.unclutter()
+        chat.notes(notes(chat))
         chat.network(chat.lab["online"]?.toBooleanStrictOrNull() ?: online())
         return count(model, request(chat, model, native(model), 256)) ?: estimate(chat)
     }
@@ -554,6 +570,7 @@ class Nano(
         condense(chat)
         val advice = chat.unclutter()
         val toldOnline = chat.lab["online"]?.toBooleanStrictOrNull() ?: online()
+        if (!summarising) chat.notes(notes(chat))
         chat.network(toldOnline)
         // And once more, after the user's words, when a conversation that was offline finds the phone back online.
         // (Of the session's own requests, the ones with tools: its asides to the model, for a title and the like,
@@ -663,7 +680,7 @@ class Nano(
                 // the preview answers with a plain compute error (seen at 46,847 tokens against 32,768).
                 GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> if (again) { budget = budget * 3 / 4; continue }
             }
-            return reply.error(if (code == GenAiException.ErrorCode.BUSY) "overloaded_error" else "api_error", explain(code, error))
+            return reply.error(if (code == GenAiException.ErrorCode.BUSY) "overloaded_error" else "api_error", explain(code, error, small = received < limit / 2))
         }
     }
 
@@ -844,13 +861,18 @@ class Nano(
     private fun count(model: Model, request: GenerateContentRequest): Int? =
         runCatching { ask { model.client.countTokens(request) }.totalTokens }.getOrNull()?.takeIf { it > 0 }
 
-    private fun explain(code: Int?, error: Throwable): String = when (code) {
+    /** What went wrong, for the user. [small]: the request as it arrived, before any cutting, was under half the model's limit. */
+    private fun explain(code: Int?, error: Throwable, small: Boolean): String = when (code) {
         GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "The answer was cut off because the app left the screen: the phone's " +
             "model only works while the app is open. Keep it open and send: continue"
         GenAiException.ErrorCode.BUSY -> "Android is limiting how much the app may use the phone's model right now (AICore's " +
             "quota for an app). Nothing was lost: wait a minute, then send your message again. (offline status says more.)"
         GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "Android's battery allowance for the phone's model is used " +
             "up for now (AICore's quota for an app); it comes back by itself. Nothing was lost. (offline status says more.)"
+        // AICore now and then fails like this, several times running, on a request nowhere near the limit, which then
+        // goes through when it's sent again (seen at 2,000 characters): that isn't the conversation's length.
+        COMPUTE_ERROR if small -> "The phone's model failed on this request (AICore's compute error), though it was far from " +
+            "too long. Nothing was lost: send your message again. If it keeps happening, ⋮ → Quit, and open the app again."
         GenAiException.ErrorCode.REQUEST_TOO_LARGE, COMPUTE_ERROR -> "The conversation is too long for the on-device model even after " +
             "trimming. /compact or /clear, or lower the limit: offline set limit <tokens>."
         GenAiException.ErrorCode.NOT_AVAILABLE, GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE, GenAiException.ErrorCode.AICORE_INCOMPATIBLE ->
