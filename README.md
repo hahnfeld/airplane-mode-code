@@ -17,18 +17,36 @@ I used to work for an airline, and I built this app for people who travel. The n
 airplane mode, the phone setting for flights. The app is for using Claude Code on a plane, even
 with no internet, and anywhere you have no laptop.
 
+## What makes it different
+
+- **Claude Code, not changed.** This is Anthropic's own Claude Code CLI, with its own screen, tools,
+  commands and sign-in, the same as on a laptop. Once a day, the app updates it with Claude Code's
+  own `claude update` command.
+- **Your own Claude plan.** You sign in with your own Claude account. Your use counts against the
+  plan you already pay for, with no charge per token. An API key also works.
+  [Your account goes straight to Anthropic](#your-account-goes-straight-to-anthropic) explains what
+  Anthropic's terms say about apps like this one, and what this app does.
+- **Claude can use the phone.** With [Phone Use](android/README.md#phone-use), Claude can open apps,
+  read them, tap, type and scroll. It can also run adb commands (Android's commands for controlling
+  a phone, which normally need a computer) on the phone itself. This works through the
+  [Shizuku](https://shizuku.rikka.app) app and an Android accessibility service.
+- **Build and take apart Android apps.** With [App Development](android/README.md#app-development),
+  you can build Android apps on the phone, ready to install, and take existing apps apart.
+- **Carry on from the Claude app.** Type `/remote-control`, and you can continue the session from
+  the Claude app or claude.ai/code while Claude Code keeps running on the phone. This
+  [Claude Code feature](https://code.claude.com/docs/en/remote-control) needs a Claude plan (not an
+  API key) and the internet, so it does not work with the Offline Model.
+- **Works with no internet.** When Anthropic's servers cannot be reached, the
+  [Offline Model](android/README.md#offline-model) add-on keeps Claude Code working on the phone's
+  own model, fully offline. With Phone Use also on, this model can do short errands on the phone.
+  Read its limits under [Add-ons](#add-ons) first.
+
+I do not know of another app that does all of these.
+
 ## What you get
 
 <img src="docs/images/glyphs.png" width="600" alt="The app's icons: Autocorrect, Phone Use, App Development, Offline Model, Clean reinstall and Credits.">
 
-- **The real Claude Code, installed on the phone.** This is Anthropic's own Claude Code CLI, not
-  changed in any way. It runs on the phone, in a small Linux system (Alpine Linux). It is not a
-  remote control for a computer somewhere else. It is not a chat app that sends messages to an
-  API. You get Claude Code's own screen, tools, commands and sign-in, the same as on a laptop. Once
-  a day, the app updates Claude Code with Claude Code's own `claude update` command.
-- **Your own Claude plan.** You sign in with `/login`, the same as on a laptop. Then Claude Code
-  uses your Pro, Max, Ultra, Team or Enterprise plan. Your use counts against your plan's limits.
-  You need no API key, and you do not pay per token. An API key also works, if you prefer one.
 - **Small and simple.** The Android app is about 6 MB. It contains a terminal and a small Linux
   system, and nothing more. There are no accounts, no analytics and no servers of ours.
 - **Made for touch.** In Claude Code, tap an option, a button or a choice to select it. Pinch with
@@ -37,13 +55,9 @@ with no internet, and anywhere you have no laptop.
   type. Autocorrect fixes typing mistakes in what you write to Claude.
 - **Keeps working in the background.** Claude Code keeps working when you switch to another app.
   Your phone shows a notification when Claude needs you, and when a long task is done.
-- **Works offline on phones with AICore.** AICore is Android's system for running Google's Gemini
-  Nano model on the phone. See Offline Model under [Add-ons](#add-ons).
+- **A second tab, Shell.** It is a normal Linux command line, with git, Python and Node.js.
 
-The app also has a second tab, **Shell**. It is a normal Linux command line, with git, Python and
-Node.js.
-
-This list describes the Android app. The iOS app has the same Claude Code, tabs and keys. The
+These lists describe the Android app. The iOS app has the same Claude Code, tabs and keys. The
 [Platforms](#platforms) section lists the differences.
 
 ## Add-ons
@@ -57,11 +71,11 @@ the ⋮ key (the menu), then **Settings**. The add-ons are under **Add-ons**. On
 *The screen pictures in this file are illustrations, drawn from the app's own layout, text and
 icons. They are not photos of a phone.*
 
-| Add-on | What Claude can do | Android | iOS |
-|---|---|---|---|
-| **Phone Use** | Use apps on the phone for you: open them, read them, tap, type and scroll | Through the [Shizuku](https://shizuku.rikka.app) app, on a separate screen in a small floating window. Also runs adb-shell commands | Through [iCTRL](https://github.com/OpenMinis/iCTRL), on your real screen |
-| **App Development** | Build Android apps on the phone, ready to install. Take existing apps apart | JDK, aapt2, d8, apksigner, apktool, jadx | — |
-| **Offline Model** | Keep working with no internet, on the phone's own model | Gemini Nano through Android's AICore: Pixel 9 and later, Galaxy S25 and later, and other recent flagship phones ([Google's list](https://developers.google.com/ml-kit/genai#device-support)) | — |
+| Add-on | Android | iOS |
+|---|---|---|
+| **Phone Use** | Apps open on a separate screen, in a small floating window, so you can keep using your own screen | Through [iCTRL](https://github.com/OpenMinis/iCTRL), on your real screen |
+| **App Development** | JDK, aapt2, d8, apksigner (to build); apktool, jadx (to take apart) | — |
+| **Offline Model** | Google's Gemini Nano, through Android's AICore ([Google's list of phones](https://developers.google.com/ml-kit/genai#device-support)) | — |
 
 <img src="docs/images/phone-use.png" width="280" alt="Screenshot. Claude Code was asked whether wireless debugging is on. A small floating window in the corner shows the phone's Developer options, which Claude is using.">
 
