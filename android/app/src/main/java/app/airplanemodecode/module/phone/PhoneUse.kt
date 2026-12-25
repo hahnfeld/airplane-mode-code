@@ -65,7 +65,7 @@ object PhoneUse : Module {
             Step.ask("Allow this app in $name", "Allow",
                 // Shizuku-Next's button, or RikkaApps' Shizuku's and Sui's: a one-time yes lasts only until this app restarts.
                 if (shizuku.next) "Tap Always allow: Allow once lasts only until this app restarts."
-                else "Tap Allow all the time: once lasts only until this app restarts.",
+                else "Choose to always allow it: a one-time yes lasts only until this app restarts.",
                 help = "$name closed without asking? Tap Allow again.\nTold it not to ask? In $name's list of apps, turn on Airplane Mode Code.",
                 done = shizuku.permitted) {
                 if (ShizukuBridge.unanswered()) {
