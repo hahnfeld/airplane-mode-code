@@ -139,7 +139,11 @@ object ShizukuBridge {
     fun open(ctx: Context) {
         val pkg = manager(ctx)
         if (pkg == null && isSui()) return
-        val intent = pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) } ?: Intent(Intent.ACTION_VIEW, Uri.parse(ShizukuNext.RELEASES))
+        // Its launcher entry, or any main screen it has (a Shizuku with no icon); only with no app at all, the release page.
+        val intent = pkg?.let { p ->
+            ctx.packageManager.getLaunchIntentForPackage(p) ?: ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).setPackage(p), 0)
+                .firstOrNull()?.activityInfo?.let { Intent(Intent.ACTION_MAIN).setClassName(p, it.name) }
+        } ?: Intent(Intent.ACTION_VIEW, Uri.parse(ShizukuNext.RELEASES))
         runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
@@ -160,7 +164,7 @@ object ShizukuBridge {
         check(until(3_000) { PhoneAccessibility.instance != null }) { "Android didn't turn it on" }
     }
 
-    /** Looks at the checklist again as soon as Shizuku's connection arrives (it does when it starts, or when this app comes to the front). */
+    /** Looks at the checklist again as soon as Shizuku's connection arrives (Shizuku sends it to this app's running process when it starts). */
     private val arrived = Shizuku.OnBinderReceivedListener { MainActivity.recheck() }
     /** And as soon as it's gone (Shizuku stopped): its Start row unticks. */
     private val gone = Shizuku.OnBinderDeadListener { MainActivity.recheck() }
@@ -564,8 +568,8 @@ object ShizukuBridge {
     private fun connect(ctx: Context): IShellService {
         synchronized(binding) {
             check(server != null) { "Phone Use is off. Turn it on: ⋮ → Settings → Phone Use" }
-            // Shizuku hands its connection to an app when the app comes to the front, so after Shizuku
-            // starts, Airplane Mode Code picks it up once the user switches away and back.
+            // Shizuku sends its connection to this app's process when it starts (once per process): one that
+            // started before this process may need the app reopened to be seen.
             if (!isRunning()) {
                 // After a restart of the phone, most likely: the user is told on the phone too, not only Claude.
                 say(ctx, "Phone Use is waiting for ${name(ctx)}. Start it again, on Wi-Fi.")

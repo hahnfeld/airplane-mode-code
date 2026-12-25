@@ -139,6 +139,12 @@ class ShizukuNextTest {
         assertTrue("INSUFFICIENT_STORAGE" in other && "Install again" in other, other)
     }
 
+    @Test fun `Shizuku's package already there blocks the install, unless it's Shizuku-Next`() {
+        assertFalse(ShizukuNext.blocks(present = false, isNext = false), "nothing there: install")
+        assertTrue(ShizukuNext.blocks(present = true, isNext = false), "another Shizuku, or a stealth stub: Android would refuse")
+        assertFalse(ShizukuNext.blocks(present = true, isNext = true), "Shizuku-Next in a work profile: Android installs it here too")
+    }
+
     @Test fun `a shell command that fails is a failure, saying what it printed`() {
         ShizukuNext.ran(0, "")
         val e = assertThrows(IllegalStateException::class.java) { ShizukuNext.ran(255, "Security exception: Permission denial\n") }

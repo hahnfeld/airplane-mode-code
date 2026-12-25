@@ -84,9 +84,19 @@ internal object ShizukuNext {
     const val INVALID = 4
     const val CONFLICT = 5
 
+    /**
+     * Whether Shizuku's package, already on the phone though no Shizuku answers here ([present]: in a work profile, or
+     * Shizuku-Next's stub left by its stealth mode), stands in the way: unless it's Shizuku-Next ([isNext]), whose copy
+     * Android would just install for this user too.
+     */
+    fun blocks(present: Boolean, isNext: Boolean) = present && !isNext
+
+    /** A kept download older than this (30 days) is fetched again, rather than installing a release long since replaced. */
+    const val STALE_MS = 30L * 24 * 60 * 60 * 1000
+
     /** What to tell the user when Android didn't install it: a conflict is something only they can clear. */
     fun failure(outcome: Outcome.Failed): String = if (outcome.status == CONFLICT)
-        "Another Shizuku is still on the phone (in a work profile, or not fully removed). Uninstall it, then tap Install again."
+        "Another Shizuku is still on the phone (in a work profile, a leftover, or \"Shizuku-Next Stub\"). Uninstall it, then tap Install again."
     else "Android didn't install $NAME (${outcome.why}). Tap Install again, or use the link."
 
     /**

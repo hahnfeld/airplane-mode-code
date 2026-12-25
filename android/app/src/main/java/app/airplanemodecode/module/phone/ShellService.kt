@@ -74,7 +74,15 @@ class ShellService(private val context: Context?) : IShellService.Stub() {
             pump(process.inputStream, ParcelFileDescriptor.AutoCloseOutputStream(stdout)),
             pump(process.errorStream, ParcelFileDescriptor.AutoCloseOutputStream(stderr))
         )
-        return ids.incrementAndGet().also { jobs[it] = Job(process, output) }
+        return ids.incrementAndGet().also { id ->
+            jobs[id] = Job(process, output)
+            // Gone a minute after it ends if no one waited for it (a caller that failed before waitFor), so nothing piles
+            // up; not at once, which would take the exit code from a waitFor that's on its way.
+            thread(name = "rish-reap", isDaemon = true) {
+                runCatching { process.waitFor(); output.forEach { it.join() }; Thread.sleep(REAP_MS) }
+                jobs.remove(id)
+            }
+        }
     }
 
     override fun waitFor(id: Int): Int {
@@ -209,5 +217,7 @@ class ShellService(private val context: Context?) : IShellService.Stub() {
 
     private companion object {
         const val TAG = "rish"
+        /** How long an ended command's entry waits for its waitFor before it goes. */
+        const val REAP_MS = 60_000L
     }
 }

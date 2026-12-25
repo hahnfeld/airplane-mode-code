@@ -2,6 +2,7 @@ package app.airplanemodecode.module.phone
 
 import android.app.Activity
 import android.content.Context
+import android.widget.Toast
 import app.airplanemodecode.Diagram
 import app.airplanemodecode.MainActivity
 import app.airplanemodecode.R
@@ -61,7 +62,10 @@ object PhoneUse : Module {
                 help = "It needs Wi-Fi.\nNo Developer options? Settings → About phone → tap Build number 7 times." +
                     (if (shizuku.next) "\nNo notification? Allow $name's notifications." else "") + "\nSays it's running? Start it again anyway.",
                 done = { shizuku.installed() && shizuku.running() }) { ShizukuBridge.open(it) },
-            Step.ask("Allow this app in $name", "Allow", "Tap Always allow: Allow once lasts only until this app restarts.",
+            Step.ask("Allow this app in $name", "Allow",
+                // Shizuku-Next's button, or RikkaApps' Shizuku's and Sui's: a one-time yes lasts only until this app restarts.
+                if (shizuku.next) "Tap Always allow: Allow once lasts only until this app restarts."
+                else "Tap Allow all the time: once lasts only until this app restarts.",
                 help = "$name closed without asking? Tap Allow again.\nTold it not to ask? In $name's list of apps, turn on Airplane Mode Code.",
                 done = shizuku.permitted) {
                 if (ShizukuBridge.unanswered()) {
@@ -75,6 +79,7 @@ object PhoneUse : Module {
                 help = "Still off? In Settings → Accessibility, turn on \"Airplane Mode Code phone screen\".\n" +
                     "\"Restricted setting\"? Settings → Apps → Airplane Mode Code → ⋮ → Allow restricted settings.",
                 done = phoneScreen) { activity ->
+                Toast.makeText(activity, "Turning on phone screen access…", Toast.LENGTH_SHORT).show()
                 thread(name = "phone-screen-on") {
                     val on = runCatching { turnOnPhoneScreen() }.isSuccess
                     activity.runOnUiThread { if (!on) PhoneAccessibility.openSettings(activity) }

@@ -573,8 +573,8 @@ Limits:
 #### Be deliberate about turning it on
 
 While Phone Use is on, everything in the sandbox has adb-shell power. That includes Claude, so it
-can uninstall apps, change settings, give permissions and tap the screen. It can also use apps on
-the phone screen, where you are signed in to them.
+can uninstall apps, change settings, give permissions, tap your screen, and read your notifications,
+one-time codes included. It can also use apps on the phone screen, where you are signed in to them.
 
 Claude Code's permission prompts still apply to Claude's own commands, so check `rish`,
 `adb shell` and `phone` calls as you would any other command. The prompts do not cover what those

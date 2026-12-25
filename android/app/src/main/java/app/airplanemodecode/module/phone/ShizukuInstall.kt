@@ -30,8 +30,12 @@ internal object ShizukuInstall {
     /** The download, kept once it's checked; removed once Shizuku is installed. */
     private fun apk(ctx: Context) = File(ctx.filesDir, "shizuku-next.apk")
 
-    /** Whether a checked download is waiting to be installed. */
-    fun downloaded(ctx: Context) = apk(ctx).isFile
+    /** Whether a checked download is waiting to be installed; one too old to bother with is removed, to fetch afresh. */
+    fun downloaded(ctx: Context): Boolean {
+        val apk = apk(ctx)
+        if (apk.isFile && System.currentTimeMillis() - apk.lastModified() > ShizukuNext.STALE_MS) apk.delete()
+        return apk.isFile
+    }
 
     /** Removes the download once a Shizuku is installed (by this, or by the user some other way). */
     fun tidy(ctx: Context) { apk(ctx).delete() }
@@ -91,11 +95,15 @@ internal object ShizukuInstall {
         val app = activity.applicationContext
         val apk = apk(app).takeIf { it.isFile } ?: error("The download is gone. Download it again above.")
         if (preparing) return
-        // Shizuku's package, though no Shizuku answers here: one in a work profile or another user, or one uninstalled
-        // with its data kept. Android would refuse this one for it, every time.
-        @Suppress("DEPRECATION")
-        val leftover = runCatching { app.packageManager.getPackageInfo(ShizukuNext.PACKAGE, PackageManager.MATCH_UNINSTALLED_PACKAGES); true }.getOrDefault(false)
-        if (leftover) error(ShizukuNext.failure(ShizukuNext.Outcome.Failed("conflict", ShizukuNext.CONFLICT)))
+        // Shizuku's package, though no Shizuku answers here (in a work profile, or a stealth stub): Android would refuse
+        // this one for it every time, unless it's Shizuku-Next too.
+        val there = runCatching {
+            app.packageManager.getPackageInfo(ShizukuNext.PACKAGE, PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.GET_SIGNING_CERTIFICATES)
+        }.getOrNull()
+        val signing = there?.signingInfo?.takeIf { !it.hasMultipleSigners() }
+        val itsNext = signing != null && ShizukuNext.isNext(signing.apkContentsSigners.orEmpty().map { it.toByteArray() },
+            signing.signingCertificateHistory.orEmpty().map { it.toByteArray() })
+        if (ShizukuNext.blocks(there != null, itsNext)) error(ShizukuNext.failure(ShizukuNext.Outcome.Failed("conflict", ShizukuNext.CONFLICT)))
         val installer = app.packageManager.packageInstaller
         // One at a time: a session from an earlier tap that was never answered goes.
         session.takeIf { it >= 0 }?.let { runCatching { installer.abandonSession(it) } }
