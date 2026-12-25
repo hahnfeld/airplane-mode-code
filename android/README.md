@@ -290,7 +290,7 @@ The app shows the add-on's checklist. A small drawing at the top shows what the 
 and it lights up as each part is done. Below it is one short row for each thing that Airplane Mode
 Code installs and for each thing that only you can allow. Each row gets a tick when it is done.
 
-<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Install Shizuku, Start Shizuku and Allow this app in Shizuku are ticked. The current row, Turn on phone screen access, has an Open Settings button. Turn off and Later are at the bottom.">
+<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Download Shizuku-Next, Install Shizuku-Next, Start Shizuku-Next and Allow this app in Shizuku-Next are ticked. The current row, Turn on phone screen access, has a Turn on button and help for when it stays off. Keep working after a restart is next. Turn off and Later are at the bottom.">
 
 - Only the current row has a line of text and a button, such as **Open Settings** or **Allow**.
 - Help for a stuck row appears only after the row fails, or after you tapped the button and the
@@ -313,11 +313,13 @@ it delete them, a list called **Turning off …** shows that as one row, with a 
 ### Phone Use
 
 Phone Use lets Claude use apps on the phone for you. They run on a separate screen that shows in a
-small floating window. Claude can also run `adb shell` commands. Both go through the Shizuku app.
-The add-on downloads nothing: its helpers run on the Python that the app already has.
+small floating window. Claude can also run `adb shell` commands. Both go through a Shizuku app:
+[Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next), which the checklist installs for you,
+or any Shizuku you already have. Its helpers run on the Python that the app already has.
 
-The checklist (⋮ → Settings → Phone Use) has four steps: install Shizuku, start it, give
-Airplane Mode Code permission in Shizuku, and turn on the phone screen's accessibility service.
+The checklist (⋮ → Settings → Phone Use) has these steps: download Shizuku-Next, install it, start
+it, give Airplane Mode Code permission in it, and turn on phone screen access. A last, optional step
+has Shizuku-Next start by itself after a restart of the phone.
 When you turn Phone Use off, the sandbox loses its adb-shell power and the service is removed from
 Android's Settings.
 
@@ -329,16 +331,22 @@ a computer.
 
 #### What Shizuku is
 
-[Shizuku](https://shizuku.rikka.app/) ([source](https://github.com/RikkaApps/Shizuku)) is a free,
-open-source Android app by RikkaApps. It does not root the phone. Instead it uses Android's own
-**Wireless debugging** (Android 11 and later) once to start a small background server. That server
-has the same rights as `adb shell`: the `shell` user, uid 2000. Other apps can then ask Shizuku to
-do things with those rights, but only after you allow each app in a dialog. You can take that
-permission back in the Shizuku app at any time.
+[Shizuku](https://github.com/RikkaApps/Shizuku) is a free, open-source Android app by RikkaApps. It
+does not root the phone. Instead it uses Android's own **Wireless debugging** (Android 11 and later)
+to start a small background server. That server has the same rights as `adb shell`: the `shell`
+user, uid 2000. Other apps can then ask Shizuku to do things with those rights, but only after you
+allow each app in a dialog. You can take that permission back in the Shizuku app at any time.
 
-The server runs until the phone restarts. After each restart you start it again in the Shizuku app,
-which takes a few taps once Wireless debugging is paired. On a rooted phone, Shizuku can start
-without Wireless debugging.
+[Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) is an actively maintained fork of it,
+by rushiranpise, and the one Phone Use gets for you. It helps with the Wireless debugging pairing
+(its notification takes the code), and it can **start by itself after a restart** of the phone
+(its Settings → Start on boot). The original Shizuku has to be started again by hand after every
+restart.
+
+The forks keep Shizuku's package name, permission and API, so Airplane Mode Code works with any of
+them the same way: Shizuku-Next, RikkaApps' Shizuku, thedjchi's fork, or Sui on a rooted phone.
+That is also why only one of them can be on a phone at a time. If you already have one, the
+checklist uses it under its own name and does not replace it.
 
 The command for this in the sandbox is `rish`. It runs any command that `adb shell` can run:
 everything in `/system/bin`, the hundreds of system services behind `cmd`, and shell built-ins,
@@ -365,15 +373,32 @@ need root.
 
 #### Setting it up
 
-1. In Airplane Mode Code, go to ⋮ → **Settings** → **Phone Use**. The checklist has four rows:
-   - **Install Shizuku** opens Shizuku's [download page](https://shizuku.rikka.app/download/)
-     (Google Play, GitHub and others).
-   - **Start Shizuku** opens Shizuku, where you start it with Wireless debugging. The Shizuku app
-     shows you how.
-   - **Allow this app in Shizuku** shows Shizuku's own permission prompt.
-   - **Turn on phone screen access** opens the accessibility service settings (see below).
-2. Rows that are already done have a tick. If Shizuku is running, you see only the rows that are
-   left.
+1. In Airplane Mode Code, go to ⋮ → **Settings** → **Phone Use**. The checklist's rows:
+   - **Download Shizuku-Next**: tap **Download**. The app downloads it (about 8 MB) from
+     [its GitHub releases](https://github.com/rushiranpise/Shizuku-Next/releases/latest) and checks
+     that it really is Shizuku-Next: its package, and its developer's signing certificate. If it
+     can't (no internet, say), the row says why; **Retry**, or tap the link under it to get it
+     yourself.
+   - **Install Shizuku-Next**: tap **Install**. The first time, Android asks whether Airplane Mode
+     Code may install apps: allow it, then go back. Then Android asks you to install Shizuku-Next.
+     If Play Protect asks, tap **More details**, then **Install anyway**.
+   - **Start Shizuku-Next** opens it. Tap **Start via Wireless debugging** and do what it says: it
+     shows how to turn on Developer options and Wireless debugging, and you type the pairing code
+     into its notification. It needs Wi-Fi.
+   - **Allow this app in Shizuku-Next** shows its permission prompt. Tap **Always allow**: *Allow
+     once* lasts only until Airplane Mode Code restarts.
+   - **Turn on phone screen access**: tap **Turn on**. With Shizuku's rights, the app does what you
+     would otherwise do in Android's settings, for itself only: it allows its own restricted settings
+     (`cmd appops set … ACCESS_RESTRICTED_SETTINGS allow`, as App info → ⋮ → Allow restricted
+     settings does) and turns its own accessibility service on (`settings put secure
+     enabled_accessibility_services`, keeping the ones you have on). If Android doesn't turn it on,
+     the row opens Accessibility settings instead (see below).
+   - **Keep working after a restart** (optional) opens Shizuku-Next, where you turn on Settings →
+     **Start on boot**. Then it starts by itself after a restart of the phone, once the phone is on
+     Wi-Fi. You can skip it.
+   With a Shizuku already on the phone, the first two rows are ticked, and the rows use its name.
+2. Each row is checked against the phone, so rows that are already done have a tick, and the list
+   continues from the first one without.
 3. Try it in the sandbox:
 
    ```sh
@@ -453,7 +478,9 @@ sandbox   rish            exits with the command's exit status
   `/workspace`, `/tmp` and the rest of the sandbox are in Airplane Mode Code's private storage,
   which the shell user cannot read. To give a file to a `rish` command (for example, an APK for
   `pm install`), put it under `/sdcard` first.
-- Unless the phone is rooted, **you must start Shizuku again after every restart of the phone**.
+- After a restart of the phone, Shizuku must start again. Shizuku-Next does that by itself with
+  **Start on boot** on. Otherwise (and with the original Shizuku, unless the phone is rooted) start
+  it again in its app.
 
 #### The phone screen: Claude drives apps in a picture-in-picture window
 
@@ -504,11 +531,12 @@ The commands and their output are the same as on iOS ([ios/README.md](../ios/REA
 than back, enter, tab, del, space, letters and digits.
 
 `phone ui` reads the screen through Android's accessibility API, as a screen reader does, so Claude
-works from real buttons and text fields instead of guessing from pictures. For this you turn on
-**Airplane Mode Code phone screen** once, in Settings → Accessibility. Phone Use's checklist takes
-you there when you turn it on. If Claude tries the phone screen without it, a message on the phone
-says what to turn on. For a sideloaded app, Android may first call it a "restricted setting". If it
-does, go to App info → ⋮ → Allow restricted settings. Until the service is on, Claude can still use
+works from real buttons and text fields instead of guessing from pictures. For this, the
+accessibility service **Airplane Mode Code phone screen** must be on. Phone Use's checklist turns it
+on for you with Shizuku's rights (its **Turn on** button). If that fails, it opens Settings →
+Accessibility, where you turn it on yourself. If Claude tries the phone screen without it, a message
+on the phone says what to turn on. For a sideloaded app, Android may call it a "restricted setting"
+there. If it does, go to App info → ⋮ → Allow restricted settings. Until the service is on, Claude can still use
 `phone shot` and screen coordinates. The service reads only the phone screen, and only when a
 `phone` command asks.
 

@@ -211,7 +211,10 @@ class Checklist(
                     else if (LINK in line) { text = linked(line); setLinkTextColor(SOFT); movementMethod = LinkMovementMethod.getInstance() }
                 })
                 if (error != null) column.addView(text(error, 14f, RED).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
-                if (step.help != null && (error != null || step in tapped)) column.addView(text(step.help, 14f, MUTED, 4f))
+                if (step.help != null && (error != null || step in tapped)) column.addView(text(step.help, 14f, MUTED, 4f).apply {
+                    // Help can link too (a page to get something from by hand), as a row's line does: it's what shows when a row fails.
+                    if (LINK in step.help) { text = linked(step.help); setLinkTextColor(SOFT); movementMethod = LinkMovementMethod.getInstance() }
+                })
             }
             if (current && running == null) {
                 val buttons = LinearLayout(activity).apply { setPadding(0, sp(12f), 0, sp(4f)) }

@@ -31,8 +31,9 @@ I have not found another app that does all six of these.
 
 3. **Claude can use your phone.** Turn on [Phone Use](android/README.md#phone-use) and Claude can
    open apps, read the screen, tap, type and scroll. It can run adb commands too, and you do not
-   need a computer for that. It works through [Shizuku](https://shizuku.rikka.app) and Android's
-   accessibility service.
+   need a computer for that. It works through
+   [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next), which the app downloads and installs
+   for you (any other Shizuku you already have works too), and Android's accessibility service.
 
 4. **It works with no internet, on Android's AICore.** AICore is the part of Android that runs
    Google's Gemini Nano model on the phone's own AI chip. Turn on
