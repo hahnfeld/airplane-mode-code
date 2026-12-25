@@ -15,6 +15,7 @@ import android.graphics.fonts.FontFamily
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.text.SpannableString
 import android.text.Spanned
@@ -86,6 +87,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = this
+        quit = false   // opened again after Quit: Remote Control may run again
+        appContext = applicationContext
         sandbox = Sandbox(applicationContext)
         fontSize = sp(11f)
 
@@ -177,7 +180,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        if (sessions.isEmpty() && checklist == null) boot()
+        if (sessions[Tab.Claude] == null && checklist == null) boot()   // Remote Control's may be running without it
     }
 
     override fun onResume() {
@@ -188,6 +191,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         tick.run()
         // Back in the app: Claude's alert has done its job.
         SessionService.clearAlert(this)
+        ensureRemote(this)   // back in the app: if Remote Control is on and down (logged in since, say), now, not at the next retry
         checklist?.advance()   // back from Settings or another app, where a step may have been done
         Modules.enabled(this).forEach { it.onResume(this) }
         val home = sandbox.home
@@ -223,6 +227,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         when {
             open != null -> open.back()
             list?.module != null && list.running == null -> later()
+            list == null && shown == Tab.Remote -> show(Tab.Claude)   // a tab apart, opened from Settings: Back returns to Claude
             else -> moveTaskToBack(true)
         }
     }
@@ -260,6 +265,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             try {
                 sandbox.bootstrap(::log)
                 launch(sandbox, Tab.Claude, app)
+                main.post { ensureRemote(app) }
             } catch (e: Exception) {
                 startFailed(Tab.Claude, e) { sandbox.bootstrap(it); launch(sandbox, Tab.Claude, app) }
             } finally {
@@ -271,6 +277,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     /** (Re)starts [tab]'s session and shows it; ignored while setup is running. */
     private fun restart(tab: Tab, resume: Session? = null) {
         if (working || settingUp) return
+        // Remote Control started by hand (Enter in its tab, after answering no, say) is Remote Control turned on.
+        if (tab == Tab.Remote) prefs(this).edit().putBoolean(REMOTE_CONTROL, true).apply()
         checklist = null   // a module's list: as if Later
         val sandbox = sandbox
         val app = applicationContext
@@ -405,12 +413,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             menu.add("Clean reinstall").setOnMenuItemClickListener { confirmReinstall(); true }
             return@apply
         }
-        val other = if (shown == Tab.Claude) Tab.Shell else Tab.Claude
-        menu.add(other.title).setOnMenuItemClickListener { show(other); true }
+        // The other tabs; Remote Control's only while it's on.
+        for (other in Tab.values()) if (other != shown && (other != Tab.Remote || remoteControl))
+            menu.add(other.title).setOnMenuItemClickListener { show(other); true }
         menu.add("Restart ${shown.title}").setOnMenuItemClickListener { restart(shown); true }
         recentSessions(menu)
         menu.add("Settings").setOnMenuItemClickListener { openSettings(); true }
-        menu.add("Quit").setOnMenuItemClickListener { stop(applicationContext); true }
+        menu.add(if (remoteControl) "Quit (stops Remote Control)" else "Quit").setOnMenuItemClickListener { stop(applicationContext); true }
     }.show()
 
     /** ⋮ → Recent sessions: Claude's past conversations, newest first, one tap to pick one up in the Claude tab. */
@@ -435,6 +444,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
     private fun openSettings() {
         if (settings != null) return
+        // Logged in since, in the Claude tab (which never leaves the app, so onResume says nothing): Remote Control tries now.
+        ensureRemote(this, again = true)
         settings = Settings(this, sandbox).also { root.addView(it.view) }
         window.insetsController?.hide(WindowInsets.Type.ime())
         covered(true)
@@ -460,7 +471,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         if (working) return
         AlertDialog.Builder(this)
             .setTitle("Clean reinstall?")
-            .setMessage("Both sessions end, everything installed in the sandbox is deleted (packages, Claude Code " +
+            .setMessage("Every session ends (Remote Control starts again after), everything installed in the sandbox is deleted (packages, Claude Code " +
                 "itself, which downloads again, and what add-ons downloaded), and every add-on turns off. Your " +
                 "login, settings and files (/workspace) are kept.")
             .setPositiveButton("Reinstall") { _, _ -> reinstall() }
@@ -505,8 +516,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     internal fun offerRestart(then: () -> Unit = {}) {
         AlertDialog.Builder(this)
             .setTitle("Restart Claude?")
-            .setMessage("It takes effect when Claude restarts; this conversation stays in ⋮ → Recent sessions.")
-            .setPositiveButton("Restart") { _, _ -> restart(Tab.Claude) }
+            .setMessage("It takes effect when Claude restarts; this conversation stays in ⋮ → Recent sessions." +
+                (if (remoteControl) " Remote Control restarts too, ending sessions started from the Claude app." else ""))
+            .setPositiveButton("Restart") { _, _ -> restart(Tab.Claude); ensureRemote(this, restart = true) }
             .setNegativeButton("Later", null)
             .setOnDismissListener { then() }
             .show()
@@ -656,6 +668,45 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             prefs(this).edit().putBoolean(AUTOCORRECT, on).apply()
         }
 
+    /**
+     * ⋮ → Settings → Remote Control (off by default): while it's on, `claude remote-control` runs, out of sight in a tab of
+     * its own ([ensureRemote]). Turned on, its tab shows, this once: the first time, Claude Code asks there whether to
+     * enable Remote Control, and it's the user's to answer; then it shows the link, or why it can't start.
+     */
+    internal var remoteControl: Boolean
+        get() = remoteOn(this)
+        set(on) {
+            prefs(this).edit().putBoolean(REMOTE_CONTROL, on).apply()
+            remoteFailure = null
+            remoteTries = 0
+            if (on) return showRemote()
+            cancelRetry()
+            SessionService.rewake()   // its notification no longer speaks of Remote Control
+            if (shown == Tab.Remote) show(Tab.Claude)
+            // Running, its end stops the service if nothing else runs (onSessionFinished); down, nothing would.
+            if (remoteRunning) sessions[Tab.Remote]?.finishIfRunning()
+            else stopServiceIfIdle(applicationContext)
+        }
+
+    /** Remote Control's tab, from Settings: started if it isn't running. */
+    internal fun showRemote() {
+        closeSettings()
+        if (sessions[Tab.Remote]?.isRunning == true) show(Tab.Remote) else restart(Tab.Remote)
+    }
+
+    /**
+     * What's wrong with Remote Control, for Settings to say in place of its description (in the accent); null if nothing
+     * is: it's off, running, or about to be. In the user's words ([RemoteControl.Failure]); what Claude Code said is in its tab.
+     */
+    internal val remoteProblem: String?
+        get() {
+            if (!remoteControl) return null
+            val s = sessions[Tab.Remote] ?: return null
+            if (!s.isRunning) return remoteFailure?.summary
+            // Running, but asking something (whether to enable it, or to trust the folder) where no one can see.
+            return if (RemoteControl.asking(s.emulator?.screen?.transcriptText.orEmpty())) "Waiting for your answer: tap to answer" else null
+        }
+
     private fun corrector(session: TerminalSession): Autocorrect? {
         if (session !== sessions[Tab.Claude] || !autocorrects) return null
         return autocorrect ?: Autocorrect(applicationContext) { sessions[Tab.Claude]?.write(it) }.also { autocorrect = it }
@@ -670,8 +721,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
     override fun onSessionFinished(finishedSession: TerminalSession) {
         val tab = tabOf(finishedSession) ?: return   // a session that was already replaced
-        // Not while setup runs (Reinstall ends the sessions it then outlasts): it needs the service too.
-        if (!working && sessions.values.none { it.isRunning }) SessionService.stop(applicationContext)
+        // Before the notice below clears the screen: what it said as it exited.
+        if (tab == Tab.Remote) remoteExited(finishedSession)
+        // Not while setup runs (Reinstall ends the sessions it then outlasts): it needs the service too. Nor while
+        // Remote Control is on: the service is what tries it again, and keeps the app alive till then.
+        stopServiceIfIdle(applicationContext)
         // Termux has just printed "[Process completed … - press Enter]" wherever the cursor was —
         // for Claude's TUI that's mid-screen, on top of its input box. Start the visible screen over
         // (scrollback is kept) with normal terminal state and a plain notice instead.
@@ -682,7 +736,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             status < 0 -> "was stopped"   // killed by a signal: Quit, Restart, or Android
             else -> "exited with code $status"
         }
-        val notice = "\u001b[?1049l\u001b[0m\u001b[?25h\u001b[2J\u001b[H$what $how. Press Enter to start it again.\r\n"
+        // Remote Control's screen is kept, below its last words: why it stopped is what's worth reading there.
+        val clear = if (tab == Tab.Remote) "\r\n\n" else "\u001b[2J\u001b[H"
+        val again = if (tab == Tab.Remote && !remoteControl) "Remote Control is off. Press Enter to turn it on." else "Press Enter to start it again."
+        val notice = "\u001b[?1049l\u001b[0m\u001b[?25h$clear$what $how. $again\r\n"
         finishedSession.emulator?.let {
             val bytes = notice.toByteArray()
             it.append(bytes, bytes.size)
@@ -729,6 +786,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private const val CLAUDE =
             "mkdir -p -m 700 /tmp/cc-socks && exec /root/.local/bin/claude --messaging-socket-path /tmp/cc-socks/\$\$.sock " +
                 "--settings /usr/local/libexec/app-settings.json --append-system-prompt \"\$(cat /usr/local/libexec/app-brief.md)\""
+        // Sessions the Claude app starts get the Claude tab's brief, with what the add-ons that are on tell Claude, as
+        // SessionStart context (assets/app-remote-settings.json): `claude remote-control` has no flag for a system prompt.
+        // Their commands come with the sandbox, as in any tab. Not the notification hooks: the Claude app notifies for them.
+        private const val REMOTE = "exec /root/.local/bin/claude remote-control --settings /usr/local/libexec/app-remote-settings.json"
+        private const val REMOTE_CONTROL = "remoteControl"
+        private const val ASK_CHECK_MS = 15_000L
         // Not a login shell: Alpine's /etc/profile would reset PATH and drop the sandbox's tools.
         // $SHELL is bash once installed, busybox sh before that — so a shell works for recovery too.
         private const val SHELL = "exec \$SHELL"
@@ -741,10 +804,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private const val CLAUDE_NOTICE = "Anthropic's software, not part of this app. About 200 MB. " +
             "Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)."
 
-        /** The two terminals the app keeps, each with its own session: switching keeps both alive. */
+        /** The terminals the app keeps, each with its own session: switching keeps them all alive. */
         private enum class Tab(val title: String, val noun: String, val command: String) {
             Claude("Claude", "Claude Code", CLAUDE),
-            Shell("Shell", "The shell", SHELL)
+            Shell("Shell", "The shell", SHELL),
+            Remote("Remote Control", "Remote Control", REMOTE)
         }
 
         private val main = Handler(Looper.getMainLooper())
@@ -804,7 +868,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
          * Starts [tab] in a fresh session (replacing its old one, if any) and shows it. Call off main; throws if it
          * can't ([startFailed]).
          */
-        private fun launch(sandbox: Sandbox, tab: Tab, ctx: Context, resume: Session? = null) {
+        private fun launch(sandbox: Sandbox, tab: Tab, ctx: Context, resume: Session? = null, show: Boolean = true) {
             // Touches files and runs getprop, hence off the main thread.
             val command = when {
                 tab != Tab.Claude -> tab.command
@@ -816,20 +880,171 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                 // A module may have Claude start another way (Offline Model, on the phone's own model).
                 ?: runCatching { Modules.claude(ctx) }.getOrNull() ?: tab.command
             val argv = sandbox.prootCommand(command)
+            val host = sandbox.hostname()   // what it's known by, for as long as it runs
             if (tab == Tab.Claude) sandbox.updateClaude()
             main.post {
-                // Without an activity there's no client to give the session; the next onCreate
-                // finds no session and boots, which goes straight to launching.
-                val activity = ui ?: return@post
+                // Without an activity there's no client to give a session that would show; the next onCreate
+                // finds no session and boots, which goes straight to launching. One out of sight runs regardless.
+                val activity = ui
+                val client = activity ?: headless.takeIf { !show } ?: return@post
                 sessions[tab]?.finishIfRunning()
                 autocorrect?.forget()
                 val env = sandbox.env().map { "${it.key}=${it.value}" }.toTypedArray()
-                val s = TerminalSession(argv[0], sandbox.workspace.absolutePath, argv, env, 2000, activity)
+                val s = TerminalSession(argv[0], sandbox.workspace.absolutePath, argv, env, 2000, client)
                 sessions[tab] = s
-                shown = tab
-                activity.attach(s)
-                SessionService.start(activity.applicationContext)
+                if (tab == Tab.Remote) {
+                    remoteSince = SystemClock.elapsedRealtime()
+                    remoteAsking = false
+                    remoteHost = host
+                    checkAsking(s, ctx)
+                }
+                // Started out of sight while its tab is showing (a retry): it shows, not the session that ended.
+                if (activity != null && (show || shown == tab)) {
+                    shown = tab
+                    activity.attach(s)
+                } else s.updateSize(80, 40)   // the process starts once it has a size; a view resizes it if it's ever shown
+                SessionService.start(ctx, remote = tab == Tab.Remote)
             }
+        }
+
+        // ---------------- Remote Control ----------------
+
+        fun remoteOn(ctx: Context) = prefs(ctx).getBoolean(REMOTE_CONTROL, false)
+
+        /** Whether Remote Control's process is up (or about to be: a session counts as running till it ends). Main thread. */
+        val remoteRunning get() = sessions[Tab.Remote]?.isRunning == true
+
+        /** ⋮ → Quit, or the notification's Quit: nothing starts again until the app is opened (or the phone restarted). */
+        @Volatile private var quit = false
+        /** A start is under way, between [ensureRemote] and its session being in place. Main thread, as all of these. */
+        var remoteStarting = false
+            private set
+        /** A retry is set ([retryIn]): an alarm, which Doze lets through, where a Handler's delay would wait for the phone to wake. */
+        private var retryDue = false
+        private var remoteTries = 0
+        private var remoteSince = 0L
+        /** Why it last stopped, while it's down ([remoteProblem]); null while it runs, or before it's ever stopped. */
+        private var remoteFailure: RemoteControl.Failure? = null
+        /** The name the running Remote Control goes by: the phone's, as it was when it started. */
+        var remoteHost = ""
+            private set
+        /** For [remoteExited] and retries, which can come with no activity about. */
+        private var appContext: Context? = null
+
+        private fun cancelRetry() {
+            if (!retryDue) return
+            retryDue = false
+            appContext?.let { it.getSystemService(android.app.AlarmManager::class.java).cancel(SessionService.ensureLater(it)) }
+        }
+
+        /** Tries again in [ms], asleep or not: the alarm starts the service for it ([SessionService.ensureLater]), as after a reboot. */
+        private fun retryIn(app: Context, ms: Long) {
+            retryDue = true
+            app.getSystemService(android.app.AlarmManager::class.java).setAndAllowWhileIdle(
+                android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + ms, SessionService.ensureLater(app))
+        }
+
+        /**
+         * Makes it so: Remote Control running if it's on, as nothing else is. Asked whenever that may have changed: Claude
+         * started, the app back on screen, the phone back online ([onlineAgain]), a retry due, the service started after a
+         * reboot, an update or Android killing the app. So whatever happened in between, it comes back. [restart] replaces
+         * a running one, once the user has said to restart Claude: Remote Control's environment is read as it starts.
+         */
+        fun ensureRemote(ctx: Context, restart: Boolean = false, again: Boolean = true) {
+            val app = ctx.applicationContext.also { appContext = it }
+            if (quit || !remoteOn(app)) return cancelRetry()
+            if (!again && remoteFailure?.retries == false) return   // the account or the organization: only the user changes that
+            if (remoteRunning && !restart || remoteStarting) return
+            // Not over setup, a reinstall or a delete: look again once it's likely done.
+            if (settingUp || checklist?.running != null) return retryIn(app, RemoteControl.RETRY_MS)
+            cancelRetry()
+            remoteStarting = true
+            remoteFailure = null   // trying again: what stopped it last may be past (Settings says so until it stops again)
+            thread {
+                try {
+                    val sandbox = Sandbox(app)
+                    if (sandbox.ready) launch(sandbox, Tab.Remote, app, show = false)   // not set up yet: setup's end asks again
+                } catch (e: Exception) {
+                    Log.e(TAG, "Remote Control didn't start", e)
+                    main.post { remoteFailure = RemoteControl.Failure.Other; retryIn(app, RemoteControl.RETRY_MS) }
+                } finally {
+                    main.post { remoteStarting = false }   // after launch's own post: the session is in place by then
+                }
+            }
+        }
+
+        /** The phone has a network again: worth a try now, unless what stopped it was the account or the organization. */
+        fun onlineAgain(ctx: Context) = ensureRemote(ctx, again = false)
+
+        /** The network now reaches the internet: if it was down for want of that, now. (Not for other failures: their waits stand.) */
+        fun validatedAgain(ctx: Context) {
+            if (remoteFailure == RemoteControl.Failure.Offline) ensureRemote(ctx, again = false)
+        }
+
+        /** Remote Control's process has ended, [s] its session: why, and when to try again, if it's still on and [s] still its session. */
+        private fun remoteExited(s: TerminalSession) {
+            val app = appContext ?: return
+            if (sessions[Tab.Remote] !== s) return
+            SessionService.rewake()   // no wake lock for it while it's down
+            if (quit || !remoteOn(app)) { remoteFailure = null; return }
+            val failure = RemoteControl.classify(s.emulator?.screen?.transcriptText.orEmpty(), s.exitStatus, online(app))
+            remoteFailure = failure
+            // Asked whether to enable it, the user said no: it's off, as they want, and Settings shows it so.
+            if (failure == RemoteControl.Failure.Declined) {
+                prefs(app).edit().putBoolean(REMOTE_CONTROL, false).apply()
+                return
+            }
+            remoteTries = if (SystemClock.elapsedRealtime() - remoteSince > RemoteControl.RAN_MS) 0 else remoteTries + 1
+            RemoteControl.retryDelay(failure, remoteTries)?.let { retryIn(app, it) }
+            stopServiceIfIdle(app)   // with no retry due, nothing's left to keep alive: the app's return, or a reboot, brings it back
+        }
+
+        /**
+         * Stops the keep-alive service if it has nothing left to do: no session running, no setup or delete under way, and
+         * Remote Control not waiting to be tried again. A notification saying Claude Code runs would be untrue.
+         */
+        private fun stopServiceIfIdle(app: Context) {
+            val remoteDue = remoteOn(app) && !quit && (retryDue || remoteStarting)
+            if (!working && sessions.values.none { it.isRunning } && !remoteDue) SessionService.stop(app)
+        }
+
+        /** Remote Control started out of sight is waiting on a question, so no one sees it: it holds no wake lock, and says so. */
+        @Volatile var remoteAsking = false
+            private set
+
+        /** A hidden start of [s] asks its questions (enable it? trust the folder?) at once: looked at once, a little after. */
+        private fun checkAsking(s: TerminalSession, app: Context) = main.postDelayed({
+            if (sessions[Tab.Remote] !== s || !s.isRunning || s === current && ui?.hasWindowFocus() == true) return@postDelayed
+            if (!RemoteControl.asking(s.emulator?.screen?.transcriptText.orEmpty())) return@postDelayed
+            remoteAsking = true
+            SessionService.rewake()
+            SessionService.alert(app, "Remote Control needs your answer: tap to open, then ⋮ → Remote Control")
+        }, ASK_CHECK_MS)
+
+        /** Whether the phone has a network that reaches the internet. */
+        private fun online(ctx: Context) = runCatching {
+            val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }.getOrDefault(true)
+
+        /** The client of a session no activity has: Remote Control's, started while the app's screen is gone. An activity takes it over ([attach]). */
+        private val headless = object : TerminalSessionClient {
+            override fun onSessionFinished(finishedSession: TerminalSession) = remoteExited(finishedSession)
+            override fun onTextChanged(changedSession: TerminalSession) {}
+            override fun onTitleChanged(changedSession: TerminalSession) {}
+            override fun onCopyTextToClipboard(session: TerminalSession, text: String) {}
+            override fun onPasteTextFromClipboard(session: TerminalSession) {}
+            override fun onBell(session: TerminalSession) {}
+            override fun onColorsChanged(session: TerminalSession) {}
+            override fun onTerminalCursorStateChange(state: Boolean) {}
+            override fun getTerminalCursorStyle(): Int = TerminalEmulator.DEFAULT_TERMINAL_CURSOR_STYLE
+            override fun logError(tag: String, message: String) { Log.e(tag, message) }
+            override fun logWarn(tag: String, message: String) { Log.w(tag, message) }
+            override fun logInfo(tag: String, message: String) {}
+            override fun logDebug(tag: String, message: String) {}
+            override fun logVerbose(tag: String, message: String) {}
+            override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) { Log.e(tag, message, e) }
+            override fun logStackTrace(tag: String, e: Exception) { Log.e(tag, "", e) }
         }
 
         /**
@@ -854,11 +1069,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         }
 
         /**
-         * Ends both sessions, whatever modules are running (the phone screen, the offline model's bridge), the
+         * Ends every session, whatever modules are running (the phone screen, the offline model's bridge), the
          * keep-alive service and the app: ⋮ → Quit, or the notification's Stop.
          */
         fun stop(ctx: Context) {
+            quit = true
             main.post {
+                cancelRetry()
                 finishAll()
                 Modules.all.forEach { runCatching { it.stop(ctx) } }
                 SessionService.stop(ctx)

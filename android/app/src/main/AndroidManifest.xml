@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Remote Control, when it's on, starts again after the phone restarts (BootReceiver). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -39,6 +41,17 @@
         <service
             android:name=".SessionService"
             android:exported="false" />
+
+        <!-- Starts Remote Control again, if it's on, after a restart of the phone or an update of the app: both end
+             every process, and otherwise nothing runs until the app is opened. -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Modules' components (app/airplanemodecode/module/) are on only while their module is (Modules.set),
              so one that's off can't run or show up in Settings. Most start android:enabled="false"

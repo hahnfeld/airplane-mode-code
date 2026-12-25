@@ -74,6 +74,15 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
             activity.autocorrects = !activity.autocorrects
             refresh()
         }
+        // Off, the row turns it on, as the switch does (its tab shows). On, the row opens its tab, and the switch turns it off.
+        // What's wrong, if anything, in place of what it does; running, the name the Claude app knows this phone by.
+        val remote = activity.remoteControl
+        val problem = activity.remoteProblem
+        val summary = problem ?: if (remote && MainActivity.remoteRunning) "On: shows as ${MainActivity.remoteHost} in the Claude app" else "Use this phone from the Claude app"
+        row(R.drawable.ic_remote_control, "Remote Control", summary, Switch(activity).apply { isChecked = remote }, alert = problem != null,
+            onEnd = { activity.remoteControl = false; refresh() }.takeIf { remote }) {
+            if (remote) activity.showRemote() else activity.remoteControl = true
+        }.takeIf { remote }?.let { clickAction(it, "show Remote Control") }
         header("Add-ons")
         val enabled = Modules.enabled(activity)
         for (module in Modules.all) {
@@ -151,13 +160,16 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
     }
 
     /** A row that opens [url] in the browser, and tells TalkBack so. */
-    private fun link(title: String, summary: String, url: String) = row(null, title, summary) { SessionService.openUrl(activity, url) }
-        .setAccessibilityDelegate(object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "open in browser"))
-            }
-        })
+    private fun link(title: String, summary: String, url: String) =
+        clickAction(row(null, title, summary) { SessionService.openUrl(activity, url) }, "open in browser")
+
+    /** Tells TalkBack what tapping [row] does, where its title alone doesn't say ("double-tap to [label]"). */
+    private fun clickAction(row: View, label: String) = row.setAccessibilityDelegate(object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, label))
+        }
+    })
 
     private fun bar() = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
