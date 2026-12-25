@@ -91,12 +91,17 @@ object ShizukuBridge {
      */
     private fun isSui() = runCatching { Sui.isSui() }.getOrDefault(false)
 
-    /** What to call the Shizuku app: its own name; "Sui" with none but a root server; Shizuku-Next's when there's none yet (it's the one Phone Use gets). */
+    /** What to call the Shizuku app: its own name; "Sui" with none but Sui; Shizuku-Next's when there's none yet (it's the one Phone Use gets). */
     fun name(ctx: Context): String {
         val pkg = manager(ctx) ?: return if (isSui()) "Sui" else ShizukuNext.NAME
         return runCatching { ctx.packageManager.getApplicationInfo(pkg, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: ShizukuNext.NAME
     }
+
+    /** [pkg]'s screen to open: its launcher entry, or any main screen it has (a Shizuku with no icon); null if it has none. */
+    private fun screen(ctx: Context, pkg: String): Intent? = ctx.packageManager.getLaunchIntentForPackage(pkg)
+        ?: ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).setPackage(pkg), 0)
+            .firstOrNull()?.activityInfo?.let { Intent(Intent.ACTION_MAIN).setClassName(pkg, it.name) }
 
     /** Whether the Shizuku app is Shizuku-Next, by its signing certificate (or one it was rotated from). */
     fun isNext(ctx: Context): Boolean {
@@ -135,15 +140,19 @@ object ShizukuBridge {
         )
     }
 
-    /** The Shizuku app, if it has one to open (Sui has none); if there's none at all, Shizuku-Next's release page. */
+    /**
+     * The Shizuku app, if it has a screen to open (Sui has none). Shizuku-Next's release page only with no Shizuku at
+     * all: never in place of one that's installed.
+     */
     fun open(ctx: Context) {
-        val pkg = manager(ctx)
-        if (pkg == null && isSui()) return
-        // Its launcher entry, or any main screen it has (a Shizuku with no icon); only with no app at all, the release page.
-        val intent = pkg?.let { p ->
-            ctx.packageManager.getLaunchIntentForPackage(p) ?: ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).setPackage(p), 0)
-                .firstOrNull()?.activityInfo?.let { Intent(Intent.ACTION_MAIN).setClassName(p, it.name) }
-        } ?: Intent(Intent.ACTION_VIEW, Uri.parse(ShizukuNext.RELEASES))
+        val owner = manager(ctx)
+        if (owner == null && isSui()) return
+        val intent = if (owner == null) Intent(Intent.ACTION_VIEW, Uri.parse(ShizukuNext.RELEASES)) else screen(ctx, owner)
+        if (intent == null) {
+            // One with no screen of its own (a companion that stands in for another app): the user knows which app runs it.
+            main.post { Toast.makeText(ctx, "Open the app that runs your Shizuku, then come back", Toast.LENGTH_LONG).show() }
+            return
+        }
         runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 

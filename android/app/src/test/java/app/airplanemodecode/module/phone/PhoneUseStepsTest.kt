@@ -135,8 +135,8 @@ class PhoneUseStepsTest {
 
     @Test fun `the Allow row names the button each Shizuku has`() {
         assertTrue("Always allow" in Phone().rows.row("Allow this app in Shizuku-Next").detail!!, "Shizuku-Next's")
-        assertTrue("Allow all the time" in Phone(installed = true, next = false, name = "Shizuku").rows.row("Allow this app in Shizuku").detail!!,
-            "RikkaApps' Shizuku's and Sui's")
+        val other = Phone(installed = true, next = false, name = "Shizuku").rows.row("Allow this app in Shizuku").detail!!
+        assertTrue("always allow" in other && "Always allow" !in other, "another Shizuku's button may be named otherwise: $other")
     }
 
     @Test fun `Sui, with no app, is called Sui`() {
