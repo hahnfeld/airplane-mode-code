@@ -74,15 +74,16 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
             activity.autocorrects = !activity.autocorrects
             refresh()
         }
-        // Off, the row turns it on, as the switch does (its tab shows). On, the row opens its tab, and the switch turns it off.
-        // What's wrong, if anything, in place of what it does; running, the name the Claude app knows this phone by.
+        // A switch like Autocorrect's: the row turns it on and off. Only when something's wrong does the row open its terminal,
+        // to see why (or answer it), with the switch a target of its own. Running, the name the Claude app knows this phone by.
         val remote = activity.remoteControl
         val problem = activity.remoteProblem
         val summary = problem ?: if (remote && MainActivity.remoteRunning) "On: shows as ${MainActivity.remoteHost} in the Claude app" else "Use this phone from the Claude app"
+        val toggle = { activity.remoteControl = !remote; refresh() }
         row(R.drawable.ic_remote_control, "Remote Control", summary, Switch(activity).apply { isChecked = remote }, alert = problem != null,
-            onEnd = { activity.remoteControl = false; refresh() }.takeIf { remote }) {
-            if (remote) activity.showRemote() else activity.remoteControl = true
-        }.takeIf { remote }?.let { clickAction(it, "show Remote Control") }
+            onEnd = toggle.takeIf { problem != null }) {
+            if (problem != null) activity.showRemote() else toggle()
+        }.takeIf { problem != null }?.let { clickAction(it, "show Remote Control") }
         header("Add-ons")
         val enabled = Modules.enabled(activity)
         for (module in Modules.all) {

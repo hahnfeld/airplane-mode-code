@@ -120,7 +120,7 @@ about 700 MB for its tools and a copy of the phone's own libraries.
 The app has two terminals. **Claude** runs Claude Code, and **Shell** is a bash command line in the
 same sandbox. Switch between them with the ⋮ menu. Both keep running and keep their history on
 screen. With [Remote Control](#remote-control) on, there is a third, **Remote Control**, which
-normally stays out of sight.
+stays out of sight: it has nothing to show. Settings opens it when something is wrong.
 
 Everything in the Claude tab is Claude Code's own: the model picker, the permission prompts,
 `/resume`, the slash commands.
@@ -184,7 +184,6 @@ Android asks whether it may show notifications the first time Airplane Mode Code
 - **Recent sessions** opens a past conversation again in the Claude tab. A conversation with the
   phone's own model shows the Offline Model icon.
 - **Settings**.
-- **Remote Control**, while it is on, shows its terminal. Back returns to Claude.
 - **Quit** stops every terminal and closes the app. With Remote Control on, it says so: Remote
   Control stops too, until you open the app again.
 
@@ -217,19 +216,23 @@ Turn on ⋮ → Settings → Remote Control, and the app keeps Claude Code's
 running. The phone then shows up in the Claude app and at claude.ai/code. A session you start there
 runs on the phone, in `/workspace`.
 
-The first time, Remote Control's terminal opens and Claude Code asks "Enable Remote Control? (y/n)".
-Type `y`. If you type `n`, the switch turns off again. After that, it runs out of sight. Its row in
-Settings says "On: shows as Matts-Pixel-9 in the Claude app", which is the phone's name (Settings ›
-About phone › Device name) as the sandbox's hostname. Sessions are named after it.
+The switch works like Autocorrect's: it turns on and off right there, and Remote Control runs out of
+sight. Its row says "On: shows as Matts-Pixel-9 in the Claude app", which is the phone's name
+(Settings › About phone › Device name) as the sandbox's hostname. Sessions are named after it.
+
+The only exception is the first time ever. Claude Code asks once, "Enable Remote Control? (y/n)", so
+its terminal opens for you to answer. Type `y`, and once Claude Code has it, the app goes back to
+Settings by itself. If you type `n`, it goes back too, and the switch is off again. The app never
+answers for you: it only reads, in Claude Code's own config, whether you have.
 
 - **Add-ons.** Sessions from the Claude app can use the add-ons that are on, Phone Use included.
   They are told about them as Claude is in the Claude tab, through a `SessionStart` hook
   (`app-remote-settings.json`), since `claude remote-control` has no system-prompt option. When
   you turn an add-on on or off, Remote Control restarts along with Claude if you say Restart.
-- **When it can't run, Settings says why**, in orange, in place of the row's description. Tap the
-  row to see its terminal and try again.
+- **When it can't run, Settings says why**, in orange, in place of the row's description. Then
+  tapping the row opens its terminal, to see what Claude Code said and try again.
   - "Log in with a Claude plan": type `/login` in the Claude tab, with an account that has a Claude
-    plan, then tap the row. Remote Control does not work with an API key.
+    plan. Opening Settings again tries again. Remote Control does not work with an API key.
   - "Turned off by your organization": your Team or Enterprise admin has to allow it.
   - "Offline": it starts again by itself once the phone is back online.
   - "Stopped": something else. It tries again by itself, waiting longer each time, up to half an
