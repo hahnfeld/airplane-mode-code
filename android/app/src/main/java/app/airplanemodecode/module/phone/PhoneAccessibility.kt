@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
+import app.airplanemodecode.MainActivity
 
 /**
  * How Claude reads and operates the phone screen (`phone ui`, `click`, `type`, `scroll`): the
@@ -28,7 +29,10 @@ class PhoneAccessibility : AccessibilityService() {
     private var nodes: List<AccessibilityNodeInfo> = emptyList()
     private var shown = -1
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() {
+        instance = this
+        MainActivity.recheck()   // turned on a moment after it was asked for (phone screen access's Turn on): its row ticks now
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
         if (instance === this) instance = null

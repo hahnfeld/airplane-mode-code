@@ -29,8 +29,8 @@ android {
         // writable data directory, which is exactly what the sandbox needs to do. Termux
         // used the same approach. Sideload only — Play Store requires a current target.
         targetSdk = 28
-        versionCode = 47
-        versionName = "2.9.1"
+        versionCode = 48
+        versionName = "2.10.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 

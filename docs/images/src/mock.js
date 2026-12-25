@@ -124,18 +124,20 @@ const PREVIEW = "More models: Developer options → AICore Settings → Develope
 const lists = {
   phone: {
     title: 'Turning on Phone Use', module: 'Phone Use',
-    diagram: { nodes: ['terminal', 'key', 'phone'], links: [1, 3] },
+    diagram: { nodes: ['terminal', 'key', 'phone'], links: [2, 4] },
     summary: 'Claude can now use apps on a screen of its own, in a small window, while you use yours.',
     steps: [
-      { title: 'Install Shizuku', button: 'Get Shizuku', detail: 'A free app Phone Use works through' },
-      { title: 'Start Shizuku', button: 'Open Shizuku', detail: 'Its app walks you through it. Then come back.', help: "Says it's running already? Start it again anyway." },
-      { title: 'Allow this app in Shizuku', button: 'Allow', help: 'Shizuku closed without asking? Tap Allow again.\nTold it not to ask? Allow Airplane Mode Code in Shizuku.' },
-      { title: 'Turn on phone screen access', button: 'Open Settings', detail: 'Turn on "Airplane Mode Code phone screen"', help: '"Restricted setting"? Settings → Apps → Airplane Mode Code → ⋮ → Allow restricted settings.' },
+      { title: 'Download Shizuku-Next', work: true, download: true, detail: 'A free app Phone Use works through: about 8 MB, from GitHub.', help: "Couldn't? Tap Retry, or get it from [its GitHub page](https://github.com/rushiranpise/Shizuku-Next/releases/latest) and install it yourself." },
+      { title: 'Install Shizuku-Next', button: 'Install', detail: 'Android asks you to allow installs from this app, then to install it.', help: 'Closed it? Tap Install again.\nPlay Protect asks? Tap More details, then Install anyway.' },
+      { title: 'Start Shizuku-Next', button: 'Open Shizuku-Next', detail: 'Tap Start via Wireless debugging and do what it says: you type a code into its notification. Then come back.', help: "It needs Wi-Fi.\nNo Developer options? Settings → About phone → tap Build number 7 times.\nNo notification? Allow Shizuku-Next's notifications.\nSays it's running? Start it again anyway." },
+      { title: 'Allow this app in Shizuku-Next', button: 'Allow', detail: 'Tap Always allow: Allow once lasts only until this app restarts.', help: "Shizuku-Next closed without asking? Tap Allow again.\nTold it not to ask? In Shizuku-Next's list of apps, turn on Airplane Mode Code." },
+      { title: 'Turn on phone screen access', button: 'Turn on', detail: 'Lets Claude read and use the phone screen.', help: 'Still off? In Settings → Accessibility, turn on "Airplane Mode Code phone screen".\n"Restricted setting"? Settings → Apps → Airplane Mode Code → ⋮ → Allow restricted settings.' },
+      { title: 'Keep working after a restart', button: 'Open Shizuku-Next', optional: true, detail: "In Shizuku-Next's Settings, turn on Start on boot. Then come back.", help: 'It starts once the phone is on Wi-Fi.\nNot there? Skip. After a restart, start Shizuku-Next again.' },
     ],
     states: [
-      { done: [true, true] },
-      { done: [true, true, true], tapped: [3] },
-      { done: [true, true, true, true], complete: true },
+      { done: [true, true, true, true] },
+      { done: [true, true, true, true], tapped: [4] },
+      { done: [true, true, true, true, true, true], complete: true },
     ],
   },
   dev: {

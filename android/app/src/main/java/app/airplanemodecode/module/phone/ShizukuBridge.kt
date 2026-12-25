@@ -26,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuProvider
+import rikka.sui.Sui
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
@@ -36,7 +37,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * adb-shell access for the sandbox through the Shizuku app, while Phone Use is on.
+ * adb-shell access for the sandbox through a Shizuku app (Shizuku-Next, Shizuku or another fork), while Phone Use is on.
  *
  * The sandbox's `rish` can't use Shizuku itself: Shizuku's own client runs Android's Java runtime,
  * which can't start inside proot. So `rish` connects here, over a Unix socket in the sandbox's
@@ -69,22 +70,104 @@ object ShizukuBridge {
     @Volatile private var reminded = 0L
 
     /**
-     * Shizuku's app, or Sui (root), which provides the same API without one. Not just a server that
+     * The Shizuku app on the phone: Shizuku-Next (the one Phone Use gets, [ShizukuInstall]), Shizuku itself, or another
+     * fork. All keep Shizuku's API and its permission, so whichever defines that permission is the one, under any
+     * package name. Shizuku-Next's stealth mode renames itself: the renamed copy keeps the permission, but it's re-signed
+     * on the phone, so it counts as another Shizuku (isNext false); its stub at the old name defines none. Null if none.
+     */
+    fun manager(ctx: Context): String? =
+        runCatching { ctx.packageManager.getPermissionInfo(ShizukuProvider.PERMISSION, 0).packageName }.getOrNull()
+
+    /**
+     * A Shizuku app, or Sui (root), which provides the same API without one. Not just a server that
      * answers: Shizuku's keeps running after its app is uninstalled, and without the app there's no
      * one to grant its permission.
      */
-    fun isInstalled(ctx: Context) = runCatching {
-        ctx.packageManager.getPackageInfo(ShizukuProvider.MANAGER_APPLICATION_ID, 0); true
-    }.getOrDefault(false) || runCatching { Shizuku.pingBinder() && Shizuku.getUid() == 0 }.getOrDefault(false)
+    fun isInstalled(ctx: Context) = manager(ctx) != null || isSui()
+
+    /**
+     * Sui (root, through Magisk), which has no app: the API's own check, which ShizukuProvider sets up. Not just a root
+     * server: a Shizuku started as root keeps running after its app is uninstalled, and then can't ask for permission.
+     */
+    private fun isSui() = runCatching { Sui.isSui() }.getOrDefault(false)
+
+    /** What to call the Shizuku app: its own name; "Sui" with none but a root server; Shizuku-Next's when there's none yet (it's the one Phone Use gets). */
+    fun name(ctx: Context): String {
+        val pkg = manager(ctx) ?: return if (isSui()) "Sui" else ShizukuNext.NAME
+        return runCatching { ctx.packageManager.getApplicationInfo(pkg, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: ShizukuNext.NAME
+    }
+
+    /** Whether the Shizuku app is Shizuku-Next, by its signing certificate (or one it was rotated from). */
+    fun isNext(ctx: Context): Boolean {
+        val pkg = manager(ctx) ?: return false
+        val signing = runCatching { ctx.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo }.getOrNull()
+            ?.takeIf { !it.hasMultipleSigners() } ?: return false
+        return ShizukuNext.isNext(signing.apkContentsSigners.orEmpty().map { it.toByteArray() },
+            signing.signingCertificateHistory.orEmpty().map { it.toByteArray() })
+    }
+
+    /**
+     * Whether Shizuku-Next will start by itself after a restart: its Start on boot, seen as its boot receiver, enabled.
+     * Its "ADB without Developer options" enables that receiver too, so this may say yes for that alone: no other app
+     * can read the setting itself, and the row it ticks can be skipped anyway.
+     */
+    fun startsOnBoot(ctx: Context): Boolean {
+        val pkg = manager(ctx) ?: return false
+        return runCatching {
+            ctx.packageManager.getComponentEnabledSetting(ComponentName(pkg, ShizukuNext.BOOT_RECEIVER)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        }.getOrDefault(false)
+    }
 
     fun isRunning() = Shizuku.pingBinder()
 
-    /** Shizuku's app, or its download page if it isn't installed. */
+    /**
+     * The Shizuku app as Phone Use's checklist sees it. Also tidies away a download once a Shizuku is installed (it's
+     * asked whenever the list or Settings looks: Module.isReady too), so none is left behind however it got there.
+     */
+    internal fun state(ctx: Context): ShizukuState {
+        val installed = isInstalled(ctx)
+        if (installed) ShizukuInstall.tidy(ctx)
+        return ShizukuState(
+            installed = { isInstalled(ctx) }, downloaded = { ShizukuInstall.downloaded(ctx) },
+            next = !installed || isNext(ctx), name = name(ctx),
+            running = ::isRunning, permitted = ::hasPermission, startsOnBoot = { startsOnBoot(ctx) },
+        )
+    }
+
+    /** The Shizuku app, if it has one to open (Sui has none); if there's none at all, Shizuku-Next's release page. */
     fun open(ctx: Context) {
-        val intent = ctx.packageManager.getLaunchIntentForPackage(ShizukuProvider.MANAGER_APPLICATION_ID)
-            ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
+        val pkg = manager(ctx)
+        if (pkg == null && isSui()) return
+        // Its launcher entry, or any main screen it has (a Shizuku with no icon); only with no app at all, the release page.
+        val intent = pkg?.let { p ->
+            ctx.packageManager.getLaunchIntentForPackage(p) ?: ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).setPackage(p), 0)
+                .firstOrNull()?.activityInfo?.let { Intent(Intent.ACTION_MAIN).setClassName(p, it.name) }
+        } ?: Intent(Intent.ACTION_VIEW, Uri.parse(ShizukuNext.RELEASES))
         runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
+
+    /**
+     * Phone screen access, turned on by the app through the shell, with Shizuku's adb-shell rights, as `adb shell` would:
+     * this app's own restricted settings allowed, as the user's "Allow restricted settings" does (from Android 14,
+     * Android won't run a sideloaded app's accessibility service while they're blocked, however it was turned on), then
+     * its own accessibility service added to those already on. Spares the user Android's Accessibility settings and its
+     * "Restricted setting" block. Off the main thread; throws if it didn't take, and the row then opens those settings.
+     */
+    fun enablePhoneScreen(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= 33) runCatching { sh(ctx, "cmd appops set ${ctx.packageName} ACCESS_RESTRICTED_SETTINGS allow", mustSucceed = true) }
+        val component = ComponentName(ctx, PhoneAccessibility::class.java).flattenToString()
+        val list = ShizukuNext.withService(sh(ctx, "settings get secure enabled_accessibility_services", mustSucceed = true), component)
+        if (list != null) sh(ctx, "settings put secure enabled_accessibility_services '$list'", mustSucceed = true)
+        sh(ctx, "settings put secure accessibility_enabled 1", mustSucceed = true)
+        // Android binds it a moment later, or not at all (a phone that keeps it blocked): either way, known here.
+        check(until(3_000) { PhoneAccessibility.instance != null }) { "Android didn't turn it on" }
+    }
+
+    /** Looks at the checklist again as soon as Shizuku's connection arrives (Shizuku sends it to this app's running process when it starts). */
+    private val arrived = Shizuku.OnBinderReceivedListener { MainActivity.recheck() }
+    /** And as soon as it's gone (Shizuku stopped): its Start row unticks. */
+    private val gone = Shizuku.OnBinderDeadListener { MainActivity.recheck() }
 
     fun hasPermission() = isRunning() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
 
@@ -126,6 +209,8 @@ object ShizukuBridge {
         }.getOrElse { Log.e(TAG, "can't listen", it); runCatching { bound.close() }; return }
         listening = bound
         server = socket
+        Shizuku.addBinderReceivedListenerSticky(arrived)
+        Shizuku.addBinderDeadListener(gone)
         thread(name = "rish-accept") {
             while (server === socket) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
@@ -150,6 +235,8 @@ object ShizukuBridge {
         }
         // Unbound even when the socket was already gone: a phone action that waited out the toggle
         // must not leave a service behind.
+        Shizuku.removeBinderReceivedListener(arrived)
+        Shizuku.removeBinderDeadListener(gone)
         connection?.let { conn -> runCatching { Shizuku.unbindUserService(serviceArgs(ctx), conn, true) } }
         connection = null
         service = null
@@ -448,25 +535,29 @@ object ShizukuBridge {
         ids.forEach { sh(ctx, "am stack remove $it") }
     }
 
-    /** Runs [command] as the shell user; returns its output, stdout and stderr together. */
-    private fun sh(ctx: Context, command: String): String {
+    /** Runs [command] as the shell user; returns its output, stdout and stderr together. [mustSucceed]: throws unless it exits 0. */
+    private fun sh(ctx: Context, command: String, mustSucceed: Boolean = false): String {
         val shell = connect(ctx)
         val (read, write) = ParcelFileDescriptor.createPipe()
         return ParcelFileDescriptor.AutoCloseInputStream(read).use { output ->
             val id = ParcelFileDescriptor.open(File("/dev/null"), ParcelFileDescriptor.MODE_READ_ONLY).use { none ->
                 write.use { shell.start(command, false, none, it, it) }
             }
-            String(output.readBytes()).also { shell.waitFor(id) }
+            val text = String(output.readBytes())
+            val code = shell.waitFor(id)
+            if (mustSucceed) ShizukuNext.ran(code, text)
+            text
         }
     }
 
     /** Tells the user, on the phone, what to turn on for Claude to read the phone screen; once a minute at most. */
-    private fun remind(ctx: Context) {
+    private fun remind(ctx: Context) = say(ctx, "Turn on Settings → Accessibility → Airplane Mode Code phone screen")
+
+    /** A toast for the user (two lines at most), once a minute at most: Claude may ask again and again meanwhile. */
+    private fun say(ctx: Context, text: String) {
         val now = System.currentTimeMillis()
         if (now - reminded < 60_000) return
         reminded = now
-        // A toast shows two lines at most.
-        val text = "Turn on Settings → Accessibility → Airplane Mode Code phone screen"
         main.post { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
     }
 
@@ -477,16 +568,20 @@ object ShizukuBridge {
     private fun connect(ctx: Context): IShellService {
         synchronized(binding) {
             check(server != null) { "Phone Use is off. Turn it on: ⋮ → Settings → Phone Use" }
-            // Shizuku hands its connection to an app when the app comes to the front, so after Shizuku
-            // starts, Airplane Mode Code picks it up once the user switches away and back.
-            if (!isRunning()) error("Shizuku isn't running. Start it in the Shizuku app. If it's already running, " +
-                "switch to another app and back.")
+            // Shizuku sends its connection to this app's process when it starts (once per process): one that
+            // started before this process may need the app reopened to be seen.
+            if (!isRunning()) {
+                // After a restart of the phone, most likely: the user is told on the phone too, not only Claude.
+                say(ctx, "Phone Use is waiting for ${name(ctx)}. Start it again, on Wi-Fi.")
+                error("${name(ctx)} isn't running. Start it again in ${name(ctx)} (it stops when the phone restarts, unless its " +
+                    "Start on boot is on). If it's already running, quit Airplane Mode Code (⋮ → Quit) and open it again.")
+            }
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                 val answered = CountDownLatch(1)
                 var granted = false
                 val listener = requestPermission { granted = it; answered.countDown() }
                 if (!answered.await(60, TimeUnit.SECONDS)) Shizuku.removeRequestPermissionResultListener(listener)
-                if (!granted) error("Shizuku permission wasn't granted. Allow Airplane Mode Code in the Shizuku app.")
+                if (!granted) error("Shizuku permission wasn't granted. Allow Airplane Mode Code in ${name(ctx)}.")
             }
             connected()?.let { return it }
 
