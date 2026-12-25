@@ -226,7 +226,7 @@ class Sandbox(private val ctx: Context) {
      * hostname — every request dies as ETIMEDOUT. Write the device's current DNS servers in, and
      * refresh it on each launch since they change with the network.
      */
-    private fun configureNetwork() {
+    private fun configureNetwork(host: String) {
         val servers = runCatching {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
             val net = cm.activeNetwork
@@ -236,9 +236,21 @@ class Sandbox(private val ctx: Context) {
         // Public resolvers as a fallback: a VPN or a restricted network can hide the real ones.
         val all = (servers + listOf("1.1.1.1", "8.8.8.8")).distinct().take(4)
         writeText(File(rootfs, "etc/resolv.conf"), all.joinToString("\n") { "nameserver $it" } + "\noptions timeout:2 attempts:2\n")
+        // The sandbox's own name has to resolve too (Java's getLocalHost, for one, fails without it).
+        writeText(File(rootfs, "etc/hostname"), "$host\n")
         val hosts = File(rootfs, "etc/hosts")
-        if (readSandboxFile(hosts).isNullOrBlank()) writeText(hosts, "127.0.0.1 localhost\n::1 localhost ip6-localhost\n")
+        writeText(hosts, hosts(readSandboxFile(hosts), host))
     }
+
+    /**
+     * The sandbox's hostname: the phone's name (Settings › About phone › Device name), so Remote
+     * Control and the prompt say "Pixel-9" instead of Android's "localhost". An app can't set the
+     * kernel's; proot reports this one instead (-k in [prootCommand]).
+     */
+    fun hostname(): String = hostname(
+        runCatching { android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull(),
+        android.os.Build.MODEL.orEmpty(),
+    )
 
     /**
      * Snapshots the device's system properties for the sandbox. The agent's `getprop` can't run
@@ -298,7 +310,8 @@ class Sandbox(private val ctx: Context) {
         writeHelpers()
         val proot = File(bin, "proot").takeIf { it.canExecute() }?.absolutePath ?: error("proot is not installed")
         ensureMountPoints()
-        configureNetwork()
+        val host = hostname()
+        configureNetwork(host)
         configureRepositories()
         refreshSystemInfo()   // snapshot getprop for the sandbox's getprop shim
         // Stage the bionic linker + flat libs in from the app side (proot can't reach /apex here).
@@ -341,6 +354,9 @@ class Sandbox(private val ctx: Context) {
             // Termux's proot-distro does). apk commits its database through one, git and npm use them.
             "--link2symlink",
             if (asRoot) "-0" else null,
+            // uname as the kernel has it but for the hostname. The real release means proot
+            // emulates no newer kernel; hwcap -1 keeps the real one. Backslashes would break the format.
+            Os.uname().let { "--kernel-release=" + kernelRelease(it.sysname, host, it.release, it.version, it.machine) },
             "-r", rootfs.absolutePath,
             *binds.flatMap { (guest, host) -> listOf("-b", "${host.absolutePath}:$guest") }.toTypedArray(),
             "-w", "/workspace",
@@ -370,6 +386,7 @@ class Sandbox(private val ctx: Context) {
      */
     private fun writeHelpers() {
         copyAsset("app-settings.json", File(libexec, "app-settings.json"))
+        copyAsset("app-remote-settings.json", File(libexec, "app-remote-settings.json"))
         copyAsset("app-notify", File(libexec, "app-notify"), executable = true)
         copyAsset("linkerconfig/ld.config.txt", File(rootfs, "linkerconfig/ld.config.txt"))
         for ((dir, target) in listOf("bin" to bin, "shims" to shims)) {
@@ -668,6 +685,30 @@ class Sandbox(private val ctx: Context) {
     }
 
     companion object {
+        /**
+         * [deviceName] as a hostname: letters, digits and dashes, at most 63 ("Matt's Pixel 9" is Matts-Pixel-9). One with
+         * none of those (a name in another script) gives way to [model], and that to "localhost".
+         */
+        fun hostname(deviceName: String?, model: String): String {
+            fun clean(s: String?) = s.orEmpty().replace(Regex("['’]"), "").replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(63).trimEnd('-')
+            return clean(deviceName).ifEmpty { clean(model) }.ifEmpty { "localhost" }
+        }
+
+        /**
+         * proot's -k in its full form, `\sysname\nodename\release\version\machine\domainname\hwcap\`: uname as the kernel
+         * has it but for the hostname. The real release means proot emulates no newer kernel; hwcap -1 keeps the real one.
+         * A backslash in a field would end it early, so there are none.
+         */
+        fun kernelRelease(sysname: String, host: String, release: String, version: String, machine: String) =
+            listOf(sysname, host, release, version, machine, "localdomain").joinToString("\\", "\\", "\\-1\\") { it.replace("\\", "") }
+
+        /** The sandbox's /etc/hosts, [existing] (if any) with [host] as the one name on 127.0.1.1: so it resolves, and a renamed phone's old name goes. */
+        fun hosts(existing: String?, host: String): String {
+            val kept = existing.orEmpty().ifBlank { "127.0.0.1 localhost\n::1 localhost ip6-localhost\n" }.lines()
+                .filterNot { it.trim().startsWith("127.0.1.1") }.joinToString("\n").trimEnd('\n')
+            return "$kept\n127.0.1.1 $host\n"
+        }
+
         private const val NPM_LATEST = "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/latest"
         private const val PROGRESS_STEP = 25L shl 20
         private const val DAY_MS = 24 * 60 * 60 * 1000L

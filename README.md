@@ -46,10 +46,12 @@ I have not found another app that does all six of these.
    [App Development](android/README.md#app-development) and Claude can compile an app into an APK
    that you can install. It can also take an existing app apart to see how it works.
 
-6. **It works with the Claude app.** Type `/remote-control` in Claude Code and the session appears
-   in the official Claude app and at claude.ai/code. You carry on from there while Claude Code
-   keeps running on the phone. [Remote Control](https://code.claude.com/docs/en/remote-control)
-   needs a Claude plan and an internet connection, so it does not work with the Offline Model.
+6. **It works with the Claude app.** Turn on ⋮ → Settings → Remote Control, and the phone shows up
+   in the official Claude app and at claude.ai/code under its own name. Start a session there and it
+   runs on the phone, with the add-ons you have on. It keeps running in the background, and comes
+   back by itself after the phone goes offline or restarts.
+   [Remote Control](https://code.claude.com/docs/en/remote-control) needs a Claude plan and an
+   internet connection, so it does not work with the Offline Model.
 
 ## What else is in it
 

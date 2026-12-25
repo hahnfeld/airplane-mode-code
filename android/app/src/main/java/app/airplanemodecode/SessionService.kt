@@ -8,12 +8,16 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.FileObserver
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.widget.Toast
 import app.airplanemodecode.module.Modules
 import org.json.JSONObject
@@ -41,10 +45,22 @@ class SessionService : Service() {
 
     private var lock: PowerManager.WakeLock? = null
     private var watcher: FileObserver? = null
+    /** Back online: Remote Control, if it's on and down, tries again now rather than at its next retry. */
+    private val online = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { Handler(Looper.getMainLooper()).post { MainActivity.onlineAgain(this@SessionService) } }
+        // A network can come up before it's known to reach the internet: Remote Control failing in between counts as offline.
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                Handler(Looper.getMainLooper()).post { MainActivity.validatedAgain(this@SessionService) }
+        }
+    }
+    /** Until when (elapsedRealtime) the wake lock is owed to sessions started: [WAKE_LOCK_MS] after the last that wasn't Remote Control's. */
+    private var sessionsUntil = 0L
     @Volatile private var turnStarted = Long.MAX_VALUE   // unknown start: never counts as long
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         val dir = File(filesDir, "home/.app-requests").apply { mkdirs() }
         val moduleRequests = Modules.requests
         // Helpers write a temp file and rename it into place (MOVED_TO); the temp names match nothing here.
@@ -63,6 +79,7 @@ class SessionService : Service() {
             }
         }.apply { startWatching() }
         Modules.enabled(this).forEach { it.start(this) }
+        runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(online) }
     }
 
     /**
@@ -98,17 +115,48 @@ class SessionService : Service() {
             return START_NOT_STICKY
         }
         startForeground(ID, build())
-        val pm = getSystemService(PowerManager::class.java)
-        (lock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "app:session").also {
+        val remoteOn = MainActivity.remoteOn(this)
+        // Restarted by Android after it killed the app (sticky, below), for Remote Control, since turned off: nothing to do.
+        if (intent == null && !remoteOn) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // Restarted for Remote Control, or started for it after a reboot or an update (BootReceiver): it comes back.
+        // Not on every start: Remote Control's own start comes this way too, and one that fails at once would loop.
+        if (intent == null || intent.action == ACTION_ENSURE) MainActivity.ensureRemote(this)
+        if (intent != null && intent.action == null && !intent.getBooleanExtra(EXTRA_REMOTE, false)) sessionsUntil = SystemClock.elapsedRealtime() + WAKE_LOCK_MS
+        holdLock()
+        // Not sticky for sessions alone: if Android kills us the CLI died with the process, and restarting an empty
+        // service would only show a notification that lies. Remote Control, though, is meant to be running, so it's restarted.
+        return if (remoteOn) START_STICKY else START_NOT_STICKY
+    }
+
+    /**
+     * Never indefinite for a session: a forgotten one must not drain the battery, so an hour from the last one started.
+     * Remote Control, while it runs, is what the user turned on to be there whenever the Claude app calls, so Doze mustn't
+     * cut it off. While it's down (failing, waiting to try again), it holds nothing: what's left of the sessions' hour, if
+     * any. An acquire replaces the last one's timeout, or lack of one.
+     */
+    @android.annotation.SuppressLint("WakelockTimeout")   // Remote Control's, on purpose: see above
+    private fun holdLock() {
+        val wake = lock ?: getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "app:session").also {
             it.setReferenceCounted(false)
             lock = it
-        }).acquire(WAKE_LOCK_MS)   // never indefinite: a forgotten session must not drain the battery
-        // Deliberately not sticky. If Android does kill us the CLI died with the process, so
-        // restarting an empty service would only show a notification that lies.
-        return START_NOT_STICKY
+        }
+        val left = sessionsUntil - SystemClock.elapsedRealtime()
+        when {
+            MainActivity.remoteRunning && !MainActivity.remoteAsking -> wake.acquire()
+            // Starting, woken by a retry's alarm: long enough for it to be running, when the line above takes over.
+            MainActivity.remoteStarting -> wake.acquire(maxOf(left, START_WAKE_MS))
+            left > 0 -> wake.acquire(left)
+            wake.isHeld -> wake.release()
+        }
+        getSystemService(NotificationManager::class.java).notify(ID, build())   // its title follows Remote Control too
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(online) }
         watcher?.stopWatching()
         lock?.let { if (it.isHeld) it.release() }
         lock = null
@@ -151,10 +199,11 @@ class SessionService : Service() {
             this, 1, Intent(this, SessionService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(this, CHANNEL)
-            .setContentTitle("Claude Code is running")
+            .setContentTitle(if (MainActivity.remoteOn(this)) "Remote Control is on" else "Claude Code is running")
+            .setContentText(if (MainActivity.remoteOn(this)) "Claude Code is running" else null)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentIntent(openApp())
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .addAction(Notification.Action.Builder(null, "Quit", stop).build())   // as ⋮ → Quit: everything, Remote Control too
             .setOngoing(true)
             .build()
     }
@@ -163,6 +212,9 @@ class SessionService : Service() {
         private const val CHANNEL = "session"
         private const val ID = 9002
         private const val ACTION_STOP = "app.airplanemodecode.STOP"
+        private const val ACTION_ENSURE = "app.airplanemodecode.ENSURE_REMOTE"
+        private const val EXTRA_REMOTE = "remote"
+        private const val START_WAKE_MS = 2 * 60_000L
         private const val WAKE_LOCK_MS = 60 * 60 * 1000L
         /** Claude's alerts: it's finished, or needs something. */
         private const val ALERT_CHANNEL = "alerts"
@@ -191,13 +243,29 @@ class SessionService : Service() {
             runCatching { ctx.startActivity(view) }
         }
 
-        fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, SessionService::class.java))
+        /** Keeps the process alive for a session starting; [remote] if it's Remote Control's, which the wake lock treats apart. */
+        fun start(ctx: Context, remote: Boolean = false) {
+            ctx.startForegroundService(Intent(ctx, SessionService::class.java).putExtra(EXTRA_REMOTE, remote))
         }
+
+        /** Starts Remote Control if it's on, with the service: after a reboot or an update (BootReceiver). */
+        fun ensureRemote(ctx: Context) {
+            ctx.startForegroundService(Intent(ctx, SessionService::class.java).setAction(ACTION_ENSURE))
+        }
+
+        /** The same, for an alarm to start later: Remote Control's retries ([MainActivity.ensureRemote]). */
+        fun ensureLater(ctx: Context): PendingIntent = PendingIntent.getForegroundService(
+            ctx, 2, Intent(ctx, SessionService::class.java).setAction(ACTION_ENSURE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, SessionService::class.java))
         }
+
+        /** The running service, if there is one; main thread only. */
+        private var instance: SessionService? = null
+
+        /** Remote Control has stopped or started: the wake lock follows ([holdLock]). Main thread. */
+        fun rewake() = instance?.holdLock()
 
         private fun openApp(ctx: Context) =
             PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -224,5 +292,16 @@ class SessionService : Service() {
         fun clearAlert(ctx: Context) {
             ctx.getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
         }
+    }
+}
+
+/**
+ * The phone has restarted, or the app was updated: either ends every process, and nothing of the app runs until it's
+ * opened. Remote Control, if it's on, should be there regardless, so the service starts it ([SessionService.ensureRemote]).
+ */
+class BootReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val ours = intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        if (ours && MainActivity.remoteOn(ctx)) SessionService.ensureRemote(ctx)
     }
 }
