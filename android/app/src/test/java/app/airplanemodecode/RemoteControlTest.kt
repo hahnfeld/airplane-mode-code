@@ -34,6 +34,14 @@ class RemoteControlTest {
         }
     }
 
+    @Test fun `asked once, and Claude Code's own config says whether it was answered yes`() {
+        assertTrue(RemoteControl.consented("""{"numStartups":12,"remoteDialogSeen":true,"projects":{}}"""))
+        assertFalse(RemoteControl.consented("""{"numStartups":12,"projects":{}}"""))
+        assertFalse(RemoteControl.consented("""{"remoteDialogSeen":false}"""))
+        assertFalse(RemoteControl.consented(null), "no config yet")
+        assertFalse(RemoteControl.consented("{\"remoteDialogSeen\":tr"), "cut short mid-write")
+    }
+
     @Test fun `only what it said as it stopped counts`() {
         // An eligibility warning early in a run that later lost the network: not the account.
         val long = "Unable to determine your organization for Remote Control eligibility. Retrying.\n" + "Connected.\n".repeat(40) + "Connection lost.\n"

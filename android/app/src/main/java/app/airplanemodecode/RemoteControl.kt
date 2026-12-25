@@ -13,7 +13,7 @@ internal object RemoteControl {
      */
     enum class Failure(val summary: String?, val retries: Boolean) {
         /** Not logged in, or not with a claude.ai plan that has Remote Control. Nothing changes that by itself. */
-        Account("Log in with a Claude plan (/login in Claude), then tap", retries = false),
+        Account("Log in with a Claude plan: type /login in the Claude tab", retries = false),
         /** Turned off by the user's organization. */
         Policy("Turned off by your organization", retries = false),
         /** The user answered no to "Enable Remote Control?": the switch goes off, so there's nothing to say. */
@@ -49,6 +49,13 @@ internal object RemoteControl {
             else -> Failure.Other
         }
     }
+
+    /**
+     * Whether Claude Code's global config ([claudeJson], /root/.claude.json) records the one-time yes to "Enable Remote
+     * Control?" (`remoteDialogSeen`, which it sets when answered y). Unreadable or missing: not yet.
+     */
+    fun consented(claudeJson: String?): Boolean =
+        runCatching { org.json.JSONObject(claudeJson ?: return false).optBoolean("remoteDialogSeen", false) }.getOrDefault(false)
 
     /** How long before trying again after [failure], the [tries]th in a row (from 0); null for no timer at all. */
     fun retryDelay(failure: Failure, tries: Int): Long? = when (failure) {

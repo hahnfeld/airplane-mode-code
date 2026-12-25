@@ -413,9 +413,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             menu.add("Clean reinstall").setOnMenuItemClickListener { confirmReinstall(); true }
             return@apply
         }
-        // The other tabs; Remote Control's only while it's on.
-        for (other in Tab.values()) if (other != shown && (other != Tab.Remote || remoteControl))
-            menu.add(other.title).setOnMenuItemClickListener { show(other); true }
+        // The other terminal. Not Remote Control's, which has nothing to show: Settings opens it when there's something wrong.
+        val other = if (shown == Tab.Claude) Tab.Shell else Tab.Claude
+        menu.add(other.title).setOnMenuItemClickListener { show(other); true }
         menu.add("Restart ${shown.title}").setOnMenuItemClickListener { restart(shown); true }
         recentSessions(menu)
         menu.add("Settings").setOnMenuItemClickListener { openSettings(); true }
@@ -670,8 +670,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
 
     /**
      * ⋮ → Settings → Remote Control (off by default): while it's on, `claude remote-control` runs, out of sight in a tab of
-     * its own ([ensureRemote]). Turned on, its tab shows, this once: the first time, Claude Code asks there whether to
-     * enable Remote Control, and it's the user's to answer; then it shows the link, or why it can't start.
+     * its own ([ensureRemote]). It has nothing to show, so turning it on stays in Settings. The one exception is the
+     * first time ever: Claude Code asks once whether to enable Remote Control, and that's the user's to answer, in its
+     * own terminal. The app never types into Claude Code; it only reads whether the question was answered.
      */
     internal var remoteControl: Boolean
         get() = remoteOn(this)
@@ -679,7 +680,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             prefs(this).edit().putBoolean(REMOTE_CONTROL, on).apply()
             remoteFailure = null
             remoteTries = 0
-            if (on) return showRemote()
+            if (on) {
+                if (remoteConsented()) return ensureRemote(this)
+                Toast.makeText(this, "Claude Code asks once: type y to allow Remote Control", Toast.LENGTH_LONG).show()
+                val from = shown
+                showRemote()
+                return awaitAnswer(from, SystemClock.elapsedRealtime())
+            }
             cancelRetry()
             SessionService.rewake()   // its notification no longer speaks of Remote Control
             if (shown == Tab.Remote) show(Tab.Claude)
@@ -688,7 +695,39 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             else stopServiceIfIdle(applicationContext)
         }
 
-    /** Remote Control's tab, from Settings: started if it isn't running. */
+    /** Whether Claude Code has been told yes, once, to "Enable Remote Control?": it doesn't ask again. Its own global config says. */
+    private fun remoteConsented() =
+        RemoteControl.consented(readSandboxFile(sandbox.hostFile("/root/.claude.json"), limit = 16 shl 20))
+
+    /**
+     * The first time, while its tab shows for Claude Code's question: once it's answered, back to Settings over [from], where
+     * the user turned it on. Yes (Claude Code's config says so): after a moment to see it start. No, or it couldn't start:
+     * at once, and Settings says which. Looked at each second, only until then, or until the user leaves the tab.
+     */
+    private fun awaitAnswer(from: Tab, since: Long) {
+        main.postDelayed(object : Runnable {
+            override fun run() {
+                if (isDestroyed) return
+                // The session this start made: not there yet while proot gets ready (a second or two), and its tab with it.
+                val s = sessions[Tab.Remote]?.takeIf { remoteSince >= since }
+                    ?: return run { if (SystemClock.elapsedRealtime() - since < 30_000) main.postDelayed(this, 1000) }
+                if (shown != Tab.Remote || settings != null) return   // left it already
+                when {
+                    remoteConsented() -> main.postDelayed({ backFromAnswer(from) }, ANSWERED_MS)
+                    !s.isRunning -> backFromAnswer(from)
+                    else -> main.postDelayed(this, 1000)
+                }
+            }
+        }, 1000)
+    }
+
+    private fun backFromAnswer(from: Tab) {
+        if (isDestroyed || shown != Tab.Remote || settings != null) return
+        show(from)
+        openSettings()
+    }
+
+    /** Remote Control's tab, from Settings: started if it isn't running. To answer its question, or see why it stopped. */
     internal fun showRemote() {
         closeSettings()
         if (sessions[Tab.Remote]?.isRunning == true) show(Tab.Remote) else restart(Tab.Remote)
@@ -792,6 +831,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private const val REMOTE = "exec /root/.local/bin/claude remote-control --settings /usr/local/libexec/app-remote-settings.json"
         private const val REMOTE_CONTROL = "remoteControl"
         private const val ASK_CHECK_MS = 15_000L
+        /** After yes to Claude Code's question, how long its tab stays to show it starting, before Settings comes back. */
+        private const val ANSWERED_MS = 1_500L
         // Not a login shell: Alpine's /etc/profile would reset PATH and drop the sandbox's tools.
         // $SHELL is bash once installed, busybox sh before that — so a shell works for recovery too.
         private const val SHELL = "exec \$SHELL"
@@ -897,6 +938,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                     remoteAsking = false
                     remoteHost = host
                     checkAsking(s, ctx)
+                    activity?.settings?.refresh()   // Settings, if open, says it's on
                 }
                 // Started out of sight while its tab is showing (a retry): it shows, not the session that ended.
                 if (activity != null && (show || shown == tab)) {
@@ -994,6 +1036,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                 prefs(app).edit().putBoolean(REMOTE_CONTROL, false).apply()
                 return
             }
+            ui?.settings?.refresh()   // Settings, if open, says why
             remoteTries = if (SystemClock.elapsedRealtime() - remoteSince > RemoteControl.RAN_MS) 0 else remoteTries + 1
             RemoteControl.retryDelay(failure, remoteTries)?.let { retryIn(app, it) }
             stopServiceIfIdle(app)   // with no retry due, nothing's left to keep alive: the app's return, or a reboot, brings it back
@@ -1018,7 +1061,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             if (!RemoteControl.asking(s.emulator?.screen?.transcriptText.orEmpty())) return@postDelayed
             remoteAsking = true
             SessionService.rewake()
-            SessionService.alert(app, "Remote Control needs your answer: tap to open, then ⋮ → Remote Control")
+            SessionService.alert(app, "Remote Control needs your answer: open Settings → Remote Control")
+            ui?.settings?.refresh()
         }, ASK_CHECK_MS)
 
         /** Whether the phone has a network that reaches the internet. */

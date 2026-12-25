@@ -2,9 +2,14 @@ Airplane Mode Code runs Anthropic's own Claude Code CLI on your Android phone, i
 
 ## Install
 
-Download **airplane-mode-code-2.9.0.apk** below and open it on the phone. It installs over 2.8.0 and keeps your login and files. On the home screen its name is "Air Mode Code".
+Download **airplane-mode-code-2.9.1.apk** below and open it on the phone. It installs over 2.9.0 and keeps your login and files. On the home screen its name is "Air Mode Code".
 
-## What's new in 2.9.0
+## What's new in 2.9.1
+
+- **Remote Control turns on right in Settings.** Its switch works like any other: Remote Control starts out of sight, and its row says when it's on. The ⋮ menu no longer has a tab for it, since it has nothing to show. Its terminal opens only when something is wrong, to see why.
+- **The first time, the app comes back by itself.** Claude Code asks once, "Enable Remote Control? (y/n)", in its terminal. You answer it, and the app goes back to Settings on its own. The app never answers for you.
+
+## New in 2.9.0
 
 - **Use the phone from the Claude app, with one switch.** Turn on ⋮ → Settings → Remote Control, type `y` once when Claude Code asks, and the phone shows up in the Claude app and at claude.ai/code. A session you start there runs on the phone, with the add-ons you have on, Phone Use included.
 - **It stays reachable.** Remote Control keeps running in the background. It comes back by itself when the phone is back online, after Android stops the app, after a restart of the phone and after an update. Only Quit stops it.
