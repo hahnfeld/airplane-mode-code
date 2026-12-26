@@ -7,7 +7,7 @@ body { background: #15130F; font-family: Roboto, "Liberation Sans", Arial, sans-
 .cell svg { margin-right: 16px; flex: none; }
 </style></head><body><div class="grid" id="g"></div>
 <script>
-const items = [['autocorrect','Autocorrect'],['phone_use','Phone Use'],['app_development','App Development'],
+const items = [['autocorrect','Autocorrect'],['remote_control','Remote Control'],['phone_use','Phone Use'],['app_development','App Development'],
   ['offline_model','Offline Model'],['reinstall','Clean reinstall'],['about','Credits']];
 document.getElementById('g').innerHTML = items.map(([n,t]) =>
   `<div class="cell"><svg width="24" height="24" viewBox="0 0 24 24"><path d="${G[n]}" fill="none" stroke="#CCCCCC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${t}</div>`).join('');

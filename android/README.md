@@ -194,7 +194,7 @@ During setup the menu has only Quit and Clean reinstall.
 Settings is a list like Android's own Settings, with a line icon on each main row. Back goes back
 one screen.
 
-<img src="../docs/images/settings.png" width="320" alt="Illustration of the Settings screen. General: Autocorrect, on. Add-ons: Phone Use, on; App Development, off; Offline Model, on. Reset: Clean reinstall. Then the app's name and version.">
+<img src="../docs/images/settings.png" width="320" alt="Illustration of the Settings screen. General: Autocorrect, on; Remote Control, on, showing the phone's name as it appears in the Claude app. Add-ons: Phone Use, on; App Development, off; Offline Model, on. Reset: Clean reinstall. Then the app's name and version.">
 
 - **Autocorrect** turns autocorrect on or off.
 - **Remote Control** lets you use the phone from the Claude app. See [Remote Control](#remote-control).

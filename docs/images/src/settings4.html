@@ -67,6 +67,7 @@ function row(icon, title, summary, end, accent, two) {
 if (screen === 'main') {
   header('General');
   row('autocorrect', 'Autocorrect', null, 'sw-on');
+  row('remote_control', 'Remote Control', 'On: shows as Pixel-10-Pro in the Claude app', 'sw-on');
   header('Add-ons');
   if (q.get('state') === 'ready') row('phone_use', 'Phone Use', 'Let Claude use apps for you', 'sw-on');
   else row('phone_use', 'Phone Use', 'Finish setup', 'sw-on', true, true);
@@ -75,7 +76,7 @@ if (screen === 'main') {
   header('Reset');
   row('reinstall', 'Clean reinstall', 'Keeps your login and files');
   if (about === 'heading') header('About'); else if (about === 'gap') L.insertAdjacentHTML('beforeend', '<div class="gap"></div>'); else header(null);
-  row('about', 'Airplane Mode Code', 'Version 2.7.0');
+  row('about', 'Airplane Mode Code', 'Version 2.10.1');
 } else if (screen === 'credits') {
   // Settings.kt credits(), its strings verbatim.
   document.querySelector('.bar .title').textContent = 'Credits';
@@ -91,7 +92,7 @@ if (screen === 'main') {
   row(null, 'Google ML Kit', 'For Offline Model · not open source');
   row(null, 'All notices and licenses', 'Versions, sources and full texts');
   L.insertAdjacentHTML('beforeend', '<div class="gap"></div>');
-  row(null, 'Airplane Mode Code', 'Version 2.7.0 · MIT licensed<br>By Matt Hahnfeld');
+  row(null, 'Airplane Mode Code', 'Version 2.10.1 · MIT licensed<br>By Matt Hahnfeld');
 } else if (screen === 'notices') {
   document.querySelector('.bar .title').textContent = 'Notices and licenses';
   for (const [h, b] of NOTICES) { header(h); L.insertAdjacentHTML('beforeend', `<div class="body t"></div>`); L.lastChild.textContent = b; }

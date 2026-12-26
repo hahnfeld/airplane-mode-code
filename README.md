@@ -2,64 +2,65 @@
 
 # Airplane Mode Code
 
-**Claude Code with no laptop, and the internet optional.**
+**Claude Code on your Android phone. It can use the phone, build apps on it, keep working with no
+internet, and bring all of that to the Claude app.**
 
 <img src="docs/images/claude-code.png" width="360" alt="Screenshot of the app on a phone. Claude Code is cloning a repository to review its code. Under the terminal is a row of keys: esc, tab, ctrl, the arrows and a microphone.">
 
-Airplane Mode Code puts the real Claude Code on your Android phone. It runs on the phone itself, so
-you can keep working when your laptop is at home. You sign in with the Claude plan you already
-have. When there is no internet at all, an add-on lets Claude Code carry on with the model built
-into the phone. That part needs a phone with Google's AICore, which means a Pixel 9 or newer, a
-Galaxy S25 or newer, or another recent flagship.
+Airplane Mode Code puts the real Claude Code on your Android phone, signed in with the Claude plan
+you already have. It runs on the phone itself, so you can keep working when your laptop is at home.
 
 I used to work for an airline, and I built this for people who travel. The name comes from the
 airplane mode setting on your phone.
 
-## What makes it different
+## What it can do
 
-I have not found another app that does all six of these.
+1. **Claude can use your phone.** Turn on [Phone Use](android/README.md#phone-use) and Claude opens
+   apps, reads the screen, taps, types and scrolls. It works on a second screen in a small floating
+   window, so your own screen stays free. It can run adb commands too (`pm`, `am`, `settings`,
+   `dumpsys` and the rest), and you do not need a computer for that. The app sets up
+   [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) for this, and any Shizuku you
+   already have works too.
 
-1. **It runs Claude Code itself.** The app downloads Anthropic's own Claude Code and runs it
-   unchanged. It looks and works the way it does on a laptop, and you sign in the same way. The
-   app keeps it up to date with `claude update`.
+2. **It builds Android apps on the phone.** Turn on
+   [App Development](android/README.md#app-development) and Claude compiles an app into an APK that
+   you can install. It can also take an existing app apart to see how it works.
 
-2. **It uses your Claude plan.** Type `/login` and your use counts against your Pro, Max, Ultra,
-   Team or Enterprise plan. You do not pay per token. An API key works too, if you would rather use
-   one. Anthropic's rules for apps like this ask for two things: Claude Code must not be changed,
-   and you must sign in as yourself. This app does both.
-   [More on that below](#your-account-goes-straight-to-anthropic).
+3. **It keeps working with no internet.** Turn on [Offline Model](android/README.md#offline-model)
+   and, whenever it cannot reach Anthropic, Claude Code carries on with Gemini Nano, the model that
+   Android's AICore runs on the phone's own AI chip. Your work stays on the phone. This needs a
+   phone with AICore: a Pixel 9 or newer, a Galaxy S25 or newer, or another recent flagship. Gemini
+   Nano is far smaller than Claude, so give it small jobs, and read [what to expect](#add-ons)
+   before you rely on it.
 
-3. **Claude can use your phone.** Turn on [Phone Use](android/README.md#phone-use) and Claude can
-   open apps, read the screen, tap, type and scroll. It can run adb commands too, and you do not
-   need a computer for that. It works through
-   [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next), which the app downloads and installs
-   for you (any other Shizuku you already have works too), and Android's accessibility service.
+4. **All of it works from the Claude app.** Turn on ⋮ → Settings → **Remote Control**, and the phone
+   shows up in the official Claude app's Code tab and at claude.ai/code. A session you start there
+   runs on the phone, with everything above: Claude in the Claude app can use the phone, build and
+   install apps on it, and run its commands, while you stay in the Claude app. Remote Control keeps
+   running in the background, and comes back by itself after the phone goes offline, restarts or
+   updates. [Remote Control](https://code.claude.com/docs/en/remote-control) needs a Claude plan
+   and an internet connection, so it does not work with the Offline Model.
 
-4. **It works with no internet, on Android's AICore.** AICore is the part of Android that runs
-   Google's Gemini Nano model on the phone's own AI chip. Turn on
-   [Offline Model](android/README.md#offline-model) and Claude Code uses that model whenever it
-   cannot reach Anthropic. It needs no connection at all, and your work stays on the phone. The app
-   does not carry a model of its own, because AICore already has one. If Phone Use is on as well,
-   the model can do small jobs on the phone. Gemini Nano is far smaller than Claude, so read
-   [what to expect](#add-ons) before you rely on it.
+I have not found another app that does all four.
 
-5. **It builds Android apps on the phone.** Turn on
-   [App Development](android/README.md#app-development) and Claude can compile an app into an APK
-   that you can install. It can also take an existing app apart to see how it works.
+## Why you can trust it
 
-6. **It works with the Claude app.** Turn on ⋮ → Settings → Remote Control, and the phone shows up
-   in the official Claude app and at claude.ai/code under its own name. Start a session there and it
-   runs on the phone, with the add-ons you have on. It keeps running in the background, and comes
-   back by itself after the phone goes offline or restarts.
-   [Remote Control](https://code.claude.com/docs/en/remote-control) needs a Claude plan and an
-   internet connection, so it does not work with the Offline Model.
+- **It is Anthropic's own Claude Code, unchanged.** The app downloads Anthropic's release and runs
+  it as it is. It looks and works the way it does on a laptop, and the app keeps it up to date with
+  `claude update`.
+- **It uses your Claude plan.** Type `/login`, and your use counts against your Pro, Max, Ultra,
+  Team or Enterprise plan. You do not pay per token. An API key works too, if you would rather use
+  one.
+- **Your account goes straight to Anthropic.** I run no server, and the app has no analytics and no
+  account of its own. Anthropic's rules for apps like this ask for two things: Claude Code must not
+  be changed, and you must sign in as yourself. This app does both.
+  [More on that below](#your-account-goes-straight-to-anthropic).
 
 ## What else is in it
 
-<img src="docs/images/glyphs.png" width="600" alt="The app's icons: Autocorrect, Phone Use, App Development, Offline Model, Clean reinstall and Credits.">
+<img src="docs/images/glyphs.png" width="600" alt="The app's icons: Autocorrect, Remote Control, Phone Use, App Development, Offline Model, Clean reinstall and Credits.">
 
-The app is about 6 MB. It is a terminal and a small Linux system. I do not run a server, and the
-app has no analytics and no account of its own.
+The app is about 6 MB. It is a terminal and a small Linux system.
 
 It is made for a touch screen. Tap a choice in Claude Code to pick it. Pinch to change the text
 size. Long-press to select text and copy it. A row of keys above the keyboard gives you esc, tab,
@@ -77,9 +78,10 @@ All of this is about the Android app. There is an iOS app with the same Claude C
 ## Add-ons
 
 The three add-ons are off until you turn them on. On Android, tap ⋮ and then **Settings**. On iOS,
-tap ⋮ and then **Modules**.
+tap ⋮ and then **Modules**. Remote Control is a switch of its own, under **General**: it is not an
+add-on, but it brings the add-ons you have on to the Claude app.
 
-<img src="docs/images/settings.png" width="320" alt="Illustration of the Settings screen: Autocorrect, then the three add-ons with their switches, then Clean reinstall and the app's version.">
+<img src="docs/images/settings.png" width="320" alt="Illustration of the Settings screen. General: Autocorrect, and Remote Control, on, showing the phone's name as it appears in the Claude app. Add-ons: Phone Use, App Development and Offline Model with their switches. Then Clean reinstall and the app's version.">
 
 *This picture and the two checklist pictures further down are drawings of the app's screens. The
 other pictures are screenshots.*
@@ -101,7 +103,7 @@ When you turn an add-on on, the app shows a checklist. It installs what it can a
 steps that only you can do, like giving a permission. A small drawing at the top lights up as each
 part connects. At the end the app offers to restart Claude, so that Claude knows about the add-on.
 
-<img src="docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. Three rows are ticked. The current row asks you to turn on phone screen access, with an Open Settings button.">
+<img src="docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. Download, Install, Start and Allow for Shizuku-Next are ticked. The current row, Turn on phone screen access, has a Turn on button. Keep working after a restart is next.">
 
 When you turn an add-on off, the app removes it. You choose whether to keep its downloads.
 
