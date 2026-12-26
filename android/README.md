@@ -216,6 +216,8 @@ Turn on ⋮ → Settings → Remote Control, and the app keeps Claude Code's
 running. The phone then shows up in the Claude app and at claude.ai/code. A session you start there
 runs on the phone, in `/workspace`.
 
+<img src="../docs/images/remote-control.png" width="520" alt="Screenshot of claude.ai/code on a computer. The Runs on menu is open at Other machines, which lists the laptop and Pixel-10-Pro, the phone, running Claude Code 2.1.358 in /workspace.">
+
 The switch works like Autocorrect's: it turns on and off right there, and Remote Control runs out of
 sight. Its row says "On: shows as Matts-Pixel-9 in the Claude app", which is the phone's name
 (Settings › About phone › Device name) as the sandbox's hostname. Sessions are named after it.
