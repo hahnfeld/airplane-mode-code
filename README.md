@@ -41,6 +41,8 @@ airplane mode setting on your phone.
    updates. [Remote Control](https://code.claude.com/docs/en/remote-control) needs a Claude plan
    and an internet connection, so it does not work with the Offline Model.
 
+   <img src="docs/images/remote-control.png" width="520" alt="Screenshot of claude.ai/code on a computer. The Runs on menu is open at Other machines, which lists the laptop and Pixel-10-Pro, the phone, running Claude Code 2.1.358 in /workspace.">
+
 I have not found another app that does all four.
 
 ## Why you can trust it
