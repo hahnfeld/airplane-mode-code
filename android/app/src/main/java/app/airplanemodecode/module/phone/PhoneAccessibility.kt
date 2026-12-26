@@ -46,7 +46,28 @@ class PhoneAccessibility : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Before Android 13 events don't carry their display, so any change counts.
         if (event != null && (Build.VERSION.SDK_INT < 33 || event.displayId == watched)) changed = SystemClock.uptimeMillis()
+        // The user, holding the phone screen, tapped into a text field there: their keyboard, as on their own screen.
+        val field = event != null && fieldsOn >= 0 && (Build.VERSION.SDK_INT < 33 || event.displayId == fieldsOn) &&
+            (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED)
+        if (field && event!!.source?.isEditable == true) onField?.invoke()
     }
+
+    /** The display whose text fields raise the user's keyboard ([watchFields]); -1 for none. */
+    @Volatile private var fieldsOn = -1
+    @Volatile private var onField: (() -> Unit)? = null
+
+    /**
+     * While the user holds phone screen [displayId] full size, [onField] runs when they tap into a text field there (it
+     * raises their keyboard); null when they hand it back. Only those two events, and only then: otherwise none at all.
+     */
+    fun watchFields(displayId: Int, onField: (() -> Unit)?) {
+        this.onField = onField
+        fieldsOn = if (onField == null) -1 else displayId
+        if (watched < 0) serviceInfo = serviceInfo.apply { eventTypes = resting() }   // after() puts it back itself
+    }
+
+    /** The events the service gets when [after] isn't waiting on a screen: a text field's focus, while one's watched. */
+    private fun resting() = if (fieldsOn >= 0) AccessibilityEvent.TYPE_VIEW_FOCUSED or AccessibilityEvent.TYPE_VIEW_CLICKED else 0
 
     /**
      * Runs [action], waits for the display's screen to settle, and lists it as [ui] does, so each
@@ -56,7 +77,6 @@ class PhoneAccessibility : AccessibilityService() {
      */
     @Synchronized
     fun after(displayId: Int, quiet: Long, longest: Long, action: () -> Unit): String {
-        val idle = serviceInfo   // a copy: no events, as in res/xml/phone_accessibility.xml
         watched = displayId
         serviceInfo = serviceInfo.apply { eventTypes = AccessibilityEvent.TYPES_ALL_MASK }
         try {
@@ -74,7 +94,7 @@ class PhoneAccessibility : AccessibilityService() {
             }
         } finally {
             watched = -1
-            serviceInfo = idle
+            serviceInfo = serviceInfo.apply { eventTypes = resting() }   // none, as in res/xml/phone_accessibility.xml, unless fields are watched
         }
         return ui(displayId)
     }

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -19,6 +20,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Rational
+import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
 import android.view.InputDevice
@@ -30,12 +32,19 @@ import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import app.airplanemodecode.MainActivity
+import app.airplanemodecode.R
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -53,6 +62,11 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
     }
 
     val spec by lazy { spec(this, intent.getBooleanExtra(EXTRA_LANDSCAPE, false)) }
+    private lateinit var frame: Letterbox
+    private lateinit var input: KeyboardInput
+    private lateinit var keyboardButton: ImageView
+    /** Typing goes to the phone screen in order, off the main thread: Shizuku's binder, and accessibility's. */
+    private val typing = Executors.newSingleThreadExecutor()
     @Volatile private var shell: IShellService? = null
     private lateinit var view: SurfaceView
     /** Shown above the display while the user has it full size: how to hand it back. */
@@ -87,9 +101,25 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
             val pad = (8 * resources.displayMetrics.density).toInt()
             setPadding(pad * 2, pad, pad, pad)
             addView(TextView(context).apply {
-                text = "Claude waits while you use the phone screen"
+                text = "Claude waits for you"
                 setTextColor(Color.LTGRAY)
+                maxLines = 2
             }, LinearLayout.LayoutParams(0, -2, 1f))
+            // The keyboard, for the phone screen's text fields: it opens by itself when the user taps into one (with phone
+            // screen access on), and the glyph opens and closes it too. Lit while it's up.
+            input = KeyboardInput(context, ::typed, ::pressed)
+            addView(input, LinearLayout.LayoutParams(1, 1))
+            keyboardButton = ImageView(context).apply {
+                setImageResource(R.drawable.ic_keyboard)
+                setColorFilter(Color.LTGRAY)
+                scaleType = ImageView.ScaleType.CENTER
+                contentDescription = "Show keyboard"
+                isFocusable = false   // the keyboard's focus stays with the input, under it
+                setBackgroundResource(TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }.resourceId)
+                setOnClickListener { toggleKeyboard() }
+            }
+            val size = (48 * resources.displayMetrics.density).toInt()
+            addView(keyboardButton, LinearLayout.LayoutParams(size, size).apply { marginEnd = pad })
             addView(Button(context).apply {
                 text = "Hand back to Claude"
                 isAllCaps = false
@@ -97,11 +127,21 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
             })
             visibility = View.GONE
         }
+        // The display sits in a frame that takes what's left under the bar, letterboxed at its own shape (Letterbox).
+        frame = Letterbox(this, spec).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(view, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar, LinearLayout.LayoutParams(-1, -2))
-            addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         })
+        // The keyboard coming and going, however it does (the glyph, a field, Back): the glyph follows.
+        window.decorView.setOnApplyWindowInsetsListener { v, insets ->
+            keyboardLit(insets.isVisible(WindowInsets.Type.ime()))
+            v.onApplyWindowInsets(insets)
+        }
         current = this
     }
 
@@ -122,6 +162,22 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         super.onPictureInPictureModeChanged(inPip, newConfig)
         held = !inPip && !stopped
         if (::bar.isInitialized) bar.visibility = if (inPip) View.GONE else View.VISIBLE
+        if (::input.isInitialized) {
+            if (held) {
+                input.requestFocus()   // a hardware keyboard types at once; the on-screen one waits for a field or the glyph
+                PhoneAccessibility.instance?.watchFields(displayId) { runOnUiThread { showKeyboard() } }
+            } else {
+                hideKeyboard()   // small again: the keyboard is the user's screen's
+                PhoneAccessibility.instance?.watchFields(displayId, null)
+            }
+        }
+        // Held, the window keeps the phone screen's own shape, as large as it can be, however the phone is turned; back in
+        // PiP, as the phone is.
+        requestedOrientation = when {
+            !held -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            spec.landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
         if (!inPip && stopped) close()   // dismissed: see onStop
         // The PiP window can't take keyboard focus, but Android leaves focus on it; hand it back to
         // the terminal the first time, so the user (and the keyboard) carry on where they were. Not
@@ -139,6 +195,70 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         // Full size, Back is the phone screen's own; the bar's button, or leaving (Home, switching
         // apps), shrinks it.
         runCatching { key(KeyEvent.KEYCODE_BACK) }
+    }
+
+    private fun keyboardShown() = window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+
+    /** The keyboard, shown for the phone screen, or hidden if it's up: the bar's glyph. Shown with no field to type into, it says so. */
+    private fun toggleKeyboard() {
+        if (keyboardShown()) return hideKeyboard()
+        showKeyboard()
+        noField()
+    }
+
+    /** The user's keyboard, for the phone screen, while they hold it: from the glyph, or a tap into a text field there. */
+    private fun showKeyboard() {
+        if (!held || isFinishing) return
+        warned = false
+        input.requestFocus()
+        getSystemService(InputMethodManager::class.java).showSoftInput(input, 0)
+    }
+
+    /** Once each time the keyboard opens, if nothing on the phone screen would take what's typed: where to tap first. */
+    @Volatile private var warned = false
+    private fun noField() {
+        val a11y = PhoneAccessibility.instance ?: return   // without phone screen access there's no knowing: say nothing
+        if (warned || a11y.focusedField(displayId) != null) return
+        warned = true
+        runOnUiThread { Toast.makeText(this, "Tap a text field on the phone screen first", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** The glyph lit (and named for TalkBack) while the keyboard is up. */
+    private fun keyboardLit(up: Boolean) {
+        keyboardButton.setColorFilter(if (up) Color.WHITE else Color.LTGRAY)
+        keyboardButton.contentDescription = if (up) "Hide keyboard" else "Show keyboard"
+    }
+
+    private fun hideKeyboard() {
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+        input.clearFocus()
+    }
+
+    /** Runs [work] on [typing], in order; not once the window has closed. */
+    private fun later(work: () -> Unit) {
+        if (!typing.isShutdown) runCatching { typing.execute(work) }
+    }
+
+    /**
+     * What the user typed, into the phone screen's focused field: as keys, as a keyboard there would; what no key types
+     * (emoji, other scripts) straight into the field, through phone screen access. Said, briefly, when it can't be.
+     */
+    private fun typed(text: String) = later {
+        noField()
+        val failed = runCatching {
+            if (!text(text)) (PhoneAccessibility.instance ?: error(NO_SYMBOLS)).insert(displayId, text)
+        }.exceptionOrNull() ?: return@later
+        val why = when {
+            failed.message == NO_SYMBOLS -> NO_SYMBOLS
+            failed.message?.startsWith("only keyboard characters") == true -> "Only keyboard characters can go into a password"
+            else -> "Tap a text field on the phone screen first"
+        }
+        runOnUiThread { Toast.makeText(this, why, Toast.LENGTH_SHORT).show() }
+    }
+
+    /** A key the keyboard sent (Delete, Enter, an arrow), to the phone screen. */
+    private fun pressed(event: KeyEvent) = later {
+        runCatching { inject(KeyEvent(event).apply { source = InputDevice.SOURCE_KEYBOARD }) }
     }
 
     /** The user's touch on the full-size window, scaled to the display and sent to it. */
@@ -194,6 +314,8 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        if (held) PhoneAccessibility.instance?.watchFields(displayId, null)
+        typing.shutdown()
         release()
         super.onDestroy()
     }
@@ -277,6 +399,24 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         if (Build.VERSION.SDK_INT >= 31) setSeamlessResizeEnabled(false).setAutoEnterEnabled(true)
     }.build()
 
+    /**
+     * The frame the display is shown in: the display at its own shape, as large as fits, centred, black around it, never
+     * squeezed. In the PiP window, which takes its shape, that's all of it. Held full size, the space is the screen less
+     * Android's bars and the app's, shorter than the phone, so it's a little smaller, with black at its sides. Sized as
+     * the frame is measured, so it's right from the first frame of a change, not a frame late. The display itself never
+     * changes: Claude's screenshots, element bounds and taps stay the same numbers.
+     */
+    private class Letterbox(ctx: Context, private val spec: Spec) : FrameLayout(ctx) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val across = MeasureSpec.getSize(widthMeasureSpec)
+            val down = MeasureSpec.getSize(heightMeasureSpec)
+            setMeasuredDimension(across, down)
+            if (across <= 0 || down <= 0) return
+            val (w, h) = within(spec.width to spec.height, across, down)
+            for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+        }
+    }
+
     companion object {
         private const val LONG_EDGE = 1400
         private const val MAX_ASPECT = 2.35   // PiP windows can't be narrower than 1 : 2.39
@@ -285,6 +425,7 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
             private set
         /** Why the last start failed, for the bridge to report. */
         @Volatile var failure: String? = null
+        private const val NO_SYMBOLS = "Emoji and other symbols need phone screen access: turn it on in Phone Use's checklist"
         /** Set when `phone start` comes from the terminal on screen, to give it the focus back. */
         const val EXTRA_FROM_TERMINAL = "from-terminal"
         /** Set for a landscape phone screen (`phone start landscape`), for apps that only run that way. */
@@ -316,6 +457,13 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
             KeyEvent.KEYCODE_COMMA, KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_APOSTROPHE, KeyEvent.KEYCODE_AT,
         )
+
+        /** A [size] scaled to fit [across] by [down], keeping its shape: as large as fits. */
+        fun within(size: Pair<Int, Int>, across: Int, down: Int): Pair<Int, Int> {
+            val (w, h) = size
+            return if (across.toLong() * h > down.toLong() * w) (down.toLong() * w / h).toInt() to down
+            else across to (across.toLong() * h / w).toInt()
+        }
 
         /**
          * The phone's own aspect ratio and dp size (so apps lay out as they do on the phone), portrait

@@ -57,6 +57,15 @@ class SessionService : Service() {
     /** Until when (elapsedRealtime) the wake lock is owed to sessions started: [WAKE_LOCK_MS] after the last that wasn't Remote Control's. */
     private var sessionsUntil = 0L
     @Volatile private var turnStarted = Long.MAX_VALUE   // unknown start: never counts as long
+    /** Where [ProcessGuard] looks, every [ProcessGuard.TICK_MS] while the service runs: while sessions do. */
+    private val guard = android.os.HandlerThread("process-guard").apply { start() }
+    private val guarding = Handler(guard.looper)
+    private val look = object : Runnable {
+        override fun run() {
+            runCatching { ProcessGuard.tick(this@SessionService) }.onFailure { android.util.Log.w("ProcessGuard", it) }
+            guarding.postDelayed(this, ProcessGuard.TICK_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -80,6 +89,7 @@ class SessionService : Service() {
         }.apply { startWatching() }
         Modules.enabled(this).forEach { it.start(this) }
         runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(online) }
+        guarding.post(look)
     }
 
     /**
@@ -158,6 +168,12 @@ class SessionService : Service() {
         if (instance === this) instance = null
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(online) }
         watcher?.stopWatching()
+        // Last looks, for what the sessions' end left behind: a killed proot's commands are only handed to init once it
+        // has died, which can take a moment after Quit. Then no more.
+        guarding.removeCallbacks(look)
+        val app = applicationContext
+        guarding.post { repeat(4) { runCatching { ProcessGuard.tick(app) }; Thread.sleep(500) } }
+        guard.quitSafely()
         lock?.let { if (it.isHeld) it.release() }
         lock = null
         super.onDestroy()
@@ -198,9 +214,12 @@ class SessionService : Service() {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, SessionService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
+        val retryAt = MainActivity.remoteRetryAt.takeIf { it > 0 }?.let { android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(it)) }
+        val (title, text) = RemoteControl.notice(MainActivity.remoteOn(this), MainActivity.remoteUp, MainActivity.remoteStarting || MainActivity.remoteRunning,
+            MainActivity.remoteAsking, MainActivity.remoteFailure, MainActivity.remoteHost, retryAt)
         return Notification.Builder(this, CHANNEL)
-            .setContentTitle(if (MainActivity.remoteOn(this)) "Remote Control is on" else "Claude Code is running")
-            .setContentText(if (MainActivity.remoteOn(this)) "Claude Code is running" else null)
+            .setContentTitle(title)
+            .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentIntent(openApp())
             .addAction(Notification.Action.Builder(null, "Quit", stop).build())   // as ⋮ → Quit: everything, Remote Control too

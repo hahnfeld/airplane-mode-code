@@ -117,4 +117,38 @@ class RemoteControlTest {
         val size = parts.sumOf { it.readText().length } + 1_000
         assertTrue(size < 10_000, "brief would be about $size characters")
     }
+
+    // ---- killed, and started again ----
+
+    @Test fun `failing at once, twice in a row, online, registers afresh`() {
+        var quick = RemoteControl.quickFails(Failure.Other, 15_000, 0)
+        assertEquals(1, quick)
+        assertFalse(RemoteControl.registerAfresh(quick), "once could be anything")
+        quick = RemoteControl.quickFails(Failure.Other, 15_000, quick)
+        assertTrue(RemoteControl.registerAfresh(quick), "twice: the old registration isn't answered")
+    }
+
+    @Test fun `a run that got going, or a reason the app knows, starts the count over`() {
+        assertEquals(0, RemoteControl.quickFails(Failure.Other, RemoteControl.QUICK_MS + 1, 3), "it ran: it was registered")
+        assertEquals(0, RemoteControl.quickFails(Failure.Offline, 15_000, 1), "offline: no wonder it failed")
+        assertEquals(0, RemoteControl.quickFails(Failure.Account, 2_000, 1), "the account: a new registration won't help")
+    }
+
+    @Test fun `the registration Claude Code reuses is the one for the sandbox's folder`() =
+        assertEquals("/root/.claude/projects/-workspace/bridge-pointer.json", RemoteControl.POINTER)
+
+    @Test fun `the notification says on only once it has registered, and stopped when it has`() {
+        fun notice(up: Boolean = false, starting: Boolean = false, asking: Boolean = false, failure: Failure? = null, retryAt: String? = null) =
+            RemoteControl.notice(true, up, starting, asking, failure, "Pixel-10-Pro", retryAt)
+        assertEquals("Remote Control is on" to "Shows as Pixel-10-Pro in the Claude app", notice(up = true))
+        assertEquals("Remote Control is starting", notice(starting = true, failure = Failure.Other).first, "running, not yet registered")
+        assertEquals("Remote Control stopped" to "Trying again at 4:42 PM", notice(failure = Failure.Other, retryAt = "4:42 PM"))
+        assertEquals("Remote Control stopped" to "Tap to try again", notice(failure = Failure.Other))
+        assertEquals("Remote Control stopped" to Failure.Offline.summary, notice(failure = Failure.Offline))
+        assertEquals("Remote Control stopped" to Failure.Account.summary, notice(failure = Failure.Account))
+        assertEquals("Remote Control needs your answer", notice(up = true, asking = true).first)
+        assertEquals("Claude Code is running" to null, RemoteControl.notice(false, false, false, false, Failure.Other, "", null), "off: just the sessions")
+    }
+
+    @Test fun `on means past the longest a failing registration takes`() = assertTrue(RemoteControl.UP_MS > 15_000)
 }

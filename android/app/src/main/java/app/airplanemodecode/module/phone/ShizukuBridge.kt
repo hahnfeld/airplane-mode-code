@@ -559,6 +559,9 @@ object ShizukuBridge {
         }
     }
 
+    /** [command] in Shizuku's adb shell, for the app's own use; off the main thread. Throws if it fails, saying what it printed. */
+    fun shell(ctx: Context, command: String) = sh(ctx, command, mustSucceed = true)
+
     /** Tells the user, on the phone, what to turn on for Claude to read the phone screen; once a minute at most. */
     private fun remind(ctx: Context) = say(ctx, "Turn on Settings → Accessibility → Airplane Mode Code phone screen")
 

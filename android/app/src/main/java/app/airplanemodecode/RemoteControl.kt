@@ -67,6 +67,35 @@ internal object RemoteControl {
     /** Whether it's waiting on a question (whether to enable it, or trust the folder) in its last lines on [screen]. */
     fun asking(screen: String) = Regex("""\(y/n\)|\[y/N]""", RegexOption.IGNORE_CASE).containsMatchIn(lastLines(screen, 3))
 
+    /**
+     * Quick failures in a row, with one more ended [failure] after running [ranMs]: [before] + 1 if it got nowhere (stopped
+     * for no reason the app knows, online, within [QUICK_MS]), else none. Claude Code, started again after being killed,
+     * asks to reuse its last registration ([POINTER]), and when Anthropic's end doesn't answer that, it gives up after 15
+     * seconds, every time, until the record of it is gone.
+     */
+    fun quickFails(failure: Failure, ranMs: Long, before: Int) = if (failure == Failure.Other && ranMs < QUICK_MS) before + 1 else 0
+
+    /** Whether [quickFails] in a row call for a fresh registration: the record moved aside, so the next start doesn't ask to reuse it. */
+    fun registerAfresh(quickFails: Int) = quickFails >= FRESH_AFTER
+
+    /**
+     * The ongoing notification's title and text: whether Remote Control is on for the Claude app, and if not, why and
+     * what happens next. [up]: it has run past [UP_MS], so it has registered (a start that can't gives up sooner);
+     * [starting]: on its way there. [retryAt] is when it tries again, as the phone shows the time; null if none is set.
+     * A tap on the notification opens the app, which tries again at once.
+     */
+    fun notice(on: Boolean, up: Boolean, starting: Boolean, asking: Boolean, failure: Failure?, host: String, retryAt: String?): Pair<String, String?> =
+        when {
+            !on -> "Claude Code is running" to null
+            asking -> "Remote Control needs your answer" to "Tap, then ⋮ → Settings → Remote Control"
+            up -> "Remote Control is on" to "Shows as $host in the Claude app"
+            starting || failure == null -> "Remote Control is starting" to null
+            else -> "Remote Control stopped" to when (failure) {
+                Failure.Account, Failure.Policy, Failure.Offline -> failure.summary
+                else -> retryAt?.let { "Trying again at $it" } ?: "Tap to try again"
+            }
+        }
+
     /** The last [n] lines of [screen] with anything on them. */
     fun lastLines(screen: String, n: Int) = screen.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(n).joinToString("\n")
 
@@ -74,4 +103,12 @@ internal object RemoteControl {
     const val MAX_RETRY_MS = 30 * 60_000L
     /** A run this long was a working one: the next failure starts the waits over. */
     const val RAN_MS = 5 * 60_000L
+    /** Running this long, it has registered: Claude Code gives up on a registration after 15 seconds. */
+    const val UP_MS = 20_000L
+    /** A run that failed this soon got nowhere: never registered (that gives up at 15 seconds), or never got a session. */
+    const val QUICK_MS = 60_000L
+    /** Quick failures in a row before the next start registers afresh ([registerAfresh]). */
+    const val FRESH_AFTER = 2
+    /** Where Claude Code records the registration it asks to reuse when started again: per folder, /workspace's. */
+    const val POINTER = "/root/.claude/projects/-workspace/bridge-pointer.json"
 }
