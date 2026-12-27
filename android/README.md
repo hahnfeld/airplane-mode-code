@@ -198,6 +198,8 @@ one screen.
 
 - **Autocorrect** turns autocorrect on or off.
 - **Remote Control** lets you use the phone from the Claude app. See [Remote Control](#remote-control).
+- **Keep Android from stopping Claude** (Android 12L and later) turns off Android's limit on the
+  processes apps start. See [Android's process limit](#androids-process-limit).
 - **Add-ons** has a switch for each add-on. Offline Model has options, so its row opens a screen of
   its own.
 - **Clean reinstall** asks you to confirm, then builds the sandbox again from the start. It keeps
@@ -238,13 +240,50 @@ answers for you: it only reads, in Claude Code's own config, whether you have.
   - "Turned off by your organization": your Team or Enterprise admin has to allow it.
   - "Offline": it starts again by itself once the phone is back online.
   - "Stopped": something else. It tries again by itself, waiting longer each time, up to half an
-    hour.
+    hour. If it stops within a minute twice in a row, the app moves Claude Code's record of its last
+    registration aside (`bridge-pointer.json`, kept as `bridge-pointer.json.stale`), so the next try
+    registers from scratch. After Android kills Remote Control, Claude Code otherwise asks to reuse
+    that registration, and when Anthropic's servers don't answer, every restart times out after 15
+    seconds. The app never types into Claude Code for this: it only moves that file.
+- **The notification says how it is**: "Remote Control is on" once it has started, "Remote Control
+  stopped" when it has, with why, or when it tries again. Tap it to try again at once.
 - **It comes back by itself** after the phone goes offline, after Android stops the app, after a
   restart of the phone and after an update of the app. Only ⋮ → Quit (or the notification's Quit)
   stops it, until you open the app again or restart the phone.
 - **Battery.** While it runs, the app keeps the phone from sleeping, so the Claude app can always
   reach it. While it can't run, it does not.
 - Notifications for sessions from the Claude app come from the Claude app, not from this one.
+
+### Android's process limit
+
+From Android 12, Android limits the processes apps start for themselves to 32, across all apps
+together. Everything in the sandbox counts: proot, Claude, and each command Claude runs. A busy
+moment, like several helpers searching at once, can pass that, and then Android kills the oldest
+processes first: Remote Control, Claude's sessions, and the proots they run in.
+
+The app does two things about it, without being asked:
+
+- **It ends the newest commands first.** Every two seconds while sessions run, it counts its own
+  processes. Past 30, it ends the newest commands Claude ran until 28 are left, so one of Claude's
+  commands fails (Claude can run it again) instead of a whole session: Android, past its limit,
+  kills the oldest first. It only ends commands Claude's Bash tool ran, never Claude, proot, what you
+  run in the Shell tab, Claude's tool servers, `apk`, or anything that has run for ten minutes.
+  Claude is told what a command ended this way means, and Settings says so, in orange, by the
+  switch below. Other apps' processes count toward Android's 32 too, and the app can't see them,
+  so this can't always be first.
+- **It cleans up what a killed sandbox leaves behind.** Commands that ran under a killed proot keep
+  running without it. Every system call they make fails, and one stuck in a loop can use a whole
+  CPU core until the battery runs out. The app finds them (no proot traces them any more, and
+  their parents lead to nothing of the app's) and ends them.
+
+To be sure, turn the limit off: ⋮ → Settings → **Keep Android from stopping Claude**. With Shizuku
+running (from Phone Use), it's one tap. Otherwise, on Android 14 and later, the switch opens
+Developer options at **Disable child process restrictions**, for you to turn on. On Android 12L
+and 13 it needs Shizuku, or a computer: `adb shell settings put global
+settings_enable_monitor_phantom_procs false`. It's Android's setting, for every app, and takes
+effect at once. Set through Shizuku or adb, it stays, through restarts and with Developer options
+off. Set in Developer options, it lasts only while Developer options stay on. Turn the switch off
+again to bring Android's limit back.
 
 ### Installing packages
 
@@ -543,10 +582,14 @@ there. If it does, go to App info → ⋮ → Allow restricted settings. Until t
 `phone` command asks.
 
 To take control, tap the window, then its expand button. The phone screen is now yours: your
-touches go to its apps, and Back is its Back. Claude's next action waits until you give the screen
-back, and then Claude is told that the screen may have changed. To give it back, tap **Hand back to
-Claude** in the bar above it, or swipe home, or switch apps. The window gets small again without
-closing.
+touches go to its apps, and Back is its Back. It keeps its shape, a little smaller than the
+screen, with black at its sides, so the bar above it squeezes nothing. A landscape phone screen
+turns the window to landscape while you hold it.
+
+To type, tap a text field on the phone screen: your keyboard opens, and what you type goes into
+that field. The keyboard glyph in the bar opens and closes it too, and is lit while it's up. It's
+plain typing, without suggestions or swipe typing. Opening it by a tap, and emoji and other
+characters no key types, need phone screen access.
 
 Airplane Mode Code's Shizuku service creates the virtual display with adb-shell rights. It uses the
 same method as scrcpy's `--new-display`. The display draws straight into the floating window. There

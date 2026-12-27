@@ -71,6 +71,7 @@
             android:taskAffinity="${applicationId}.phone"
             android:excludeFromRecents="true"
             android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection" />
 
         <!-- Phone Use: how Claude reads and operates the phone screen. The user turns it on in

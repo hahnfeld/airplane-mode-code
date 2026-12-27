@@ -2,19 +2,17 @@ Airplane Mode Code runs Anthropic's own Claude Code CLI on your Android phone, i
 
 ## Install
 
-Download **airplane-mode-code-2.10.1.apk** below and open it on the phone. It installs over 2.10.0 and keeps your login and files. On the home screen its name is "Air Mode Code".
+Download **airplane-mode-code-2.11.0.apk** below and open it on the phone. It installs over 2.10.1 and keeps your login and files. On the home screen its name is "Air Mode Code".
 
-## What's new in 2.10.1
+## What's new in 2.11.0
 
-- **No wrong turn to Shizuku-Next's download page.** If the Shizuku app on your phone has no screen of its own (a companion app that stands in for another one), Phone Use's checklist now asks you to open the app that runs your Shizuku, rather than sending you to download Shizuku-Next.
-
-## New in 2.10.0
-
-- **Phone Use sets up Shizuku for you.** Its checklist now gets [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next), an actively maintained Shizuku: tap Download, then Install, and Android asks you to confirm. The app checks the download really is Shizuku-Next (its package and its developer's signing certificate) before it's kept. No more hunting for Shizuku's download page.
-- **Clearer help at every step.** Starting Shizuku-Next says what usually stands in the way (Wi-Fi, Developer options, its pairing notification). If the download fails, the row says why in plain words, with a link to get it yourself.
-- **Phone screen access in one tap.** "Turn on" switches on the app's own accessibility service for you, with Shizuku's rights, so you don't have to find it in Android's settings or get past its "Restricted setting" block. If that doesn't work, it opens the settings as before.
-- **Keeps working after a restart.** An optional last step turns on Shizuku-Next's Start on boot, so Phone Use doesn't stop every time the phone restarts.
-- **Any Shizuku still works.** If you already have Shizuku, another fork, or Sui on a rooted phone, the checklist uses it under its own name and doesn't replace it.
+- **Android stops Claude less often.** Android limits the processes apps start to 32, across all apps, and past that it kills the oldest: Remote Control and Claude's sessions. The app now counts its own and, near the limit, ends the newest short-lived commands first, so a command fails and Claude can run it again, rather than a whole session ending. Settings says when it has had to.
+- **Or turn Android's limit off.** ⋮ → Settings → Keep Android from stopping Claude. With Shizuku running it's one tap; otherwise, on Android 14 and later, it opens Developer options at "Disable child process restrictions". It's Android's setting, for every app.
+- **No battery drain after a kill.** If Android kills a sandbox anyway, what was running in it is cleaned up, instead of carrying on without it, where one could use a whole CPU core until the battery ran out.
+- **Remote Control comes back after Android kills it.** If it stops within a minute twice in a row, the app has Claude Code register afresh, instead of asking again and again to reuse a registration Anthropic's servers no longer answer.
+- **The notification says when Remote Control has stopped**, why, and when it tries again. Tap it to try at once.
+- **The phone screen isn't squeezed at full size.** Expanded, Phone Use's phone screen keeps its shape, a little smaller with black at its sides, instead of being squashed under the bar at the top.
+- **Type on the phone screen.** Expanded, tap a text field and your keyboard opens and types into it. The keyboard glyph in the bar at the top opens and closes it too. It's plain typing, without suggestions or swipe typing.
 
 ## Good to know
 

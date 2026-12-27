@@ -39,6 +39,7 @@ import android.widget.TextView
 import android.widget.Toast
 import app.airplanemodecode.module.Module
 import app.airplanemodecode.module.Modules
+import app.airplanemodecode.module.phone.ShizukuBridge
 import com.termux.terminal.KeyHandler
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
@@ -211,6 +212,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
     override fun onPause() {
         main.removeCallbacks(tick)
         visible = false
+        if (shown == Tab.Remote) SessionService.rewake()   // as leaving its tab: once answered, it no longer needs an answer
         super.onPause()
     }
 
@@ -293,6 +295,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         if (settingUp) return
         checklist = null   // a module's list: as if Later
         autocorrect?.forget()
+        // Leaving Remote Control's terminal, where its question may just have been answered: the notification looks again.
+        if (shown == Tab.Remote && tab != Tab.Remote) SessionService.rewake()
         shown = tab
         sessions[tab]?.let { attach(it) } ?: restart(tab)
     }
@@ -680,6 +684,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             prefs(this).edit().putBoolean(REMOTE_CONTROL, on).apply()
             remoteFailure = null
             remoteTries = 0
+            quickFails = 0
             if (on) {
                 if (remoteConsented()) return ensureRemote(this)
                 Toast.makeText(this, "Claude Code asks once: type y to allow Remote Control", Toast.LENGTH_LONG).show()
@@ -745,6 +750,68 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             // Running, but asking something (whether to enable it, or to trust the folder) where no one can see.
             return if (RemoteControl.asking(s.emulator?.screen?.transcriptText.orEmpty())) "Waiting for your answer: tap to answer" else null
         }
+
+    /**
+     * Android's phantom-process limit turned [off], or back on (Settings → Keep Android from stopping Claude): in one tap through Shizuku if
+     * it's running and allowed; else Developer options, at its switch, for the user to flip (Android 14 and later); else
+     * how to, from a computer. Settings shows what's set once the app's back in view, or at once after Shizuku's done.
+     */
+    internal fun processLimit(off: Boolean) {
+        val limit = ProcessGuard.Limit
+        if (!ShizukuBridge.hasPermission()) return processLimitByHand(off)
+        thread {
+            val failed = runCatching { ShizukuBridge.shell(this, limit.command(off)) }.isFailure
+            main.post {
+                when {
+                    failed -> processLimitByHand(off, "Shizuku couldn't change it. ")
+                    // Back on, but still off: Developer options' switch has it off too, and only it can undo that.
+                    !off && !limit.on(this) -> limit.developerOptions(this)?.let {
+                        Toast.makeText(this, "Turn off \"Disable child process restrictions\" too, then come back", Toast.LENGTH_LONG).show()
+                        runCatching { startActivity(it) }
+                    }
+                }
+                settings?.refresh()
+            }
+        }
+    }
+
+    /**
+     * Without Shizuku: Developer options, at the switch, for the user to flip, then come back (Android 14 and later),
+     * unless the shell set it, which the switch can't undo; else the way to do it from a computer, to copy.
+     */
+    private fun processLimitByHand(off: Boolean, before: String = "") {
+        val limit = ProcessGuard.Limit
+        val developer = limit.developerOptions(this)
+        val shellSet = limit.setByShell(this)
+        when {
+            developer != null && !shellSet -> {
+                Toast.makeText(this, "${before}Turn ${if (off) "on" else "off"} \"Disable child process restrictions\" (under Apps), then come back", Toast.LENGTH_LONG).show()
+                runCatching { startActivity(developer) }
+            }
+            android.os.Build.VERSION.SDK_INT >= 34 && !shellSet -> {
+                Toast.makeText(this, "${before}Turn on Developer options first: tap Build number 7 times, then come back", Toast.LENGTH_LONG).show()
+                runCatching { startActivity(limit.aboutPhone()) }
+            }
+            else -> {
+                val shizuku = if (ShizukuBridge.isRunning()) "Allow this app in Shizuku (Phone Use's checklist)" else "Start Shizuku (Phone Use, below, sets it up)"
+                val why = if (shellSet) "It was set through Shizuku or adb, so only they can change it. " else ""
+                AlertDialog.Builder(this)
+                    .setTitle("Needs Shizuku")
+                    .setMessage("$before$why$shizuku, then tap this again. Or, from a computer:\n\nadb shell ${limit.command(off)}")
+                    .setPositiveButton("OK", null)
+                    .show()
+                    .findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)   // the command, to copy
+            }
+        }
+    }
+
+    /** What tapping the limit's row does, for TalkBack, when it leaves the app; null when it's done here. */
+    internal fun processLimitLeaves(): String? = when {
+        ShizukuBridge.hasPermission() -> null
+        ProcessGuard.Limit.setByShell(this) -> null
+        android.os.Build.VERSION.SDK_INT >= 34 -> "open Android's settings"
+        else -> null
+    }
 
     private fun corrector(session: TerminalSession): Autocorrect? {
         if (session !== sessions[Tab.Claude] || !autocorrects) return null
@@ -935,10 +1002,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
                 sessions[tab] = s
                 if (tab == Tab.Remote) {
                     remoteSince = SystemClock.elapsedRealtime()
-                    remoteAsking = false
                     remoteHost = host
                     checkAsking(s, ctx)
-                    activity?.settings?.refresh()   // Settings, if open, says it's on
+                    activity?.settings?.refresh()   // Settings, if open, says it's starting
+                    // Then, still running, it's on: the notification and Settings say so.
+                    main.postDelayed({ if (sessions[Tab.Remote] === s && s.isRunning) { SessionService.rewake(); ui?.settings?.refresh() } },
+                        RemoteControl.UP_MS)
                 }
                 // Started out of sight while its tab is showing (a retry): it shows, not the session that ended.
                 if (activity != null && (show || shown == tab)) {
@@ -956,6 +1025,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         /** Whether Remote Control's process is up (or about to be: a session counts as running till it ends). Main thread. */
         val remoteRunning get() = sessions[Tab.Remote]?.isRunning == true
 
+        /** Running long enough to have registered ([RemoteControl.UP_MS]): there for the Claude app. Main thread. */
+        val remoteUp get() = remoteRunning && SystemClock.elapsedRealtime() - remoteSince >= RemoteControl.UP_MS
+
         /** ⋮ → Quit, or the notification's Quit: nothing starts again until the app is opened (or the phone restarted). */
         @Volatile private var quit = false
         /** A start is under way, between [ensureRemote] and its session being in place. Main thread, as all of these. */
@@ -963,10 +1035,18 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             private set
         /** A retry is set ([retryIn]): an alarm, which Doze lets through, where a Handler's delay would wait for the phone to wake. */
         private var retryDue = false
+        /** When that retry is due, by the wall clock, for the notification to say; 0 with none set. */
+        var remoteRetryAt = 0L
+            private set
         private var remoteTries = 0
+        /** Runs in a row that failed at once ([RemoteControl.quickFails]): two, and the next registers afresh ([fresh]). */
+        private var quickFails = 0
+        /** The next start registers afresh ([registerAfresh]). */
+        private var fresh = false
         private var remoteSince = 0L
         /** Why it last stopped, while it's down ([remoteProblem]); null while it runs, or before it's ever stopped. */
-        private var remoteFailure: RemoteControl.Failure? = null
+        internal var remoteFailure: RemoteControl.Failure? = null
+            private set
         /** The name the running Remote Control goes by: the phone's, as it was when it started. */
         var remoteHost = ""
             private set
@@ -974,6 +1054,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private var appContext: Context? = null
 
         private fun cancelRetry() {
+            remoteRetryAt = 0
             if (!retryDue) return
             retryDue = false
             appContext?.let { it.getSystemService(android.app.AlarmManager::class.java).cancel(SessionService.ensureLater(it)) }
@@ -982,6 +1063,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         /** Tries again in [ms], asleep or not: the alarm starts the service for it ([SessionService.ensureLater]), as after a reboot. */
         private fun retryIn(app: Context, ms: Long) {
             retryDue = true
+            remoteRetryAt = System.currentTimeMillis() + ms
             app.getSystemService(android.app.AlarmManager::class.java).setAndAllowWhileIdle(
                 android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + ms, SessionService.ensureLater(app))
         }
@@ -1002,15 +1084,18 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             cancelRetry()
             remoteStarting = true
             remoteFailure = null   // trying again: what stopped it last may be past (Settings says so until it stops again)
+            val afresh = fresh.also { fresh = false }
             thread {
                 try {
+                    if (afresh) registerAfresh(app)
                     val sandbox = Sandbox(app)
                     if (sandbox.ready) launch(sandbox, Tab.Remote, app, show = false)   // not set up yet: setup's end asks again
                 } catch (e: Exception) {
                     Log.e(TAG, "Remote Control didn't start", e)
                     main.post { remoteFailure = RemoteControl.Failure.Other; retryIn(app, RemoteControl.RETRY_MS) }
                 } finally {
-                    main.post { remoteStarting = false }   // after launch's own post: the session is in place by then
+                    // After launch's own post: the session is in place by then. Started or not, the notification follows.
+                    main.post { remoteStarting = false; SessionService.rewake() }
                 }
             }
         }
@@ -1027,19 +1112,41 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private fun remoteExited(s: TerminalSession) {
             val app = appContext ?: return
             if (sessions[Tab.Remote] !== s) return
-            SessionService.rewake()   // no wake lock for it while it's down
-            if (quit || !remoteOn(app)) { remoteFailure = null; return }
+            if (quit || !remoteOn(app)) { remoteFailure = null; SessionService.rewake(); return }
             val failure = RemoteControl.classify(s.emulator?.screen?.transcriptText.orEmpty(), s.exitStatus, online(app))
             remoteFailure = failure
             // Asked whether to enable it, the user said no: it's off, as they want, and Settings shows it so.
             if (failure == RemoteControl.Failure.Declined) {
                 prefs(app).edit().putBoolean(REMOTE_CONTROL, false).apply()
+                SessionService.rewake()
                 return
             }
             ui?.settings?.refresh()   // Settings, if open, says why
-            remoteTries = if (SystemClock.elapsedRealtime() - remoteSince > RemoteControl.RAN_MS) 0 else remoteTries + 1
+            val ran = SystemClock.elapsedRealtime() - remoteSince
+            remoteTries = if (ran > RemoteControl.RAN_MS) 0 else remoteTries + 1
+            quickFails = RemoteControl.quickFails(failure, ran, quickFails)
+            if (RemoteControl.registerAfresh(quickFails)) {
+                quickFails = 0
+                fresh = true
+                val note = "\r\nStopped twice right away. Next time it starts with a new registration.\r\n".toByteArray()
+                s.emulator?.append(note, note.size)
+            }
             RemoteControl.retryDelay(failure, remoteTries)?.let { retryIn(app, it) }
+            SessionService.rewake()   // no wake lock for it while it's down; the notification says it's down, and till when
             stopServiceIfIdle(app)   // with no retry due, nothing's left to keep alive: the app's return, or a reboot, brings it back
+        }
+
+        /**
+         * After quick failures in a row: the record of Claude Code's last registration moved aside (kept, beside it, as
+         * .stale) as its next start begins, so it registers afresh, not asking to reuse one Anthropic's end no longer
+         * answers for (it gives up after 15 seconds, every time, and only this ends that). Two quick failures of other
+         * kinds (a server error, a crash) move it too: then the cost is only a new registration, where the cost of not
+         * moving it is Remote Control down until the user finds this file. Its own file, as the user would move it:
+         * nothing is typed into Claude Code. Off the main thread.
+         */
+        private fun registerAfresh(app: Context) {
+            val pointer = Sandbox(app).hostFile(RemoteControl.POINTER)
+            if (pointer.isFile && pointer.renameTo(File(pointer.path + ".stale"))) Log.w(TAG, "Remote Control registers afresh")
         }
 
         /**
@@ -1051,17 +1158,19 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             if (!working && sessions.values.none { it.isRunning } && !remoteDue) SessionService.stop(app)
         }
 
-        /** Remote Control started out of sight is waiting on a question, so no one sees it: it holds no wake lock, and says so. */
-        @Volatile var remoteAsking = false
-            private set
+        /**
+         * Remote Control is waiting on a question (whether to enable it, or trust the folder), read from its screen each
+         * time it's asked: answered, it's no longer. While it waits it holds no wake lock, and the notification says so.
+         * Main thread.
+         */
+        val remoteAsking get() = sessions[Tab.Remote]?.takeIf { it.isRunning }?.let { RemoteControl.asking(it.emulator?.screen?.transcriptText.orEmpty()) } == true
 
         /** A hidden start of [s] asks its questions (enable it? trust the folder?) at once: looked at once, a little after. */
         private fun checkAsking(s: TerminalSession, app: Context) = main.postDelayed({
             if (sessions[Tab.Remote] !== s || !s.isRunning || s === current && ui?.hasWindowFocus() == true) return@postDelayed
-            if (!RemoteControl.asking(s.emulator?.screen?.transcriptText.orEmpty())) return@postDelayed
-            remoteAsking = true
+            if (!remoteAsking) return@postDelayed
             SessionService.rewake()
-            SessionService.alert(app, "Remote Control needs your answer: open Settings → Remote Control")
+            SessionService.alert(app, "Remote Control needs your answer: tap, then ⋮ → Settings → Remote Control")
             ui?.settings?.refresh()
         }, ASK_CHECK_MS)
 
@@ -1119,6 +1228,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         fun stop(ctx: Context) {
             quit = true
             main.post {
+                quickFails = 0   // a quick failure before Quit and one after the next open aren't "in a row"
                 cancelRetry()
                 finishAll()
                 Modules.all.forEach { runCatching { it.stop(ctx) } }

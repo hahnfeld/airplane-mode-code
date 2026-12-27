@@ -78,12 +78,32 @@ internal class Settings(private val activity: MainActivity, private val sandbox:
         // to see why (or answer it), with the switch a target of its own. Running, the name the Claude app knows this phone by.
         val remote = activity.remoteControl
         val problem = activity.remoteProblem
-        val summary = problem ?: if (remote && MainActivity.remoteRunning) "On: shows as ${MainActivity.remoteHost} in the Claude app" else "Use this phone from the Claude app"
+        val summary = problem ?: when {
+            remote && MainActivity.remoteUp -> "On: shows as ${MainActivity.remoteHost} in the Claude app"
+            remote && (MainActivity.remoteRunning || MainActivity.remoteStarting) -> "Starting…"
+            else -> "Use this phone from the Claude app"
+        }
         val toggle = { activity.remoteControl = !remote; refresh() }
         row(R.drawable.ic_remote_control, "Remote Control", summary, Switch(activity).apply { isChecked = remote }, alert = problem != null,
             onEnd = toggle.takeIf { problem != null }) {
             if (problem != null) activity.showRemote() else toggle()
         }.takeIf { problem != null }?.let { clickAction(it, "show Remote Control") }
+        // Android's limit on the processes apps start, where it has one: any session can set it off, and it ends them all.
+        // Its switch is on when the limit is lifted. Once the app has had to end a command for it, the row says so.
+        if (ProcessGuard.Limit.applies) {
+            val limit = ProcessGuard.Limit
+            val limited = limit.on(activity)
+            val warn = limited && ProcessGuard.ended
+            val summary = when {
+                warn -> "Ended a command to stay under Android's limit. Turn this on to stop that"
+                limited -> "Android can end Claude when it runs many commands at once. Lifts that limit, for all apps"
+                limit.setByShell(activity) -> "On: Android's process limit is lifted, for all apps"
+                else -> "On: lifted while Developer options stay on"
+            }
+            val row = row(R.drawable.ic_phone, "Keep Android from stopping Claude", summary, Switch(activity).apply { isChecked = !limited },
+                alert = warn) { activity.processLimit(off = limited) }
+            activity.processLimitLeaves()?.let { clickAction(row, it) }
+        }
         header("Add-ons")
         val enabled = Modules.enabled(activity)
         for (module in Modules.all) {
