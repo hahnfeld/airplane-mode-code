@@ -415,13 +415,16 @@ class Sandbox(private val ctx: Context) {
         fun asset(name: String) = ctx.assets.open(name).use { it.readBytes().decodeToString() }.trimEnd()
         val brief = buildString {
             append(asset("brief.md")).append('\n')
-            append("- Airplane Mode Code has optional add-ons, which the user turns on in its ⋮ menu → Settings → Add-ons: ")
+            append("- Airplane Mode Code's add-ons, which the user turns on in its ⋮ → Settings → Add-ons: ")
             append(Modules.all.joinToString("; ") { "${it.title} (${if (it in on) "on" else "off"}): ${it.blurb}" })
-            append(". If a task needs one that's off, tell the user how to turn it on rather than working around it.\n")
+            append(". One that's off has none of its commands here.\n")
             on.forEach { append(asset("modules/${it.id}/brief.md")).append('\n') }
+            // Only while Android's limit is on, and only what it is: how to work is Claude's own call.
+            if (ProcessGuard.Limit.on(ctx)) append(LIMIT_BRIEF).append('\n')
         }
         replace(File(libexec, "app-brief.md"), executable = false) { it.write(brief.toByteArray()) }
     }
+
 
     private fun copyAsset(name: String, to: File, executable: Boolean = false) =
         replace(to, executable) { out -> ctx.assets.open(name).use { it.copyTo(out, 1 shl 16) } }
@@ -685,6 +688,10 @@ class Sandbox(private val ctx: Context) {
     }
 
     companion object {
+        /** Why Android's process limit exists, while it's on: what it is and does, and nothing on what to do about it. */
+        internal const val LIMIT_BRIEF = "- Android caps the processes all apps start at 32, so runaway background work can't drain the battery; " +
+            "everything here counts. Past it, Android ends the oldest and this app the newest commands first, so a command can end Killed (exit 137) by no fault of its own."
+
         /**
          * [deviceName] as a hostname: letters, digits and dashes, at most 63 ("Matt's Pixel 9" is Matts-Pixel-9). One with
          * none of those (a name in another script) gives way to [model], and that to "localhost".

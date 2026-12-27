@@ -61,8 +61,12 @@ class SessionService : Service() {
     private val guard = android.os.HandlerThread("process-guard").apply { start() }
     private val guarding = Handler(guard.looper)
     private val look = object : Runnable {
+        /** What the last look failed with: logged once, not every two seconds while it goes on. */
+        private var failed: String? = null
         override fun run() {
-            runCatching { ProcessGuard.tick(this@SessionService) }.onFailure { android.util.Log.w("ProcessGuard", it) }
+            val error = runCatching { ProcessGuard.tick(this@SessionService) }.exceptionOrNull()
+            if (error != null && error.toString() != failed) android.util.Log.w("ProcessGuard", error)
+            failed = error?.toString()
             guarding.postDelayed(this, ProcessGuard.TICK_MS)
         }
     }

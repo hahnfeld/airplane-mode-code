@@ -112,7 +112,7 @@ internal object ProcessGuard {
         Limit.look(ctx)
         if (!Limit.counting(ctx)) return
         val hz = 100L   // USER_HZ: 100 on every Android kernel
-        val now = File("/proc/uptime").readText().substringBefore(' ').toDouble().times(hz).toLong()
+        val now = ticks(android.os.SystemClock.elapsedRealtime(), hz)
         val starts = procs.associate { it.pid to it.start }
         val excess = excess(procs.filter { it.pid !in orphans }, app, now, hz)
         for (pid in excess) end(pid, starts.getValue(pid), "a command over Android's process limit")
@@ -122,6 +122,12 @@ internal object ProcessGuard {
     /** It has ended a command since the app started: Settings says so, by the switch that would have spared it. */
     @Volatile var ended = false
         private set
+
+    /**
+     * The clock's ticks since boot, as /proc/<pid>/stat counts a process's start, from Android's [elapsedMs] since boot:
+     * both count time asleep too. Not from /proc/uptime, which Android keeps from apps (EACCES).
+     */
+    fun ticks(elapsedMs: Long, hz: Long) = elapsedMs * hz / 1000
 
     /** Kills [pid], if it's still the process that started at [start]: not another that has since been given its number. */
     private fun end(pid: Int, start: Long, why: String) {

@@ -268,7 +268,7 @@ The app does two things about it, without being asked:
   commands fails (Claude can run it again) instead of a whole session: Android, past its limit,
   kills the oldest first. It only ends commands Claude's Bash tool ran, never Claude, proot, what you
   run in the Shell tab, Claude's tool servers, `apk`, or anything that has run for ten minutes.
-  Claude is told what a command ended this way means, and Settings says so, in orange, by the
+  While the limit is on, Claude is told why it exists, and why a command may end this way, and Settings says so, in orange, by the
   switch below. Other apps' processes count toward Android's 32 too, and the app can't see them,
   so this can't always be first.
 - **It cleans up what a killed sandbox leaves behind.** Commands that ran under a killed proot keep
