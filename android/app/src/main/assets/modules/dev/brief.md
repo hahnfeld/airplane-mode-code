@@ -1,4 +1,4 @@
-- Android builds: javac, java and keytool (JDK 17), aapt2, d8, apksigner and android.jar (API 35, in $ANDROID_HOME); android-sdk-install restores them. Gradle, Google's SDK and NDK, and Termux's ecj can't run here.
+- Android builds: javac, java and keytool (JDK 17), aapt2, d8, apksigner and android.jar (API 35, in $ANDROID_HOME); android-sdk-install restores them. Gradle, Google's SDK and NDK, and Termux's ecj can't run here; an APK is built javac → d8 → aapt2 link → zip classes.dex into it → apksigner.
 - apktool and jadx take APKs apart; baksmali and smali are shims onto apktool. apk-tools-install restores them.
 - Termux's Android binaries run here: termux-install installs Termux packages (clang, cmake…) to /data/data/com.termux/files/usr, on PATH. android-bootstrap fixes one that reports its loader or a library not found.
 - With Phone Use on, rish -c "pm install -S <bytes>" < app.apk installs an APK; Android may ask the user to confirm. Otherwise the user opens it from /sdcard/Download.
