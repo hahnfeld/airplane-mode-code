@@ -2,9 +2,13 @@ Airplane Mode Code runs Anthropic's own Claude Code CLI on your Android phone, i
 
 ## Install
 
-Download **airplane-mode-code-2.11.1.apk** below and open it on the phone. It installs over 2.11.0 and keeps your login and files. On the home screen its name is "Air Mode Code".
+Download **airplane-mode-code-2.11.2.apk** below and open it on the phone. It installs over 2.11.1 and keeps your login and files. On the home screen its name is "Air Mode Code".
 
-## What's new in 2.11.1
+## What's new in 2.11.2
+
+- **Claude knows how to build an APK here again.** With App Development on, its brief names the build chain (javac, d8, aapt2, zip, apksigner), since there's no Gradle on the phone. 2.11.1's shorter briefs had left it out.
+
+## New in 2.11.1
 
 - **The process guard works.** In 2.11.0 it read the time from a file Android keeps from apps, so ending commands near Android's limit never happened, and the app's log filled with the same error every two seconds. It now uses Android's own clock, and a failure is logged once.
 - **Claude runs as many agents in parallel as before.** 2.11.0 told Claude in every session that Android ends processes past about 30, and Claude took that as a reason to run fewer agents at once. Now Claude is told only why the limit exists, while it's on, and works out the rest itself.
