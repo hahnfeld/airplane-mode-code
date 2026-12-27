@@ -2,9 +2,15 @@ Airplane Mode Code runs Anthropic's own Claude Code CLI on your Android phone, i
 
 ## Install
 
-Download **airplane-mode-code-2.11.0.apk** below and open it on the phone. It installs over 2.10.1 and keeps your login and files. On the home screen its name is "Air Mode Code".
+Download **airplane-mode-code-2.11.1.apk** below and open it on the phone. It installs over 2.11.0 and keeps your login and files. On the home screen its name is "Air Mode Code".
 
-## What's new in 2.11.0
+## What's new in 2.11.1
+
+- **The process guard works.** In 2.11.0 it read the time from a file Android keeps from apps, so ending commands near Android's limit never happened, and the app's log filled with the same error every two seconds. It now uses Android's own clock, and a failure is logged once.
+- **Claude runs as many agents in parallel as before.** 2.11.0 told Claude in every session that Android ends processes past about 30, and Claude took that as a reason to run fewer agents at once. Now Claude is told only why the limit exists, while it's on, and works out the rest itself.
+- **Shorter briefs.** What the app tells Claude about the phone and its add-ons is now facts only, about half as long, so it takes less of Claude's context. Claude decides how to work; `phone help` lists the phone screen's commands.
+
+## New in 2.11.0
 
 - **Android stops Claude less often.** Android limits the processes apps start to 32, across all apps, and past that it kills the oldest: Remote Control and Claude's sessions. The app now counts its own and, near the limit, ends the newest short-lived commands first, so a command fails and Claude can run it again, rather than a whole session ending. Settings says when it has had to.
 - **Or turn Android's limit off.** ⋮ → Settings → Keep Android from stopping Claude. With Shizuku running it's one tap; otherwise, on Android 14 and later, it opens Developer options at "Disable child process restrictions". It's Android's setting, for every app.

@@ -80,7 +80,6 @@ enum Modules {
     /// The brief's line about modules, before the enabled ones' own parts. Android's says the same.
     static var briefLine: String {
         let list = all.map { "\($0.title) (\(isOn($0) ? "on" : "off")): \($0.blurb)" }.joined(separator: "; ")
-        return "- This app has optional modules, which the user turns on in its ⋮ menu → Modules: \(list). " +
-            "If a task needs one that's off, tell the user how to turn it on rather than working around it."
+        return "- This app's modules, which the user turns on in its ⋮ → Modules: \(list). One that's off has none of its commands here."
     }
 }

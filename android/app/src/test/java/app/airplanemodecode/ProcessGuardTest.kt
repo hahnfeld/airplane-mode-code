@@ -144,4 +144,18 @@ class ProcessGuardTest {
         assertEquals("settings put global settings_enable_monitor_phantom_procs false", ProcessGuard.Limit.command(off = true))
         assertEquals("settings delete global settings_enable_monitor_phantom_procs", ProcessGuard.Limit.command(off = false))
     }
+
+    // ---- the clock ----
+
+    @Test fun `now is read from Android's clock, as proc counts a start - ticks since boot`() {
+        assertEquals(100_000L * hz, ProcessGuard.ticks(100_000_000L, hz), "100,000 s since boot at 100 ticks a second")
+        assertEquals(0L, ProcessGuard.ticks(9, hz), "under a tick: none")
+    }
+
+    @Test fun `the guard never reads what Android keeps from apps`() {
+        // /proc/uptime gives EACCES to an app on Android 17: every look failed there, after the orphans and before the limit.
+        val source = generateSequence(java.io.File("").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "app/src/main/java/app/airplanemodecode/ProcessGuard.kt") }.first { it.isFile }.readText()
+        assertTrue("\"/proc/uptime\"" !in source)
+    }
 }

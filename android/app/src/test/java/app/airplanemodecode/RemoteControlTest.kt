@@ -151,4 +151,11 @@ class RemoteControlTest {
     }
 
     @Test fun `on means past the longest a failing registration takes`() = assertTrue(RemoteControl.UP_MS > 15_000)
+
+    @Test fun `the brief says why Android's limit exists, and nothing on how to work around it`() {
+        val line = Sandbox.LIMIT_BRIEF.lowercase()
+        assertTrue("32" in line && "battery" in line && "killed (exit 137)" in line, line)
+        for (advice in listOf("retry", "fewer", "parallel", "agents", "settings", "should", "only if")) assertFalse(advice in line, "$advice: $line")
+        assertFalse("Android ends processes" in File(assets, "brief.md").readText(), "not in every brief: only while the limit is on")
+    }
 }
