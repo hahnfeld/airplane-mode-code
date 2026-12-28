@@ -31,7 +31,7 @@ USAGE = """\
 phone start                     check that iCTRL's runner is up (starting it if it isn't)
 phone stop                      done: back to Airplane Mode Code
 phone ui                        list the on-screen elements, numbered, with text and bounds
-phone shot [file]               screenshot (default /tmp/phone.jpg; a .png file gets a PNG); prints the path
+phone shot [file]               screenshot; prints the path
 phone setup                     what to install on the iPhone for phone control
 phone apps [name]               the apps there are to open, by name and bundle id (see below)
 phone info                      the iPhone, its screen in points, whether it's locked, iCTRL's version
@@ -52,6 +52,8 @@ phone swipe X1 Y1 X2 Y2 [ms]    swipe over ms milliseconds (300 by default, 5000
 phone text 'text'               type into the focused field
 phone key NAME                  press a key: back, enter, tab, del, space, or a letter or digit
 On iOS only:
+phone shot [file]               a JPEG at /tmp/phone.jpg by default (a third of a PNG's size, so quicker
+                                in the emulator); a file named .png gets a PNG
 phone key home                  go to the home screen
 phone ocr                       the text on screen read from its pixels, with bounds: for web pages,
                                 games and lists phone ui shows empty
@@ -75,13 +77,19 @@ LABEL_ENC_RESP = b"ictrl-v1|enc-resp"
 
 
 class PhoneError(Exception):
-    pass
+    """A failure to report. `unreachable`: the runner couldn't be reached, didn't answer in time or isn't
+    paired, so there's no screen to list after it."""
+    def __init__(self, message, unreachable=False):
+        super().__init__(message)
+        self.unreachable = unreachable
 
 
 LOCKED = ("the iPhone is locked, and iCTRL can't unlock it. Ask the user to unlock it (and, for a long task, "
           "to set Settings → Display & Brightness → Auto-Lock to Never)")
+NOT_RUNNING = "iCTRL's runner isn't running. Run: phone start"
 NO_FOCUS = "(no text field had focus, so the text may have gone nowhere: click the field first)"
-OWN_APPS = {"app.airplanemodecode.ios": "Airplane Mode Code itself, where Claude is running",
+APP_ID = "app.airplanemodecode.ios"   # this app's bundle id
+OWN_APPS = {APP_ID: "Airplane Mode Code itself, where Claude is running",
             "com.openminis.ictrl": "iCTRL, which phone control runs on",
             "com.openminis.ictrl.uitests.xctrunner": "iCTRL's runner, which phone control runs on"}
 
@@ -109,7 +117,7 @@ def _up():
     try:
         with _opener.open(f"http://{HOST}/whoami", timeout=3) as resp:
             return resp.status == 200
-    except (OSError, urllib.error.URLError):
+    except OSError:   # URLError is one
         return False
 
 
@@ -141,7 +149,7 @@ def _keystream_xor(key, nonce, data):
 def _pair():
     """Loopback pairing ("plain": iCTRL allows it from 127.0.0.1 only), once the user taps Allow."""
     if not _up():
-        raise PhoneError("iCTRL's runner isn't running. Run: phone start")
+        raise PhoneError(NOT_RUNNING, unreachable=True)
     print("phone: pairing with iCTRL: tap Allow on its prompt on the iPhone (it waits about a minute)…",
           file=sys.stderr, flush=True)
     status, resp = _post("/pair", {"client_name": "Airplane Mode Code", "plain": True}, 90)
@@ -150,11 +158,11 @@ def _pair():
         if code == "pair_denied":
             raise PhoneError("the user didn't allow Airplane Mode Code in iCTRL's prompt in time (it waits about a "
                              "minute). Ask them to watch for iCTRL's prompt and tap Allow, then run phone start "
-                             "again.")
+                             "again.", unreachable=True)
         if code in ("pair_busy", "pair_cooldown"):
             raise PhoneError(f"iCTRL isn't taking a pairing request right now; try again in "
-                             f"{resp.get('retry_after', 15)}s")
-        raise PhoneError(f"iCTRL refused to pair ({status}): {resp.get('message') or resp}")
+                             f"{resp.get('retry_after', 15)}s", unreachable=True)
+        raise PhoneError(f"iCTRL refused to pair ({status}): {resp.get('message') or resp}", unreachable=True)
     key = bytes.fromhex(resp["token"])
     record = {"tok": hashlib.sha256(key).digest()[:4].hex(), "key": key.hex()}
     tmp = STORE + ".part"
@@ -198,14 +206,14 @@ def rpc(method, params=None, timeout=40):
         status, out = _call(_record(), method, params or {}, timeout)
         if status == 401:   # the key expired or the runner was reinstalled: pair again, once
             status, out = _call(_pair(), method, params or {}, timeout)
-    except (OSError, urllib.error.URLError) as e:
+    except OSError as e:   # URLError is one
         if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
             raise PhoneError(f"iCTRL didn't answer {method} in time, but it may still have done it: check phone "
                              f"logs {method} (a '⏱ ✓' line means it did) before trying again. If it keeps "
-                             f"happening: phone reset")
+                             f"happening: phone reset", unreachable=True)
         if isinstance(e, ConnectionRefusedError) or isinstance(getattr(e, "reason", None), ConnectionRefusedError):
-            raise PhoneError("iCTRL's runner isn't running. Run: phone start")
-        raise PhoneError(f"lost iCTRL's runner ({e}). Run: phone start")
+            raise PhoneError(NOT_RUNNING, unreachable=True)
+        raise PhoneError(f"lost iCTRL's runner ({e}). Run: phone start", unreachable=True)
     if status != 200:
         raise PhoneError(f"iCTRL answered {status}: {out.get('error', out)}")
     if out.get("error"):
@@ -458,7 +466,7 @@ def start():
           f"Claude does.")
 
 
-NAMED = {"airplane mode code": "app.airplanemodecode.ios", "ictrl": "com.openminis.ictrl"}
+NAMED = {"airplane mode code": APP_ID, "ictrl": "com.openminis.ictrl"}
 
 
 def bundle_for(target):
@@ -607,6 +615,17 @@ def scroll(e, n, direction):
         rpc("drag", {"from_x": fx, "from_y": y, "to_x": tx, "to_y": y, "duration": 0.5})
 
 
+def scrolled(error):
+    """What a scroll_to_element failure means, from iCTRL's wording (relied on here only): "end" (nothing
+    more that way), "more" (it stopped for now: call again to go on), or None (something else)."""
+    message = str(error)
+    if "reached the end" in message or "NOT anywhere" in message:
+        return "end"
+    if "scroll_to_element again" in message:
+        return "more"
+    return None
+
+
 def act(op, args):
     """Does an action, then lists the screen it leads to; returns a note to show after it, if any."""
     note = None
@@ -640,9 +659,9 @@ def act(op, args):
                     found = True
                     break
                 except PhoneError as e:
-                    if "reached the end" in str(e) or "NOT anywhere" in str(e):
+                    if scrolled(e) == "end":
                         break
-                    if "scroll_to_element again" not in str(e):
+                    if scrolled(e) != "more":
                         raise PhoneError(f"couldn't find '{text}': {e}")
             else:
                 raise PhoneError(f"'{text}' didn't turn up in a long scroll {direction}; the list may go on: phone "
@@ -824,7 +843,7 @@ def main(argv):
             # Back to this app, where the user reads Claude's answer: on iOS the phone's one screen
             # is left wherever Claude was (Android's phone screen is a separate one).
             try:
-                rpc("activate_app", {"bundle_id": "app.airplanemodecode.ios"})
+                rpc("activate_app", {"bundle_id": APP_ID})
                 print("back in Airplane Mode Code")
             except PhoneError:
                 rpc("home")
@@ -858,7 +877,7 @@ def main(argv):
         return 0
     except PhoneError as e:
         # The screen first, so Claude can see what went wrong (unless the phone is out of reach).
-        if op in ACTIONS and "runner" not in str(e) and "in time" not in str(e):
+        if op in ACTIONS and not e.unreachable:
             try:
                 print(screen()[0], end="")
             except PhoneError:

@@ -140,8 +140,7 @@ final class ChecklistView: UIView {
             let (mark, detail, buttons) = rows[i]
             let markView: UIView
             if let mark {
-                let color: UIColor = mark == "✓" ? UIColor(red: 0.49, green: 0.70, blue: 0.26, alpha: 1)
-                    : mark == "✗" ? UIColor(red: 0.90, green: 0.33, blue: 0.29, alpha: 1)
+                let color: UIColor = mark == "✓" ? Colors.done : mark == "✗" ? Colors.failed
                     : mark == "→" ? Colors.accent : .gray
                 let view = label(mark, size: 17, color: color)
                 view.textAlignment = .center

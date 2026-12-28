@@ -14,6 +14,8 @@ final class VoiceController: UIViewController {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var heard = ""
+    /// The sheet has closed: a permission answered after that mustn't turn the microphone on.
+    private var closed = false
 
     init(onDone: @escaping (String?) -> Void) {
         self.onDone = onDone
@@ -49,6 +51,7 @@ final class VoiceController: UIViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        closed = true
         stop()
         onDone(inserted && !heard.isEmpty ? heard : nil)
     }
@@ -72,6 +75,7 @@ final class VoiceController: UIViewController {
     }
 
     private func start() {
+        guard !closed else { return }
         guard let recognizer, recognizer.isAvailable else { return fail("Speech recognition isn't available right now.") }
         do {
             let session = AVAudioSession.sharedInstance()
@@ -92,7 +96,10 @@ final class VoiceController: UIViewController {
                         self.text.text = self.heard
                         self.text.textColor = .white
                     }
-                    if error != nil && self.heard.isEmpty { self.stop() }
+                    if error != nil && self.heard.isEmpty {
+                        self.stop()
+                        self.fail("Didn't hear anything. Cancel, and try 🎤 again.")
+                    }
                 }
             }
         } catch {

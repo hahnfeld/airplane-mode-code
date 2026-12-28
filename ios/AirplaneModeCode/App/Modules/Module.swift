@@ -1,8 +1,5 @@
 import Foundation
 
-/// ⋮'s items, in order: title, checked (nil when it isn't a toggle), action.
-typealias MenuItem = (title: String, checked: Bool?, run: () -> Void)
-
 /// A part of the app that's off until the user turns it on (⋮ → Modules), so the base app stays a
 /// plain Claude Code runner. The same design as the Android app's `Module`, with only
 /// the members iOS's modules use so far (Android's also has requests and PATH entries, for modules iOS
@@ -30,14 +27,18 @@ protocol AppModule: AnyObject {
     func steps() -> [Step]
     /// How to use it, shown once its checklist is done; nil if there's nothing to say.
     var summary: String? { get }
-    /// ⋮ → Stop (asked of every module, on or off), and turning it off: whatever it has running.
+    /// ⋮ → Stop (asked of every module, on or off), and turning it off: whatever it has running in
+    /// this app. Another app it uses is the user's to stop (`offNote` can say so).
     func stop()
+    /// Added to the question before it's turned off, if there's more to it than Claude losing its commands.
+    var offNote: String? { get }
 }
 
 extension AppModule {
     var urlSchemes: [String] { [] }
     func apply(on: Bool) {}
     var summary: String? { nil }
+    var offNote: String? { nil }
     /// Whether its checklist has nothing left but optional rows: ⋮ → Modules checks it then.
     var isReady: Bool { steps().allSatisfy { $0.optional || $0.done() } }
     func stop() {}

@@ -2,7 +2,7 @@
 # The Claude tab: set up on first run, then Claude Code with the app's brief and hooks.
 # A failed setup leaves its error on screen and in setup-error, where the app's checklist shows it
 # (✗ and Retry), and tries again on Enter, which Retry sends.
-dl=/usr/local/dl
+dl=/usr/local/dl   # the files here are the app's SetupFile names (Sandbox.swift)
 rm -f $dl/setup-error
 until sh /usr/local/libexec/app-setup; do
   echo

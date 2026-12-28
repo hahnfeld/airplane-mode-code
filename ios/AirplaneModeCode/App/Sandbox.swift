@@ -41,8 +41,14 @@ final class Sandbox {
 
     var shell: String { FileManager.default.fileExists(atPath: guestFile("/bin/bash").path) ? "/bin/bash" : "/bin/sh" }
 
-    /// Unpacks the bundled Alpine root, once. The stamp is written last, so an unpack that was
-    /// interrupted starts over next time.
+    /// Whether app-setup has installed the base tools: it checks for the same four packages.
+    var hasBaseTools: Bool {
+        let installed = (try? String(contentsOf: guestFile("/lib/apk/db/installed"), encoding: .utf8)) ?? ""
+        return ["bash", "python3", "nodejs", "tzdata"].allSatisfy { installed.contains("\nP:\($0)\n") }
+    }
+
+    /// Unpacks the bundled Alpine root, once (after a reset, again). The stamp is written last, so an
+    /// unpack that was interrupted starts over next time. Off the main thread: it can take a while.
     func bootstrap() throws {
         for dir in [bin, libexec, requests, downloads, workspace] {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -54,7 +60,6 @@ final class Sandbox {
             try GuestKernel.importRootArchive(archive, into: root.path, progress: nil)
             try "1".write(to: stamp, atomically: true, encoding: .utf8)
         }
-        writeHelpers()
     }
 
     /// Mounts the root and the host folders and starts init. Once per process.
@@ -93,7 +98,7 @@ final class Sandbox {
             try? fm.removeItem(at: dir)
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
-        let keep = downloads.appendingPathComponent("keep")
+        let keep = SetupFile.keep.url
         if !fm.fileExists(atPath: keep.path) {
             let home = guestFile("/root")
             if fm.fileExists(atPath: home.path) {
@@ -105,13 +110,11 @@ final class Sandbox {
         }
         try? fm.removeItem(at: stamp)
         try? fm.removeItem(at: root)
-        for name in ["claude-installer", "progress", "error", "setup-error", "request"] {
-            try? fm.removeItem(at: downloads.appendingPathComponent(name))
-        }
+        for file in SetupFile.allCases where file != .keep { try? fm.removeItem(at: file.url) }
         UserDefaults.standard.removeObject(forKey: Self.resetKey)
     }
 
-    /// The bundled scripts and settings, rewritten every launch (an app update's fixes reach
+    /// The bundled scripts and settings, rewritten at every launch (an app update's fixes reach
     /// existing installs) and whenever a module is turned on or off: the base's, then each enabled
     /// module's (Guest/modules/<id>/bin), while a disabled module's helpers are removed. Claude's
     /// brief is the base's, the line about modules, then each enabled module's brief.md. A file that
@@ -182,4 +185,17 @@ final class Sandbox {
             "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "DISABLE_AUTOUPDATER=1",
         ]
     }
+}
+
+/// The files in /usr/local/dl through which the app and the sandbox's setup talk. app-setup and
+/// app-claude spell the same names.
+enum SetupFile: String, CaseIterable {
+    case request                          // the user tapped Download: ClaudeInstaller gets Claude Code
+    case progress                         // how the download is going, which app-setup shows
+    case error                            // why the download failed
+    case setupError = "setup-error"       // why setup failed (app-claude), which the checklist shows
+    case installer = "claude-installer"   // Claude Code, downloaded and checked, for app-setup to install
+    case keep                             // what Reinstall sandbox kept of /root, which app-setup puts back
+
+    var url: URL { Sandbox.shared.downloads.appendingPathComponent(rawValue) }
 }

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Builds iSH-AOK's emulator core (libish.a, libish_emu.a, libfakefs.a) for the iOS device or the
 # Simulator, with only what the app needs: the arm64 guest, and none of the optional native
-# shells, editors or GPU support, nor /AOK's built-in tests, tools and docs. Called by the Xcode project's Engine target; can also be run by
-# hand:  ios/scripts/build-engine.sh iphonesimulator|iphoneos <output dir>
+# shells, editors or GPU support, nor /AOK's built-in tests, tools and docs. Run by the app target's
+# pre-build script; can also be run by hand:  ios/scripts/build-engine.sh iphonesimulator|iphoneos <output dir>
 set -euo pipefail
 
 sdk=${1:-${PLATFORM_NAME:-iphonesimulator}}
@@ -74,8 +74,11 @@ done
 rm -rf "$patched"
 
 # Only what the app runs: the arm64 guest, none of the native shells, editors or GPU, and none
-# of /AOK's tests, tools, docs and add-ons (aok_files, from the patch). A change here sets up afresh.
-options="-Dguest_archs=arm64 -Dgpu=disabled -Dnative_rust=disabled -Dnative_helix=disabled
+# of /AOK's tests, tools, docs and add-ons (aok_files, from the patch). Release builds are fully
+# optimized, Debug ones keep debug info. A change here sets up afresh.
+buildtype=debugoptimized
+[ "${CONFIGURATION:-}" = Release ] && buildtype=release
+options="--buildtype=$buildtype -Dguest_archs=arm64 -Dgpu=disabled -Dnative_rust=disabled -Dnative_helix=disabled
     -Dnative_bash=disabled -Dnative_zsh=disabled -Dnative_dash=disabled -Daok_files=disabled"
 echo "$tree $options" >"$out/options.tmp"
 cmp -s "$out/options.tmp" "$out/options" && rm "$out/options.tmp" || { mv "$out/options.tmp" "$out/options"; rm -rf "$out/meson"; }
@@ -85,7 +88,7 @@ export CC_FOR_BUILD="env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET xcrun clang"
 export CC="$CC_FOR_BUILD"
 if [ ! -f "$out/meson/meson-private/coredata.dat" ]; then
     # shellcheck disable=SC2086   # $options is a list of words
-    meson setup "$out/meson" "$tree" --cross-file "$cross" --buildtype=debugoptimized $options
+    meson setup "$out/meson" "$tree" --cross-file "$cross" $options
 fi
 ninja -C "$out/meson" libish.a libish_emu.a libfakefs.a
 for lib in libish.a libish_emu.a libfakefs.a; do ln -sf "meson/$lib" "$out/$lib"; done
