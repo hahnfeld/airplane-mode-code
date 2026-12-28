@@ -2,11 +2,15 @@ Airplane Mode Code runs Anthropic's own Claude Code CLI on your Android phone, i
 
 ## Install
 
-Download **airplane-mode-code-2.12.0.apk** below and open it on the phone. It installs over 2.11.2 and keeps your login and files. On the home screen its name is "Air Mode Code".
+Download **airplane-mode-code-2.12.1.apk** below and open it on the phone. It installs over 2.12.0 and earlier, and keeps your login and files. On the home screen its name is "Air Mode Code".
 
-**Updating?** Android no longer gives Claude your files by itself: turn on ⋮ → Settings → **Phone files** once. On Android 17, turn on **Local network** too if Claude should reach other devices on your Wi-Fi.
+**Updating from 2.11 or earlier?** Android no longer gives Claude your files by itself: turn on ⋮ → Settings → **Phone files** once. On Android 17, turn on **Local network** too if Claude should reach other devices on your Wi-Fi.
 
-## What's new in 2.12.0
+## What's new in 2.12.1
+
+- **Claude Code's welcome screen fits again.** The add-ons tip waits until Claude Code has finished its own first run (theme and sign-in). In 2.12.0 it showed at once and pushed the welcome screen's logo off the top.
+
+## New in 2.12.0
 
 - **Built for Android 17.** The app now targets the newest Android instead of Android 9. It draws edge to edge, makes room for the keyboard itself, and Back follows Android's newest rules. Everything runs as before.
 - **Phone files.** Claude uses the phone's files (`/sdcard`, your Download folder) through Android's All files access. Setup asks, and you can skip it; the switch is in ⋮ → Settings → Phone files. When it's off, Claude knows, and says where to turn it on.

@@ -28,8 +28,8 @@ android {
         // Apps targeting API 29+ can't exec binaries from their own writable data directory: proot and its
         // loader ship as jniLibs instead and run from nativeLibraryDir (Sandbox); proot maps the guest's binaries.
         targetSdk = 37
-        versionCode = 53
-        versionName = "2.12.0"
+        versionCode = 54
+        versionName = "2.12.1"
         ndk { abiFilters += "arm64-v8a" }
     }
 

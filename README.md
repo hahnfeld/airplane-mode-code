@@ -167,7 +167,7 @@ Do this on Wi-Fi before you travel.
    fit there. Setup first asks to send you alerts and to let Claude use the phone's files. You can
    skip both.
 4. Tap **Download** to get Claude Code.
-5. When Claude Code starts, type `/login` and sign in. A tip at the bottom shows where the
+5. When Claude Code starts, type `/login` and sign in. Then a tip at the bottom shows where the
    add-ons are: ⋮ → Settings.
 
 <img src="docs/images/checklist-first-run.png" width="320" alt="Illustration of the first-run checklist: Get alerts from Claude, Let Claude use this phone's files, Unpack Alpine Linux and Get Claude Code are ticked, and Install the base tools is in progress.">
