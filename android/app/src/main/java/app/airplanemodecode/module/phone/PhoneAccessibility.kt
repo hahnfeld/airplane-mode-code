@@ -164,10 +164,11 @@ class PhoneAccessibility : AccessibilityService() {
 
     /**
      * Text an app put on screen, made safe to list: on one line, without control characters (an app
-     * could otherwise draw lines of its own that look like elements or messages), at most 120 chars.
+     * could otherwise draw lines of its own that look like elements or messages), at most [limit] chars, a cut marked
+     * with … (so a long line isn't taken for the app's own clipping).
      */
     private fun clean(text: CharSequence?, limit: Int = 120) =
-        text?.toString().orEmpty().replace(CONTROL, " ").replace('"', '\'').trim().take(limit)
+        text?.toString().orEmpty().replace(CONTROL, " ").replace('"', '\'').trim().let { if (it.length > limit) it.take(limit - 1) + "…" else it }
 
     /** An element's text, description and hint, as [ui] lists them. A password field's text never is. */
     private fun label(node: AccessibilityNodeInfo, limit: Int = 120) =
