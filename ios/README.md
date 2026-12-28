@@ -143,7 +143,8 @@ Airplane Mode Code in the background. So:
 3. Ask Claude to do something on the phone. It runs `phone start`; the first time, iCTRL asks
    whether to allow "Airplane Mode Code": tap **Allow** within about a minute (once; again only if iCTRL
    forgets the key, after 30 days unused or a reinstall). Then Claude opens apps and works through
-   them with `phone ui` (the on-screen elements, numbered), `phone click N 'name'`,
+   them with `phone ui` (the on-screen elements, numbered), `phone click N 'name'` (`''` for an
+   element with no name, while it's where it was listed),
    `phone type N 'name' 'text'`, `phone scroll`, `phone hold` (long-press), `phone doubletap`,
    `phone find 'text'` (scroll to it), `phone read` (a long list's text, several screens at a time),
    `phone key back`, `phone link URL` (links and apps' own URL schemes, not `tel:`, `sms:`,

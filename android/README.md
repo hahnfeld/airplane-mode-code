@@ -582,6 +582,7 @@ phone start                  # open the phone screen (the PiP window); `phone st
 phone open Settings           # by name, or its package (com.android.settings); phone apps lists them
 phone ui                     # the on-screen elements, numbered, with text and bounds
 phone click 15 'About phone' # click element 15, named as phone ui lists it
+phone click 7 ''             # an element with no name: only while it's where phone ui listed it
 phone type 9 'Search' 'wifi' # put text into field 9 (no keyboard involved)
 phone scroll 10 down
 phone hold 7 'Photo'         # long-press (a context menu); phone doubletap 7 'Photo' double-taps

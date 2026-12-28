@@ -17,7 +17,8 @@ Actions, which then list the screen they lead to (as phone ui does, with phone s
 phone open <app>                launch an app: its package (com.android.settings) or its name
 phone close <app>               close an app (package or name) and its screens
 phone link URL                  open a link, or an app's own URL scheme (not tel:, sms: or mms:)
-phone click N 'name'            tap element N; name it as phone ui does (part is enough)
+phone click N 'name'            tap element N; name it as phone ui does (part is enough),
+                                or '' if it has none (then only where it was listed)
 phone type N 'name' 'text'      replace the text in field N
 phone scroll N up|down|left|right
 phone hold N 'name'             long-press element N (a context menu, say)

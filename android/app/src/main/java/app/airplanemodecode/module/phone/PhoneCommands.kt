@@ -126,19 +126,19 @@ internal object PhoneCommands {
                         else "awake: phone control works\n" } ?: "") +
                     "phone screen access: ${if (PhoneAccessibility.instance != null) "on" else "off (phone setup)"}\n")
             }
-            "click" -> { val n = number(1).toInt(); val named = arg(2); act { s -> a11y().click(n, named) { x, y -> s.tap(x, y) } } }
+            "click" -> { val n = number(1).toInt(); val named = op.optString(2); act { s -> a11y().click(n, named) { x, y -> s.tap(x, y) } } }
             "type" -> {
-                val n = number(1).toInt(); val named = arg(2)
+                val n = number(1).toInt(); val named = op.optString(2)
                 val text = if (op.length() > 3) op.optString(3) else error("missing the text to put in it ('' empties it); see: phone help")
                 act { a11y().type(n, named, text) }
             }
             "scroll" -> { val n = number(1).toInt(); val direction = arg(2); act { a11y().scroll(n, direction) } }
             "hold" -> {
-                val n = number(1).toInt(); val named = arg(2)
+                val n = number(1).toInt(); val named = op.optString(2)
                 act { s -> a11y().hold(n, named) { x, y -> s.swipe(x, y, x, y, HOLD_MS) } }
             }
             "doubletap" -> {
-                val n = number(1).toInt(); val named = arg(2)
+                val n = number(1).toInt(); val named = op.optString(2)
                 act { s -> val (x, y) = a11y().center(n, named); s.tap(x, y); Thread.sleep(DOUBLE_TAP_GAP_MS); s.tap(x, y) }
             }
             "read" -> {
@@ -242,6 +242,20 @@ internal object PhoneCommands {
     }
 
     // ---- plain logic, apart from Android (PhoneCommandsTest) ----
+
+    /**
+     * Why element [n] isn't the one Claude meant, or null if it is. A named element: [wanted] is part of its [name] as
+     * phone ui listed it (the whole name when that's shorter than 3 characters). An element with no name: [wanted] is
+     * '' and it's still where it was [listed] ([now], left top right bottom), so a changed screen is refused all the same.
+     */
+    fun mismatch(n: Int, name: String, wanted: String, listed: List<Int>?, now: List<Int>): String? = when {
+        name.isEmpty() && wanted.isNotEmpty() -> "element $n has no name: name it '' (it's then acted on only where it was listed)"
+        name.isEmpty() -> "element $n has moved: the screen has changed (it's listed above)".takeIf { listed != now }
+        wanted.isEmpty() -> "element $n is \"$name\": name it as phone ui lists it"
+        !name.contains(wanted, ignoreCase = true) || (wanted.length < 3 && !wanted.equals(name, ignoreCase = true)) ->
+            "element $n is \"$name\", not \"$wanted\": the screen has changed (it's listed above)"
+        else -> null
+    }
 
     private val COMPONENT = Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+")
     private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
