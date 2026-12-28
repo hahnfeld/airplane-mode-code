@@ -29,8 +29,9 @@ import app.airplanemodecode.MainActivity
  */
 class PhoneAccessibility : AccessibilityService() {
 
-    /** The elements the last [ui] listed, numbered from 1, and the display they're on. */
+    /** The elements the last [ui] listed, numbered from 1, where each was then, and the display they're on. */
     private var nodes: List<AccessibilityNodeInfo> = emptyList()
+    private var listed: List<List<Int>> = emptyList()
     private var shown = -1
 
     override fun onServiceConnected() {
@@ -158,6 +159,7 @@ class PhoneAccessibility : AccessibilityService() {
         }
         if (more) out.append("… more than $MAX_ELEMENTS elements; scroll to see the rest\n")
         nodes = found
+        listed = found.map(::box)
         shown = displayId
         return out.ifEmpty { NOTHING }.toString()
     }
@@ -402,18 +404,13 @@ class PhoneAccessibility : AccessibilityService() {
     }
 
     /**
-     * Element [n], if it's still the one Claude [named]: part of its name as [ui] listed it (the whole
-     * name when that's shorter than 3 characters). The name makes each click or field readable in
-     * Claude's approval prompts, and an element that has changed since is refused, not acted on.
+     * Element [n], if it's still the one Claude [named] ([PhoneCommands.mismatch]): part of its name as [ui] listed it,
+     * or '' for one with no name, still where it was listed. The name makes each click or field readable in Claude's
+     * approval prompts, and an element that has changed since is refused, not acted on.
      */
     private fun node(n: Int, named: String): AccessibilityNodeInfo {
         val node = node(n)
-        val name = name(node)
-        val wanted = named.trim()
-        check(name.isNotEmpty()) { val r = Rect().also(node::getBoundsInScreen); "element $n has no name; use phone tap ${r.centerX()} ${r.centerY()}" }
-        check(name.contains(wanted, ignoreCase = true) && (wanted.length >= 3 || wanted.equals(name, ignoreCase = true))) {
-            "element $n is \"$name\", not \"$named\": the screen has changed (it's listed above)"
-        }
+        PhoneCommands.mismatch(n, name(node), named.trim(), listed.getOrNull(n - 1), box(node))?.let { error(it) }
         // Accessibility actions reach an element even under a dialog or popup, which the user would
         // have to deal with first; so must Claude.
         val bounds = Rect().also(node::getBoundsInScreen)
@@ -425,6 +422,9 @@ class PhoneAccessibility : AccessibilityService() {
         }?.let { error("element $n is behind \"${clean(it.title)}\": deal with that first (it's listed above)") }
         return node
     }
+
+    /** Where [node] is on its display: left, top, right, bottom. */
+    private fun box(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen).run { listOf(left, top, right, bottom) }
 
     companion object {
         private const val NOTHING = "(nothing on the phone screen yet)\n"

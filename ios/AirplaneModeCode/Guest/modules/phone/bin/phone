@@ -39,7 +39,8 @@ Actions, which then list the screen they lead to (as phone ui does):
 phone open <app>                launch an app: its bundle id (com.apple.Preferences) or its name
 phone close <app>               close an app (bundle id or name): it quits
 phone link URL                  open a link, or an app's own URL scheme (not tel:, sms: or facetime:)
-phone click N 'name'            tap element N; name it as phone ui does (part is enough)
+phone click N 'name'            tap element N; name it as phone ui does (part is enough),
+                                or '' if it has none (then only where it was listed)
 phone type N 'name' 'text'      replace the text in field N
 phone scroll N up|down|left|right
 phone hold N 'name'             long-press element N (a context menu, say)
@@ -70,6 +71,7 @@ HOST = "127.0.0.1:8200"
 STORE = "/root/.app-requests/ictrl.json"
 KEEP_ALIVE = "/root/.app-requests/keep-alive"
 MAX_ELEMENTS = 300
+LISTED = "/tmp/.phone-listed.json"   # where each element of the last listing was, for an action on one with no name
 
 LABEL_MAC = b"ictrl-v1|mac"
 LABEL_ENC_REQ = b"ictrl-v1|enc-req"
@@ -380,7 +382,26 @@ def screen():
                    "phone shot and phone tap)")
     if result.get("bundle_id") == "com.apple.springboard" and rpc("is_locked").get("locked"):
         raise PhoneError(LOCKED)
+    remember(found)
     return "\n".join(out) + "\n", found
+
+
+def remember(found):
+    """Where each element listed is, by number: an action on one with no name is held to it (element)."""
+    try:
+        with open(LISTED + ".part", "w") as fh:
+            json.dump([[e.name, list(e.box)] for e in found], fh)
+        os.replace(LISTED + ".part", LISTED)
+    except OSError:
+        pass   # then an element with no name is refused, as if it had moved
+
+
+def listed():
+    try:
+        with open(LISTED) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return []
 
 
 def settled():
@@ -408,8 +429,10 @@ def settled():
 
 def element(n, named=None):
     """Element n on the screen now, if it's still the one Claude named: part of its name as `ui`
-    listed it (the whole name when that's shorter than 3 characters). The name makes each tap or
-    field readable in Claude's approval prompts, and an element that has changed is refused."""
+    listed it (the whole name when that's shorter than 3 characters), or '' for one with no name,
+    still where it was listed. The name makes each tap or field readable in Claude's approval
+    prompts, and an element that has changed is refused."""
+    before = listed()
     _, found = screen()
     if not 1 <= n <= len(found):
         raise PhoneError(f"no element {n} (the screen is listed above)")
@@ -418,8 +441,14 @@ def element(n, named=None):
         return e
     wanted = named.strip()
     if not e.name:
-        x, y = e.center
-        raise PhoneError(f"element {n} has no name; use phone tap {x:.0f} {y:.0f}")
+        if wanted:
+            raise PhoneError(f"element {n} has no name: name it '' (it's then acted on only where it was listed)")
+        was = before[n - 1] if n <= len(before) else None
+        if not was or was[0] or tuple(was[1]) != e.box:
+            raise PhoneError(f"element {n} has moved: the screen has changed (it's listed above)")
+        return e
+    if not wanted:
+        raise PhoneError(f'element {n} is "{e.name}": name it as phone ui lists it')
     if wanted.lower() not in e.name.lower() or (len(wanted) < 3 and wanted.lower() != e.name.lower()):
         raise PhoneError(f'element {n} is "{e.name}", not "{named}": the screen has changed (it\'s listed above)')
     return e
@@ -432,6 +461,11 @@ def number(s):
         return float(s)
     except ValueError:
         raise PhoneError(f"'{s}' isn't a number; see: phone help")
+
+
+def name_arg(args):
+    """An element's name as Claude gave it: '' (or none) for one with no name."""
+    return args[1] if len(args) > 1 else ""
 
 
 def arg(args, i):
@@ -634,9 +668,9 @@ def act(op, args):
     if op == "open":
         rpc("launch_app", {"bundle_id": bundle_for(arg(args, 0))})
     elif op == "click":
-        press(element(int(number(arg(args, 0))), arg(args, 1)))
+        press(element(int(number(arg(args, 0))), name_arg(args)))
     elif op == "type":
-        e = element(int(number(arg(args, 0))), arg(args, 1))
+        e = element(int(number(arg(args, 0))), name_arg(args))
         if len(args) < 3:
             raise PhoneError("missing the text to put in it ('' empties it); see: phone help")
         field = e if e.kind in EDIT else field_in(e)
@@ -645,9 +679,9 @@ def act(op, args):
         press(field)
         note = typed(rpc("type", {"text": args[2], "clear": True}))
     elif op == "hold":
-        press(element(int(number(arg(args, 0))), arg(args, 1)), "long_press")
+        press(element(int(number(arg(args, 0))), name_arg(args)), "long_press")
     elif op == "doubletap":
-        press(element(int(number(arg(args, 0))), arg(args, 1)), "double_tap")
+        press(element(int(number(arg(args, 0))), name_arg(args)), "double_tap")
     elif op == "find":
         text = arg(args, 0)
         params = {"element_id": text, **({"match": "contains"} if len(text.strip()) >= 3 else {})}
@@ -835,10 +869,11 @@ def main(argv):
         if op == "start":
             start()
         elif op == "stop":
-            try:
-                os.remove("/tmp/phone.jpg")   # the last shot may show the user's apps
-            except OSError:
-                pass
+            for left in ("/tmp/phone.jpg", LISTED):   # the last shot and listing show the user's apps
+                try:
+                    os.remove(left)
+                except OSError:
+                    pass
             if not _up():
                 print("phone control wasn't running (iCTRL's runner is off)")
                 return 0

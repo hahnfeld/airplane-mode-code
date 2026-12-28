@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
 
 /**
@@ -154,5 +155,24 @@ class PhoneCommandsTest {
         PhoneCommands.ran(0, "")
         val e = assertThrows(IllegalStateException::class.java) { PhoneCommands.ran(255, "Security exception: Permission denial\n") }
         assertTrue("exit 255" in e.message!! && "Permission denial" in e.message!!, e.message)
+    }
+
+    // ---- which element an action is on ----
+
+    private val at = listOf(100, 1300, 230, 1414)
+
+    @Test fun `a named element is taken by part of its name, a changed one refused`() {
+        assertNull(PhoneCommands.mismatch(3, "Discard changes", "discard", null, at))
+        assertNull(PhoneCommands.mismatch(3, "OK", "ok", null, at), "a short name, whole")
+        assertNotNull(PhoneCommands.mismatch(3, "OK", "o", null, at), "too little of it")
+        assertTrue(PhoneCommands.mismatch(3, "Save", "Discard", null, at)!!.contains("the screen has changed"))
+        assertTrue(PhoneCommands.mismatch(3, "Save", "", null, at)!!.contains("name it"), "a name there is to give")
+    }
+
+    @Test fun `an element with no name is taken by '', while it's where it was listed`() {
+        assertNull(PhoneCommands.mismatch(7, "", "", at, at))
+        assertTrue(PhoneCommands.mismatch(7, "", "", at, listOf(100, 900, 230, 1014))!!.contains("moved"), "the screen has changed")
+        assertTrue(PhoneCommands.mismatch(7, "", "", null, at)!!.contains("moved"), "not listed: nothing to hold it to")
+        assertTrue(PhoneCommands.mismatch(7, "", "Discard", at, at)!!.contains("name it ''"), "a name it doesn't have")
     }
 }
