@@ -37,7 +37,7 @@ internal object ShizukuNext {
 
     /** Why a downloaded APK, package [pkg] signed with [current] (and [history]), won't be kept; null if it's Shizuku-Next. */
     fun refuse(pkg: String?, current: List<ByteArray>, history: List<ByteArray> = emptyList()): String? = when {
-        pkg == null -> "not an app: cut short?"
+        pkg == null -> "not a complete app"
         pkg != PACKAGE -> "it's $pkg"
         !isNext(current, history) -> "signed by someone else"
         else -> null
@@ -48,7 +48,7 @@ internal object ShizukuNext {
      * is through [log] each megabyte. Fails on more than [MAX_BYTES], or on fewer bytes than [total].
      */
     fun copy(input: InputStream, out: OutputStream, total: Long, log: (String) -> Unit) {
-        val tooBig = "The download is too large to be $NAME. Get it with the link below."
+        val tooBig = "This download is too big to be $NAME. Use the link below to get it."
         if (total > MAX_BYTES) error(tooBig)
         val buffer = ByteArray(1 shl 16)
         var done = 0L
@@ -61,7 +61,7 @@ internal object ShizukuNext {
             out.write(buffer, 0, n)
             if (done / 1_000_000 != shown) { shown = done / 1_000_000; log("Downloading $NAME: ${progress(done, total)}") }
         }
-        if (total > 0 && done != total) error("The download stopped part way. Tap Retry.")
+        if (total > 0 && done != total) error("The download stopped before the end. Tap Retry.")
     }
 
     /** "3 of 8 MB" for [done] bytes of [total] (or "3 MB" if the size isn't known); megabytes as Android counts them, by 1000s. */
@@ -112,29 +112,6 @@ internal object ShizukuNext {
         0 -> Outcome.Installed
         3 -> Outcome.Cancelled
         else -> Outcome.Failed(message?.takeIf { it.isNotBlank() } ?: "status $status", status)
-    }
-
-    /**
-     * The secure setting enabled_accessibility_services ([existing]: colon-separated components, or "null" or empty when
-     * there are none) with [component] added, every service the user has on staying on. Null if it's there already.
-     */
-    fun withService(existing: String?, component: String): String? {
-        val on = existing.orEmpty().trim().takeIf { it != "null" }.orEmpty().split(':').filter { it.isNotBlank() }
-        if (on.any { full(it).equals(full(component), ignoreCase = true) }) return null
-        val list = (on + component).joinToString(":")
-        // It goes into a shell command in single quotes: component names and colons only, nothing a shell reads otherwise.
-        check(list.all { it.isLetterOrDigit() || it in "._/:\$" }) { "the accessibility list has something unexpected in it" }
-        return list
-    }
-
-    /** A shell command's end: fine if it exited 0, otherwise a failure saying what it printed. */
-    fun ran(code: Int, output: String) = check(code == 0) { "the command failed (exit $code): ${output.trim().take(200)}" }
-
-    /** A component name in full: Android also writes pkg/.Class for pkg/pkg.Class. */
-    private fun full(component: String): String {
-        val pkg = component.substringBefore('/')
-        val cls = component.substringAfter('/', "")
-        return if (cls.startsWith(".")) "$pkg/$pkg$cls" else component
     }
 }
 

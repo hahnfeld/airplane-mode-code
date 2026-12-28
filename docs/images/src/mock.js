@@ -44,7 +44,8 @@ function mark(kind) {
 
 const linkify = s => s.replace(/\[(.+?)\]\((https:\/\/\S+?)\)/g, '<u>$1</u>');
 
-// state: { done: [bool], running: idx|null, failed: [idx, msg]|null, tapped: [idx], agreed, complete, lastLine }
+// state: { done: [bool], running: idx|null, failed: [idx, msg]|null, tapped: [idx], agreed, complete, lastLine,
+//          blocker: { line, button } (the current row's thing to do first, as Step.blocker) }
 function render(list, st) {
   const done = list.steps.map((_, i) => !!st.done[i]);
   const next = done.findIndex(d => !d);
@@ -55,9 +56,10 @@ function render(list, st) {
     const working = st.running === i || (current && !error && step.work && (!step.download || st.agreed));
     const kind = working ? 'working' : done[i] ? 'done' : error ? 'failed' : current ? 'now' : 'later';
     let col = `<div class="title" style="color:${current ? C.white : C.muted}">${step.title}</div>`;
+    const block = current && !error && st.running == null && step.button ? st.blocker : null;
     if (current) {
-      const line = error ? null : working ? (st.lastLine || step.detail) : step.detail;
-      if (line) col += `<div class="line ${working ? 'one' : ''}" style="color:${C.soft}">${working ? line : linkify(line)}</div>`;
+      const line = error ? null : working ? (st.lastLine || step.detail) : block ? block.line : step.detail;
+      if (line) col += `<div class="line ${working ? 'one' : ''}" style="color:${block ? C.orange : C.soft}">${working ? line : linkify(line)}</div>`;
       if (error) col += `<div class="line three" style="color:${C.red}">${error}</div>`;
       if (step.help && (error || (st.tapped || []).includes(i))) col += `<div class="line help" style="color:${C.muted}">${step.help.replace(/\n/g, '<br>')}</div>`;
     }
@@ -65,6 +67,7 @@ function render(list, st) {
       let b = '';
       if (error) b += `<span class="pill">Retry</span>`;
       else if (step.download && !st.agreed) b += `<span class="pill">Download</span>`;
+      else if (block) b += `<span class="pill">${block.button}</span><span class="ghost">${step.button}</span>`;
       else if (step.button) b += `<span class="pill">${step.button}</span>`;
       if (b) col += `<div class="buttons">${b}</div>`;
     }
@@ -74,9 +77,10 @@ function render(list, st) {
   if (st.complete && list.summary) list.summary.split('\n').forEach((l, i) => {
     summary += i === 0 ? `<div class="lead">${l}</div>` : `<div class="hint">${l}</div>`;
   });
-  const heading = list.module && st.complete ? `${list.module} is on` : list.title;
+  const heading = !st.complete ? list.title : list.module ? `${list.module} is on` : list.title;
   let footer = '';
-  if (st.running == null) footer = !list.module ? (list.footer || []).map(f => `<span>${f}</span>`).join('') : st.complete ? '<span>Done</span>' : '<span>Turn off</span><span>Later</span>';
+  if (st.running == null) footer = !list.module ? (list.footer || []).map(f => `<span>${f}</span>`).join('')
+    : st.complete ? '<span>Later</span><span>Restart Claude</span>' : '<span>Turn off</span><span>Later</span>';
   // AlertDialog (DeviceDefault dark) over the screen, as offerRestart shows it.
   const dialog = st.dialog ? `<div class="scrim"><div class="dialog"><div class="dt">${st.dialog.title}</div><div class="dm">${st.dialog.message}</div><div class="db">${st.dialog.buttons.map(b => `<span>${b}</span>`).join('')}</div></div></div>` : '';
   return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -98,6 +102,7 @@ function render(list, st) {
   .line.help { padding-top: 4px; }
   .buttons { padding: 12px 0 4px; display: flex; }
   .pill { height: 40px; line-height: 40px; padding: 0 20px; border-radius: 20px; background: ${C.orange}; color: ${C.bg}; font-size: 15px; font-weight: 500; margin-right: 8px; }
+  .ghost { height: 40px; line-height: 40px; padding: 0 20px; color: ${C.muted}; font-size: 15px; font-weight: 500; }
   .lead { font-size: 16px; line-height: 22px; padding-top: 20px; }
   .hint { font-size: 14px; line-height: 20px; padding-top: 8px; color: ${C.soft}; }
   .details { font-size: 13px; color: ${C.muted}; height: 48px; line-height: 48px; }
@@ -115,43 +120,45 @@ function render(list, st) {
   <h1>${heading}</h1>${diagram(list.diagram, done)}${rows}${summary}
   <div class="details">${st.details ? '▾' : '▸'} Details</div>${st.details ? `<div class="log">${st.details}</div>` : ''}
   </div><div class="footer">${footer}</div>
-  <div class="keys"><span>esc</span><span>tab</span><span>⇧tab</span><span>ctrl</span><span>←</span><span>↑</span><span>↓</span><span>→</span><span>🎤</span><span>⋮</span></div>${dialog}
+  <div class="keys">${['esc', 'tab', '⇧tab', 'ctrl', '←', '↑', '↓', '→', '🎤'].map(k => `<span style="visibility:hidden">${k}</span>`).join('')}<span><svg width="24" height="24" viewBox="0 0 24 24" style="display:block"><path d="M12,5.5v0.01 M12,12v0.01 M12,18.5v0.01" fill="none" stroke="#CCCCCC" stroke-width="3" stroke-linecap="round"/></svg></span></div>${dialog}
   </body></html>`;
 }
 
 // ---- the lists, as in the code ----
-const PREVIEW = "More models: Developer options → AICore Settings → Developer Preview.";
+const PREVIEW = "For more models, go to Developer options → AICore Settings and turn on AICore Developer Preview.";
 const lists = {
   phone: {
     title: 'Turning on Phone Use', module: 'Phone Use',
     diagram: { nodes: ['terminal', 'key', 'phone'], links: [2, 4] },
-    summary: 'Claude can now use apps on a screen of its own, in a small window, while you use yours.',
+    summary: 'Claude can now use apps on its own phone screen, in a small window. You can keep using your phone.\nTo use that screen yourself, tap the small window and make it full size. Claude waits until you hand it back.\nTo try it, tap Restart Claude, then ask Claude to open Settings on the phone screen.',
     steps: [
-      { title: 'Download Shizuku-Next', work: true, download: true, detail: 'A free app Phone Use works through: about 8 MB, from GitHub.', help: "Couldn't? Tap Retry, or get it from [its GitHub page](https://github.com/rushiranpise/Shizuku-Next/releases/latest) and install it yourself." },
-      { title: 'Install Shizuku-Next', button: 'Install', detail: 'Android asks you to allow installs from this app, then to install it.', help: 'Closed it? Tap Install again.\nPlay Protect asks? Tap More details, then Install anyway.' },
-      { title: 'Start Shizuku-Next', button: 'Open Shizuku-Next', detail: 'Tap Start via Wireless debugging and do what it says: you type a code into its notification. Then come back.', help: "It needs Wi-Fi.\nNo Developer options? Settings → About phone → tap Build number 7 times.\nNo notification? Allow Shizuku-Next's notifications.\nSays it's running? Start it again anyway." },
-      { title: 'Allow this app in Shizuku-Next', button: 'Allow', detail: 'Tap Always allow: Allow once lasts only until this app restarts.', help: "Shizuku-Next closed without asking? Tap Allow again.\nTold it not to ask? In Shizuku-Next's list of apps, turn on Airplane Mode Code." },
-      { title: 'Turn on phone screen access', button: 'Turn on', detail: 'Lets Claude read and use the phone screen.', help: 'Still off? In Settings → Accessibility, turn on "Airplane Mode Code phone screen".\n"Restricted setting"? Settings → Apps → Airplane Mode Code → ⋮ → Allow restricted settings.' },
-      { title: 'Keep working after a restart', button: 'Open Shizuku-Next', optional: true, detail: "In Shizuku-Next's Settings, turn on Start on boot. Then come back.", help: 'It starts once the phone is on Wi-Fi.\nNot there? Skip. After a restart, start Shizuku-Next again.' },
+      { title: 'Download Shizuku-Next', work: true, download: true, detail: 'Phone Use needs this free app. About 8 MB, from GitHub.', help: "Didn't work? Tap Retry. Or get it from [its GitHub page](https://github.com/rushiranpise/Shizuku-Next/releases/latest) and install it yourself." },
+      { title: 'Install Shizuku-Next', button: 'Install', detail: 'Android asks you to allow installs from this app. Allow it, go back, then tap Install.', help: "Closed Android's screen? Tap Install again.\nPlay Protect asks? Tap More details, then Install anyway." },
+      { title: 'Start Shizuku-Next', button: 'Open Shizuku-Next', detail: 'Tap Start via Wireless debugging and follow its steps. You type a pairing code into its notification. Then come back.', help: "Wireless debugging needs Wi-Fi.\nNo Developer options? Go to Settings → About phone and tap Build number 7 times.\nNo notification? Allow notifications for Shizuku-Next.\nIt says it's running? Start it again anyway." },
+      { title: 'Allow this app in Shizuku-Next', button: 'Allow', detail: 'Tap Always allow. Allow once ends when this app restarts.', help: "Shizuku-Next didn't ask? Tap Allow again.\nSaid no before? In Shizuku-Next's list of apps, turn on Airplane Mode Code." },
+      { title: 'Turn on phone screen access', button: 'Turn on', detail: 'Lets Claude read the buttons and text on its phone screen.', help: 'Still off? In Settings → Accessibility, turn on "Airplane Mode Code phone screen".\nAndroid says "Restricted setting"? Go to Settings → Apps → Airplane Mode Code → ⋮ → Allow restricted settings. Then try again.' },
+      { title: 'Keep working after a phone restart', button: 'Open Shizuku-Next', optional: true, detail: "In Shizuku-Next's Settings, turn on Start on boot. Then come back.", help: 'After a restart, it starts when the phone is on Wi-Fi.\nNo Start on boot? Tap Skip. Then start Shizuku-Next again after each restart.' },
     ],
     states: [
       { done: [true, true, true, true] },
       { done: [true, true, true, true], tapped: [4] },
       { done: [true, true, true, true, true, true], complete: true },
+      { done: [true, true], blocker: { line: 'First turn on Developer options. In About phone, tap Build number 7 times. Then come back.', button: 'Open About phone' } },
+      { done: [true, true], blocker: { line: 'Connect to Wi-Fi first. Wireless debugging needs it.', button: 'Open Wi-Fi' } },
     ],
   },
   dev: {
     title: 'Turning on App Development', module: 'App Development',
     diagram: { nodes: ['phone', 'terminal', 'dev', 'package'], links: [0, 1, 2] },
-    summary: 'Claude can now build Android apps, and take APKs apart.',
+    summary: 'Claude can now build Android apps and take APKs apart.\nTo try it, tap Restart Claude, then ask Claude to build a small app.',
     steps: [
-      { title: "Copy the phone's libraries", work: true, detail: 'About 260 MB, from the phone itself' },
-      { title: 'Install the build tools', work: true, download: true, detail: 'About 450 MB in all. Keep the app open.' },
-      { title: 'Install apktool and jadx', work: true, download: true, detail: 'About 450 MB in all. Keep the app open.' },
+      { title: "Copy the phone's libraries", work: true, download: true, detail: 'Copies about 260 MB from this phone, then downloads about 450 MB. Use Wi-Fi and keep the app open.' },
+      { title: 'Install the build tools', work: true, download: true, detail: 'Downloading. Keep the app open.' },
+      { title: 'Install apktool and jadx', work: true, download: true, detail: 'Downloading. Keep the app open.' },
     ],
     states: [
-      { done: [true] },
-      { done: [true], agreed: true, running: 1, lastLine: '(14/52) Installing openjdk17-jre-headless (17.0.15_p6-r0)' },
+      { done: [] },
+      { done: [true], agreed: true, running: 1, lastLine: 'Installing packages: 14 of 52' },
       { done: [true, true], agreed: true, failed: [2, 'jadx.zip: download failed (exit 6): could not resolve host github.com'] },
       { done: [true, true, true], complete: true },
     ],
@@ -159,59 +166,61 @@ const lists = {
   offline: {
     title: 'Turning on Offline Model', module: 'Offline Model',
     diagram: { nodes: ['terminal', 'phone', 'model'], links: [0, 1] },
-    summary: "Claude now starts on the phone's own model when there's no internet.\nIt's not Claude, and far weaker: keep tasks small.\nIt only works while the app is on screen.\nTo try it now: ⋮ → Settings → Offline Model → Always.",
+    summary: "With no internet, Claude Code now starts on the phone's own model.\nThis model is not Claude. It is much weaker, so give it small tasks.\nIt works only while the app is on the screen.\nTo try it now, go to ⋮ → Settings → Offline Model and choose Always.",
     steps: [
-      { title: 'Find Gemini Nano', work: true, help: `Needs AICore (Pixel 9+) and a locked bootloader.\n${PREVIEW}` },
-      { title: 'Get a model ready', work: true, download: true, detail: 'AICore downloads one: a few GB. Wi-Fi is best.', help: PREVIEW },
+      { title: 'Find Gemini Nano', work: true, help: `This needs a phone with Google's AICore, like a Pixel 9 or newer or a Galaxy S25 or newer, with a locked bootloader.\n${PREVIEW}` },
+      { title: 'Get a model ready', work: true, download: true, detail: 'If the phone has no model, AICore downloads one. It can be a few GB, so use Wi-Fi.', help: PREVIEW },
     ],
     states: [
       { done: [true] },
-      { done: [true], agreed: true, failed: [1, 'Too small: Gemini Nano (4,096). Claude Code needs 8,000 tokens.'] },
-      { done: [false], failed: [0, 'AICore has no model for Airplane Mode Code.'] },
+      { done: [true], agreed: true, failed: [1, 'The model is too small: Gemini Nano (4,096). Claude Code needs 8,000 tokens.'] },
+      { done: [false], failed: [0, 'AICore has no model for this app on this phone.'] },
       { done: [true, true], complete: true },
     ],
   },
   'first-run': {
     title: 'Setting up',
-    diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [0, 1, 2] },
+    diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [2, 3, 4] },
     steps: [
+      { title: 'Get alerts from Claude', button: 'Allow', optional: true, detail: 'When Claude needs you, or when a long task is done.' },
+      { title: "Let Claude use this phone's files", button: 'Allow', optional: true, detail: 'Android calls this All files access.' },
       { title: 'Unpack Alpine Linux', work: true },
-      { title: 'Get Claude Code', work: true, download: true, detail: "Anthropic's software, not part of this app. About 200 MB. Downloading it accepts [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)." },
+      { title: 'Get Claude Code', work: true, download: true, detail: "Made by Anthropic, not part of this app. About 200 MB. If you download it, you accept [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance)." },
       { title: 'Install the base tools', work: true, detail: 'bash, Python, Node.js, git and more' },
     ],
     states: [
-      { done: [true] },
-      { done: [true, true], running: 2, lastLine: '(23/87) Installing python3 (3.12.11-r0)' },
-      { done: [true], agreed: true, failed: [1, "It didn't finish. Details says why."], details: 'npm error code ECONNRESET\nnpm error network aborted\nGet Claude Code: failed: It didn\'t finish. Details says why.' },
+      { done: [true, true, true] },
+      { done: [true, true, true, true], running: 4, lastLine: '(23/87) Installing python3 (3.12.11-r0)' },
+      { done: [true, true, true], agreed: true, failed: [3, "It didn't finish. Open Details to see why."], details: 'npm error code ECONNRESET\nnpm error network aborted\nGet Claude Code: failed: It didn\'t finish. Open Details to see why.' },
     ],
   },
 };
 
-const RESTART = { title: 'Restart Claude?', message: 'It takes effect when Claude restarts; this conversation stays in ⋮ → Recent sessions.', buttons: ['Later', 'Restart'] };
+const RESTART = { title: 'Restart Claude?', message: 'Claude sees the change only after a restart. This conversation stays in ⋮ → Recent sessions.', buttons: ['Later', 'Restart'] };
 Object.assign(lists, {
   reinstall: {
     title: 'Setting up',
-    diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [1, 2, 3] },
+    diagram: { nodes: ['phone', 'terminal', 'download', 'package'], links: [3, 4, 5] },
     steps: [{ title: 'Clear the old setup', work: true }, ...lists['first-run'].steps],
     states: [
-      { done: [] },
-      { done: [true], running: 1, lastLine: 'unpacking Alpine rootfs…' },
-      { done: [true, true] },
+      { done: [false, true, true] },
+      { done: [true, true, true], running: 3, lastLine: 'unpacking Alpine rootfs…' },
+      { done: [true, true, true, true] },
     ],
   },
   turnoff: {
     title: 'Turning off App Development', footer: ['Later'],
-    steps: [{ title: 'Delete its downloads', work: true }],
+    steps: [{ title: 'Delete its files', work: true }],
     states: [
       { done: [], running: 0, lastLine: '(2/4) Purging openjdk17-jdk (17.0.15_p6-r0)' },
       { done: [true], complete: true, dialog: RESTART },
-      { done: [], failed: [0, 'apk del openjdk17-jdk: exit 1'], details: '(1/4) Purging patchelf (0.18.0-r3)\nERROR: unable to lock database: Resource temporarily unavailable\nDelete its downloads: failed: apk del openjdk17-jdk: exit 1' },
+      { done: [], failed: [0, 'apk del openjdk17-jdk: exit 1'], details: '(1/4) Purging patchelf (0.18.0-r3)\nERROR: unable to lock database: Resource temporarily unavailable\nDelete its files: failed: apk del openjdk17-jdk: exit 1' },
     ],
   },
   failed: {
     title: 'Starting Claude', footer: ['Clean reinstall'],
     diagram: { nodes: ['phone', 'terminal'], links: [0] },
-    steps: [{ title: 'Start Claude', work: true, help: 'Check the free space, then Retry.' }],
+    steps: [{ title: 'Start Claude', work: true, help: 'Make sure the phone has free space, then tap Retry.' }],
     states: [
       { done: [], failed: [0, 'write failed: No space left on device'] },
       { done: [], failed: [0, 'write failed: No space left on device'], details: 'Start Claude: failed: write failed: No space left on device' },

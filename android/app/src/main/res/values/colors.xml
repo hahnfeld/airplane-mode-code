@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's palette: warm greys, and one orange for what's to act on or look at. -->
+<resources>
+    <!-- Behind everything, and the text on an orange button. -->
+    <color name="ground">#15130F</color>
+    <!-- The bars on top of it: the key row, Settings' title bar. -->
+    <color name="bar">#1D1A15</color>
+    <!-- The accent: buttons, a step's turn, a heading, a key that's on. -->
+    <color name="accent">#E07A3A</color>
+    <!-- Lines that matter but aren't a title: what to do, how it's going. -->
+    <color name="soft">#B8B1A6</color>
+    <!-- What's done or to come, hints, the log: there, but quiet. -->
+    <color name="muted">#8F887D</color>
+    <!-- What isn't there yet: a link not made, a step to come. -->
+    <color name="dim">#6F695F</color>
+    <!-- A step that failed. -->
+    <color name="failed">#E56B5E</color>
+    <!-- Plain labels and glyphs on a bar or in Settings: the keys, the strip's line, Settings' lines and icons. -->
+    <color name="label">#CCCCCC</color>
+    <!-- A key in the key row: its cap, a step lighter than the bar; the edge under it, which makes it a key; its label; pressed. -->
+    <color name="key">#302B24</color>
+    <color name="key_edge">#0E0C0A</color>
+    <color name="key_label">#E2DCD2</color>
+    <color name="key_pressed">#544B40</color>
+    <!-- A tip's card, and its outline: a step lighter than the ground, set apart from the terminal. -->
+    <color name="tip">#2B261F</color>
+    <color name="tip_edge">#3D362C</color>
+    <!-- Behind the strip over the key row, where a module says what the terminal waits on. -->
+    <color name="strip">#202020</color>
+    <!-- The bar over the phone screen while it's full size, and under the status bar above it. -->
+    <color name="phone_bar">#222222</color>
+</resources>

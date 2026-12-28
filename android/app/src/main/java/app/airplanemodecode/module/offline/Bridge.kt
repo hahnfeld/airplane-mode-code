@@ -7,6 +7,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlin.concurrent.thread
@@ -31,7 +32,12 @@ import kotlin.concurrent.thread
  * can connect, nothing is read past a request's headers until its token has been seen, a connection that
  * sends nothing is dropped, and there are only so many at once.
  */
-class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
+internal class Bridge(
+    private val engine: Engine,
+    /** How long a connection has to send its request's line and headers, in all: any app on the phone can connect. */
+    private val readMs: Int = READ_MS,
+    private val log: (String) -> Unit,
+) {
     private val server = ServerSocket(0, 16, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
     val port: Int get() = server.localPort
     val token: String = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
@@ -82,7 +88,7 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
 
     private fun serve(socket: Socket) {
         socket.tcpNoDelay = true   // events are small and should arrive as they're written
-        socket.soTimeout = READ_MS   // for the request: a connection that sends none isn't kept
+        socket.soTimeout = readMs   // for the request: a connection that sends none isn't kept
         val input = socket.getInputStream()
         val out = socket.getOutputStream()
         val request = head(input) ?: return out.send(400, "invalid_request_error", "not an HTTP request the bridge reads")
@@ -108,12 +114,8 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
             }
             "GET /bridge/status" -> out.json(engine.status())
             "GET /bridge/online" -> out.json(JSONObject().put("online", engine.online()))
-            "POST /bridge/test", "POST /bridge/download" -> {
-                out.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n".toByteArray())
-                // A closed terminal ends it at its next line.
-                val line = { line: String -> out.write("$line\n".toByteArray()); out.flush() }
-                if (request.path.endsWith("test")) engine.test(line) else engine.download(request.query, line)
-            }
+            "POST /bridge/test" -> out.lines { engine.test(it) }
+            "POST /bridge/download" -> out.lines { engine.download(request.query, it) }
             "POST /bridge/warm" -> {
                 out.json(JSONObject().put("message", "warming"))
                 engine.warm(request.query)
@@ -159,13 +161,14 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         }
     }
 
-    /** A request's line and headers. Null if that isn't what arrives. */
+    /** A request's line and headers, within [readMs] of the connection, a byte at a time or not. Null if that isn't what arrives. */
     private fun head(input: InputStream): Request? {
         val head = ByteArrayOutputStream()
+        val until = System.currentTimeMillis() + readMs
         var state = 0   // how much of \r\n\r\n has been seen
         while (state < 4) {
             val b = input.read()
-            if (b < 0 || head.size() > MAX_HEAD) return null
+            if (b < 0 || head.size() > MAX_HEAD || System.currentTimeMillis() > until) return null
             head.write(b)
             state = when {
                 b == '\r'.code && state % 2 == 0 -> state + 1
@@ -176,7 +179,9 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         val lines = head.toString("ISO-8859-1").split("\r\n")
         val (method, target) = lines[0].split(' ').takeIf { it.size >= 2 } ?: return null
         val headers = lines.drop(1).filter { ':' in it }.associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
-        return Request(method, target.substringBefore('?'), target.substringAfter('?', ""), headers)
+        // The query as the helpers send it, URL-encoded (offline set, offline get).
+        val query = target.substringAfter('?', "").let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+        return Request(method, target.substringBefore('?'), query, headers)
     }
 
     /** A request's body, by Content-Length or chunked. Null if it's cut short, or too big. */
@@ -232,6 +237,12 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         }
     }
 
+    /** A plain-text answer, written a line at a time as [produce] has them. A closed terminal ends it at its next line. */
+    private fun OutputStream.lines(produce: (line: (String) -> Unit) -> Unit) {
+        write("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n".toByteArray())
+        produce { line -> write("$line\n".toByteArray()); flush() }
+    }
+
     private fun OutputStream.json(body: JSONObject) { write(Reply.httpJson(200, body).toByteArray()); flush() }
 
     private fun OutputStream.send(status: Int, type: String, message: String) {
@@ -244,7 +255,6 @@ class Bridge(private val engine: Engine, private val log: (String) -> Unit) {
         const val MAX_HEAD = 64 shl 10
         const val MAX_BODY = 32 shl 20   // a long conversation with files and pictures in it is a few MB
         const val PING_MS = 10_000L
-        /** How long a connection has to send its request. */
         const val READ_MS = 10_000
         /** Connections served at once: Claude Code makes a handful (a request, its background ones, the guard's), the helpers one each. */
         const val CONNECTIONS = 32

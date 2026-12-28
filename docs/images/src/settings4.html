@@ -66,23 +66,25 @@ function row(icon, title, summary, end, accent, two) {
 // Offline Model on and ready (two targets: the row opens its screen, the switch turns it off).
 if (screen === 'main') {
   header('General');
-  row('autocorrect', 'Autocorrect', null, 'sw-on');
+  row('autocorrect', 'Autocorrect', 'Fix spelling as you type to Claude', 'sw-on');
   row('remote_control', 'Remote Control', 'On: shows as Pixel-10-Pro in the Claude app', 'sw-on');
+  row('folder', 'Phone files', "Let Claude use this phone's files", 'sw-on');
+  row('network', 'Local network', 'Let Claude reach devices on your Wi-Fi. Android calls this Nearby devices.', 'sw-off');
   header('Add-ons');
   if (q.get('state') === 'ready') row('phone_use', 'Phone Use', 'Let Claude use apps for you', 'sw-on');
   else row('phone_use', 'Phone Use', 'Finish setup', 'sw-on', true, true);
-  row('app_development', 'App Development', 'Build and decompile apps', 'sw-off');
+  row('app_development', 'App Development', 'Build and decompile apps. Uses about 700 MB.', 'sw-off');
   row('offline_model', 'Offline Model', 'Get basic help with no internet', 'sw-on', false, true);
   header('Reset');
   row('reinstall', 'Clean reinstall', 'Keeps your login and files');
   if (about === 'heading') header('About'); else if (about === 'gap') L.insertAdjacentHTML('beforeend', '<div class="gap"></div>'); else header(null);
-  row('about', 'Airplane Mode Code', 'Version 2.10.1');
+  row('about', 'Airplane Mode Code', 'Version 2.12.0');
 } else if (screen === 'credits') {
   // Settings.kt credits(), its strings verbatim.
   document.querySelector('.bar .title').textContent = 'Credits';
   header('Built on');
-  row(null, 'Cinder', "By SmallAICreator, who worked out how to run Claude Code on Alpine Linux on a phone. This app is built on that work.");
-  row(null, 'Claude Code', "Anthropic's software, not part of this app: you download it at setup. This app isn't affiliated with Anthropic.");
+  row(null, 'Cinder', "By SmallAICreator. Cinder showed how to run Claude Code on Alpine Linux on a phone. This app is built on it.");
+  row(null, 'Claude Code', "Made by Anthropic, not part of this app. You download it during setup. This app is not affiliated with Anthropic.");
   header('Included');
   row(null, 'proot', 'Runs Linux on Android · GPL-2.0');
   row(null, 'Alpine Linux', 'The Linux system · GPL-2.0, MIT and others');
@@ -92,16 +94,18 @@ if (screen === 'main') {
   row(null, 'Google ML Kit', 'For Offline Model · not open source');
   row(null, 'All notices and licenses', 'Versions, sources and full texts');
   L.insertAdjacentHTML('beforeend', '<div class="gap"></div>');
-  row(null, 'Airplane Mode Code', 'Version 2.10.1 · MIT licensed<br>By Matt Hahnfeld');
+  row(null, 'Airplane Mode Code', 'Version 2.12.0 · MIT licensed<br>By Matt Hahnfeld');
 } else if (screen === 'notices') {
   document.querySelector('.bar .title').textContent = 'Notices and licenses';
   for (const [h, b] of NOTICES) { header(h); L.insertAdjacentHTML('beforeend', `<div class="body t"></div>`); L.lastChild.textContent = b; }
 } else {
-  // Settings.kt page(): Offline Model's choices, in its order: the alternatives, then a model to get.
+  // Settings.kt options(): Offline Model's choices, in its order, each group under its heading (Choice.heading):
+  // the alternatives, then a model to get.
   document.querySelector('.bar .title').textContent = 'Offline Model';
+  header("Use the phone's model");
   row(null, 'When offline', null, 'rb-on');
   row(null, 'Always', null, 'rb-off');
-  if (q.get('heading')) header('Models');
+  header('More models');
   row('download', 'Get Gemini Nano Full [Preview]');
 }
 </script>

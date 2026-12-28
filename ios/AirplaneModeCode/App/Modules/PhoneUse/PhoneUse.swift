@@ -45,8 +45,11 @@ final class PhoneUse: AppModule {
 
     var summary: String? {
         "Ask Claude to do something on the phone. It runs phone start; the first time, iCTRL asks whether to " +
-        "allow \"Air Mode Code\": tap Allow."
+        "allow \"Airplane Mode Code\": tap Allow."
     }
+
+    /// iCTRL's runner is a separate app, which turning this off can't stop.
+    var offNote: String? { "If iCTRL's runner is running, stop it in the iCTRL app: turning this off doesn't." }
 
     private static let readme = URL(string: "https://github.com/hahnfeld/airplane-mode-code/blob/main/ios/README.md#phone-use-claude-uses-apps-on-your-iphone")!
     private static var hasICTRL: Bool { URL(string: "ictrl://").map(UIApplication.shared.canOpenURL) ?? false }

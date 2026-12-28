@@ -118,9 +118,12 @@ class ShellService(private val context: Context?) : IShellService.Stub() {
         runCatching {
             val wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)!!
             wm.javaClass.getMethod("setDisplayImePolicy", Int::class.java, Int::class.java).invoke(wm, id, 2)
-        }
+        }.onFailure { if (!imeFailed) { imeFailed = true; Log.w(TAG, "can't keep the keyboard off the phone screen", it) } }
         return id
     }
+
+    /** Logged once: without it, Claude's taps into text fields raise the keyboard on the user's screen. */
+    @Volatile private var imeFailed = false
 
     override fun setSurface(displayId: Int, surface: Surface?) {
         displays[displayId]?.surface = surface

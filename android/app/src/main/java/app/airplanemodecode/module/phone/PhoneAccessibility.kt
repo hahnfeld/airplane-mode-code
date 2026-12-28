@@ -18,10 +18,14 @@ import app.airplanemodecode.MainActivity
 /**
  * How Claude reads and operates the phone screen (`phone ui`, `click`, `type`, `scroll`): the
  * screen's elements as a numbered list, and actions on them by number. It only ever looks at the
- * phone screen's display, and only when a `phone` command asks; it listens to accessibility events
- * only while waiting for the phone screen to settle after an action. Each `phone` command runs on its
- * own thread, so [ui] and [after] are synchronized; [click], [type] and [scroll] only run inside
- * [after], under the same lock.
+ * phone screen's display, and only when a `phone` command asks. It gets accessibility events only
+ * while [after] waits for the phone screen to settle after an action (all of them), and while the user
+ * holds the phone screen full size ([watchFields]: a text field's focus and clicks).
+ *
+ * Each `phone` command runs on its own thread, so what lists the elements or reads that list ([ui],
+ * [after], [read], [find], [match]) is synchronized; the element actions ([click], [type], [scroll],
+ * [hold], [center]) run inside [after], under the same lock. [focusedField] and [insert] use no list:
+ * the phone screen window calls them from its own threads too.
  */
 class PhoneAccessibility : AccessibilityService() {
 
@@ -44,12 +48,13 @@ class PhoneAccessibility : AccessibilityService() {
     @Volatile private var changed = 0L
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Before Android 13 events don't carry their display, so any change counts.
-        if (event != null && (Build.VERSION.SDK_INT < 33 || event.displayId == watched)) changed = SystemClock.uptimeMillis()
+        event ?: return
+        // Before Android 13 events don't carry their display, so any event counts as every display's.
+        fun on(displayId: Int) = Build.VERSION.SDK_INT < 33 || event.displayId == displayId
+        if (on(watched)) changed = SystemClock.uptimeMillis()
         // The user, holding the phone screen, tapped into a text field there: their keyboard, as on their own screen.
-        val field = event != null && fieldsOn >= 0 && (Build.VERSION.SDK_INT < 33 || event.displayId == fieldsOn) &&
-            (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED)
-        if (field && event!!.source?.isEditable == true) onField?.invoke()
+        val tapped = event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+        if (fieldsOn >= 0 && on(fieldsOn) && tapped && event.source?.isEditable == true) onField?.invoke()
     }
 
     /** The display whose text fields raise the user's keyboard ([watchFields]); -1 for none. */
@@ -58,9 +63,11 @@ class PhoneAccessibility : AccessibilityService() {
 
     /**
      * While the user holds phone screen [displayId] full size, [onField] runs when they tap into a text field there (it
-     * raises their keyboard); null when they hand it back. Only those two events, and only then: otherwise none at all.
+     * raises their keyboard); null when they hand it back, or it closes: then only if it's still that display's (a
+     * closing phone screen never stops the next one's). Only those two events, and only then.
      */
     fun watchFields(displayId: Int, onField: (() -> Unit)?) {
+        if (onField == null && fieldsOn != displayId) return
         this.onField = onField
         fieldsOn = if (onField == null) -1 else displayId
         if (watched < 0) serviceInfo = serviceInfo.apply { eventTypes = resting() }   // after() puts it back itself
@@ -221,9 +228,7 @@ class PhoneAccessibility : AccessibilityService() {
         val field = focusedField(displayId) ?: error("no text field has focus on the phone screen: click one first")
         val now = if (field.isShowingHintText) "" else field.text?.toString().orEmpty()
         // A password field lists dots, not its text: setting dots plus the new text would replace the password.
-        check(!field.isPassword || now.isEmpty()) {
-            "only keyboard characters can be added to a password; use phone type N 'name' 'text' to set the whole password"
-        }
+        check(!field.isPassword || now.isEmpty()) { NOT_IN_PASSWORD }
         val start = field.textSelectionStart; val end = field.textSelectionEnd
         val (a, b) = if (start in 0..now.length && end in start..now.length) start to end else now.length to now.length
         check(setText(field, now.substring(0, a) + text + now.substring(b))) { "the focused field didn't take the text" }
@@ -350,6 +355,7 @@ class PhoneAccessibility : AccessibilityService() {
     }
 
     /** The number of the listed element named [text] (or, for 3 characters or more, whose name contains it). */
+    @Synchronized
     fun match(text: String): Int? {
         val names = nodes.map(::name)
         val i = names.indexOfFirst { it.equals(text, ignoreCase = true) }.takeIf { it >= 0 }
@@ -421,6 +427,8 @@ class PhoneAccessibility : AccessibilityService() {
 
     companion object {
         private const val NOTHING = "(nothing on the phone screen yet)\n"
+        /** Why [insert] refused: the phone screen window knows it by this. */
+        const val NOT_IN_PASSWORD = "only keyboard characters can be added to a password; use phone type N 'name' 'text' to set the whole password"
         private const val MAX_ELEMENTS = 300
         private const val MAX_LEVELS = 48   // nesting, as Android's own accessibility tools bound it
         private val CONTROL = Regex("[\\p{Cc}\\p{Cf}\\u2028\\u2029]")   // controls, invisible formatting (bidi), line breaks

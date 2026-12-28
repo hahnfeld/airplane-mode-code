@@ -16,9 +16,9 @@ import java.io.InputStream
 import java.util.Base64
 
 /**
- * Shizuku-Next, as Phone Use gets it: what a download must be before it's kept, how it's copied, what Android's
- * installer means by its answers, and how the app's own accessibility service is added to those already on. Its real
- * signing certificate (exported from 14.0.47-next with apksigner) is in the test resources.
+ * Shizuku-Next, as Phone Use gets it: what a download must be before it's kept, how it's copied, and what Android's
+ * installer means by its answers. Its real signing certificate (exported from 14.0.47-next with apksigner) is in the
+ * test resources.
  */
 class ShizukuNextTest {
     private val nextCert: ByteArray = javaClass.getResource("/shizuku-next-cert.pem")!!.readText()
@@ -143,36 +143,5 @@ class ShizukuNextTest {
         assertFalse(ShizukuNext.blocks(present = false, isNext = false), "nothing there: install")
         assertTrue(ShizukuNext.blocks(present = true, isNext = false), "another Shizuku, or a stealth stub: Android would refuse")
         assertFalse(ShizukuNext.blocks(present = true, isNext = true), "Shizuku-Next in a work profile: Android installs it here too")
-    }
-
-    @Test fun `a shell command that fails is a failure, saying what it printed`() {
-        ShizukuNext.ran(0, "")
-        val e = assertThrows(IllegalStateException::class.java) { ShizukuNext.ran(255, "Security exception: Permission denial\n") }
-        assertTrue("exit 255" in e.message!! && "Permission denial" in e.message!!, e.message)
-    }
-
-    // ---- phone screen access ----
-
-    private val service = "app.airplanemodecode/app.airplanemodecode.module.phone.PhoneAccessibility"
-
-    @Test fun `the app's accessibility service joins those already on, and none goes`() {
-        assertEquals(service, ShizukuNext.withService("null", service), "settings get prints null when there are none")
-        assertEquals(service, ShizukuNext.withService("", service))
-        assertEquals(service, ShizukuNext.withService(null, service))
-        assertEquals("com.x/.Reader:$service", ShizukuNext.withService("com.x/.Reader", service))
-        assertEquals("com.x/.Reader:com.y/.Y:$service", ShizukuNext.withService("com.x/.Reader:com.y/.Y\n", service))
-    }
-
-    @Test fun `already on, nothing to change`() {
-        assertNull(ShizukuNext.withService("com.x/.Reader:$service", service))
-        assertNull(ShizukuNext.withService(service.uppercase(), service), "Android compares them ignoring case")
-        assertNull(ShizukuNext.withService("app.airplanemodecode/.module.phone.PhoneAccessibility", service), "written short, it's the same one")
-    }
-
-    @Test fun `the list goes into a shell command, so nothing but component names gets through`() {
-        assertEquals("com.x/com.x.Outer\$Inner:$service", ShizukuNext.withService("com.x/com.x.Outer\$Inner", service), "an inner class is fine")
-        for (bad in listOf("com.x/.A'; reboot; '", "com.x/.A B", "com.x/.A;rm", "com.x/.A`id`")) {
-            assertThrows(IllegalStateException::class.java, { ShizukuNext.withService(bad, service) }, bad)
-        }
     }
 }

@@ -83,7 +83,7 @@ The three add-ons are off until you turn them on. On Android, tap ⋮ and then *
 tap ⋮ and then **Modules**. Remote Control is a switch of its own, under **General**: it is not an
 add-on, but it brings the add-ons you have on to the Claude app.
 
-<img src="docs/images/settings.png" width="320" alt="Illustration of the Settings screen. General: Autocorrect, and Remote Control, on, showing the phone's name as it appears in the Claude app. Add-ons: Phone Use, App Development and Offline Model with their switches. Then Clean reinstall and the app's version.">
+<img src="docs/images/settings.png" width="320" alt="Illustration of the Settings screen. General: Autocorrect, which fixes spelling as you type to Claude; Remote Control, on, showing the phone's name as it appears in the Claude app; Phone files; Local network. Add-ons: Phone Use, App Development (about 700 MB) and Offline Model with their switches. Then Clean reinstall and the app's version.">
 
 *This picture and the two checklist pictures further down are drawings of the app's screens. The
 other pictures are screenshots.*
@@ -101,11 +101,14 @@ Give it small jobs. It only answers while the app is on the screen, and it is An
 only tested it on a Pixel 10 Pro. The [Android guide](android/README.md#offline-model) says what it
 can and cannot do.
 
-When you turn an add-on on, the app shows a checklist. It installs what it can and shows you the
-steps that only you can do, like giving a permission. A small drawing at the top lights up as each
-part connects. At the end the app offers to restart Claude, so that Claude knows about the add-on.
+When you turn an add-on on, the app shows a checklist. Phone Use first says in a short dialog what
+Claude can do with it and what setup takes. The checklist installs what it can and shows you the
+steps that only you can do, like giving a permission. Nothing is downloaded until you tap
+**Download**. A small drawing at the top lights up as each part connects. At the end, tap
+**Restart Claude** so that Claude knows about the add-on, or **Later**. On a phone without Google's
+AICore, Settings says the Offline Model is not available.
 
-<img src="docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. Download, Install, Start and Allow for Shizuku-Next are ticked. The current row, Turn on phone screen access, has a Turn on button. Keep working after a restart is next.">
+<img src="docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. Download, Install, Start and Allow for Shizuku-Next are ticked. The current row, Turn on phone screen access, has a Turn on button and help for when it stays off. Keep working after a phone restart is next. Turn off and Later are at the bottom.">
 
 When you turn an add-on off, the app removes it. You choose whether to keep its downloads.
 
@@ -160,12 +163,14 @@ Do this on Wi-Fi before you travel.
    [Releases](https://github.com/hahnfeld/airplane-mode-code/releases).
 2. Open the file. Android asks you to allow installs from your browser or file app. Allow it, then
    install.
-3. Open the app and allow access to your files. On the home screen it is called "Air Mode Code".
-   The full name does not fit there.
+3. Open the app. On the home screen it is called "Air Mode Code", because the full name does not
+   fit there. Setup first asks to send you alerts and to let Claude use the phone's files. You can
+   skip both.
 4. Tap **Download** to get Claude Code.
-5. When Claude Code starts, type `/login` and sign in.
+5. When Claude Code starts, type `/login` and sign in. A tip at the bottom shows where the
+   add-ons are: ⋮ → Settings.
 
-<img src="docs/images/checklist-first-run.png" width="320" alt="Illustration of the first-run checklist: Unpack Alpine Linux and Get Claude Code are ticked, and Install the base tools is in progress.">
+<img src="docs/images/checklist-first-run.png" width="320" alt="Illustration of the first-run checklist: Get alerts from Claude, Let Claude use this phone's files, Unpack Alpine Linux and Get Claude Code are ticked, and Install the base tools is in progress.">
 
 The [Android guide](android/README.md) and the [iOS guide](ios/README.md) cover the rest: using the
 app, each add-on, safety, and building it yourself.
@@ -173,7 +178,7 @@ app, each add-on, safety, and building it yourself.
 ## Credits and license
 
 Airplane Mode Code is by Matt Hahnfeld. It started as a fork of
-[Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator. Cinder worked out how to
+[Cinder](https://huggingface.co/SmallAICreator/cinder) by SmallAICreator. Cinder showed how to
 run Claude Code on Alpine Linux on a phone, and this app is built on that.
 
 Everything outside `ios/` is MIT ([LICENSE](LICENSE)). `ios/` is GPL-3.0 ([ios/LICENSE](ios/LICENSE))

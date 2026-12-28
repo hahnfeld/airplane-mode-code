@@ -23,9 +23,10 @@
 static void (^sessionExitedBlock)(int, int);
 static struct task *initTask;
 
+/// `what` went wrong, with the guest's error number (0: none).
 static NSError *KernelError(NSString *what, long err) {
-    return [NSError errorWithDomain:@"GuestKernel" code:err
-                           userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"%@ (error %ld)", what, err]}];
+    NSString *description = err != 0 ? [NSString stringWithFormat:@"%@ (error %ld)", what, err] : what;
+    return [NSError errorWithDomain:@"GuestKernel" code:err userInfo:@{NSLocalizedDescriptionKey: description}];
 }
 
 /// Creates `path` and its parents in the guest, as directories.
@@ -92,9 +93,9 @@ static NSString *ResolvConf(void) {
     return conf;
 }
 
-// Under pids_lock (kernel/exit.c), so it only records and hands off.
 /// The emulator calls this as each process ends, with its last thread to exit: for a multi-threaded
 /// program (Claude Code) that's seldom the leader, so the process is looked at through its leader.
+/// It runs under pids_lock (kernel/exit.c), so it only records and hands off.
 static void HandleExit(struct task *task, int status) {
     struct task *leader = task != NULL && task->group != NULL ? task->group->leader : NULL;
     if (leader == NULL || leader->parent == NULL || leader->parent->parent != NULL)
@@ -116,6 +117,31 @@ static char *NulSeparated(NSArray<NSString *> *strings) {
     char *out = malloc(data.length);
     memcpy(out, data.bytes, data.length);
     return out;
+}
+
+static const char *ArchiveError(struct archive *a) {
+    return archive_error_string(a) ?: "unknown error";
+}
+
+/// Copies the data of the entry `a` is at to `output`: nil, or what went wrong.
+static NSString *CopyEntry(struct archive *a, NSString *output) {
+    FILE *f = fopen(output.fileSystemRepresentation, "wb");
+    if (f == NULL)
+        return [NSString stringWithFormat:@"couldn't write %@: %s", output.lastPathComponent, strerror(errno)];
+    char buf[1 << 16];
+    la_ssize_t n = 0;
+    int writeError = 0;
+    while (writeError == 0 && (n = archive_read_data(a, buf, sizeof(buf))) > 0) {
+        if (fwrite(buf, 1, (size_t) n, f) != (size_t) n)
+            writeError = errno ?: EIO;
+    }
+    if (fclose(f) != 0 && writeError == 0)
+        writeError = errno ?: EIO;
+    if (writeError != 0)
+        return [NSString stringWithFormat:@"couldn't write %@: %s", output.lastPathComponent, strerror(writeError)];
+    if (n < 0)
+        return [NSString stringWithFormat:@"couldn't read the download: %s", ArchiveError(a)];
+    return nil;
 }
 
 static void ImportProgress(void *cookie, double progress, const char *message, bool *cancel) {
@@ -148,7 +174,7 @@ static void ImportProgress(void *cookie, double progress, const char *message, b
            error:(NSError **)error {
     NSAssert(initTask == NULL, @"booted twice");
     NSString *data = [rootDir stringByAppendingPathComponent:@"data"];
-    int err = mount_root(&fakefs, data.fileSystemRepresentation);
+    intptr_t err = mount_root(&fakefs, data.fileSystemRepresentation);
     if (err < 0) {
         if (error != NULL) *error = KernelError(@"couldn't mount the Linux root", err);
         return NO;
@@ -253,29 +279,27 @@ static void ImportProgress(void *cookie, double progress, const char *message, b
     struct archive *a = archive_read_new();
     archive_read_support_filter_gzip(a);
     archive_read_support_format_tar(a);
-    BOOL found = NO;
-    if (archive_read_open_filename(a, archive.fileSystemRepresentation, 1 << 16) == ARCHIVE_OK) {
+    NSString *failure = [NSString stringWithFormat:@"%@ isn't in the download", entry];
+    if (archive_read_open_filename(a, archive.fileSystemRepresentation, 1 << 16) != ARCHIVE_OK) {
+        failure = [NSString stringWithFormat:@"couldn't open the download: %s", ArchiveError(a)];
+    } else {
         struct archive_entry *e;
-        while (archive_read_next_header(a, &e) == ARCHIVE_OK) {
-            if (strcmp(archive_entry_pathname(e), entry.UTF8String) != 0) {
-                archive_read_data_skip(a);
-                continue;
-            }
-            FILE *f = fopen(output.fileSystemRepresentation, "wb");
-            if (f == NULL)
+        int status;
+        while ((status = archive_read_next_header(a, &e)) == ARCHIVE_OK) {
+            const char *path = archive_entry_pathname(e);
+            if (path != NULL && strcmp(path, entry.UTF8String) == 0) {
+                failure = CopyEntry(a, output);
                 break;
-            char buf[1 << 16];
-            la_ssize_t n;
-            while ((n = archive_read_data(a, buf, sizeof(buf))) > 0)
-                fwrite(buf, 1, (size_t) n, f);
-            found = fclose(f) == 0 && n == 0;
-            break;
+            }
+            archive_read_data_skip(a);
         }
+        if (status != ARCHIVE_OK && status != ARCHIVE_EOF)
+            failure = [NSString stringWithFormat:@"couldn't read the download: %s", ArchiveError(a)];
     }
     archive_read_free(a);
-    if (!found && error != NULL)
-        *error = KernelError([NSString stringWithFormat:@"%@ isn't in the download", entry], 0);
-    return found;
+    if (failure != nil && error != NULL)
+        *error = KernelError(failure, 0);
+    return failure == nil;
 }
 
 + (void)signalSession:(int)pid signal:(int)signal {

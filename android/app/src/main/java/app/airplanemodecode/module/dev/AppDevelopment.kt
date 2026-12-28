@@ -20,7 +20,7 @@ object AppDevelopment : Module {
     override val id = "dev"
     override val title = "App Development"
     override val blurb = "build Android apps and take them apart, with a JDK, aapt2, d8, apksigner, apktool and jadx"
-    override val about = "Build and decompile apps"
+    override val about = "Build and decompile apps. Uses about 700 MB."
     override val icon = R.drawable.ic_app_development
     // The phone's libraries into the sandbox, then the tools that build apps, then those that take them apart.
     override val diagram = Diagram(listOf(R.drawable.ic_phone, R.drawable.ic_terminal, R.drawable.ic_app_development, R.drawable.ic_package), listOf(0, 1, 2))
@@ -28,7 +28,9 @@ object AppDevelopment : Module {
 
     // Measured on the Android 15 emulator: the JDK 262 MB, Termux's tools 57, android.jar 26, jadx 75,
     // apktool 15; the device's libraries 259.
-    private const val DOWNLOAD = "About 450 MB in all. Keep the app open."
+    /** Said on the first row, before the one Download tap that starts all three; the others just say it goes on. */
+    private const val FIRST = "Copies about 260 MB from this phone, then downloads about 450 MB. Use Wi-Fi and keep the app open."
+    private const val DOWNLOADING = "Downloading. Keep the app open."
     private const val TERMUX = "/data/data/com.termux/files/usr"
 
     // Termux's tools go after Alpine's own dirs, never before. Termux ships bionic coreutils (sort,
@@ -62,11 +64,14 @@ object AppDevelopment : Module {
     /** What android-sdk-install puts down, by the file each piece is known by. */
     private fun sdk(sandbox: Sandbox) = listOf(
         File(sandbox.rootfs, "usr/lib/jvm/default-jvm/bin/javac"),
-        File(sandbox.rootfs, "$TERMUX/bin/aapt2".removePrefix("/")),
-        File(sandbox.rootfs, "$TERMUX/bin/d8".removePrefix("/")),
-        File(sandbox.rootfs, "$TERMUX/bin/apksigner".removePrefix("/")),
+        termuxTool(sandbox, "aapt2"),
+        termuxTool(sandbox, "d8"),
+        termuxTool(sandbox, "apksigner"),
         File(sandbox.home, "android-sdk/platforms/android-35/android.jar"),
     )
+
+    /** Termux's tool [name], in the sandbox's copy of Termux's prefix. */
+    private fun termuxTool(sandbox: Sandbox, name: String) = File(sandbox.rootfs, "${TERMUX.removePrefix("/")}/bin/$name")
 
     /** What apk-tools-install puts down. */
     private fun apkTools(sandbox: Sandbox) = listOf(
@@ -76,17 +81,18 @@ object AppDevelopment : Module {
 
     private fun pieces(sandbox: Sandbox) = listOf(fullRuntimeMarker(sandbox)) + sdk(sandbox) + apkTools(sandbox)
 
-    override val summary = "Claude can now build Android apps, and take APKs apart."
+    override val summary = "Claude can now build Android apps and take APKs apart.\n" +
+        "To try it, tap Restart Claude, then ask Claude to build a small app."
 
-    // The phone's libraries are copied, not downloaded (Termux's tools need them); the one Download tap covers both downloads.
+    // The phone's libraries are copied, not downloaded (Termux's tools need them), but nothing starts before the user
+    // says so: the one Download tap, on the first row, covers all three. The scripts' lines show as plain words (Progress).
     override fun steps(ctx: Context, sandbox: Sandbox) = listOf(
-        Step.work("Copy the phone's libraries", "About 260 MB, from the phone itself",
+        Step.work("Copy the phone's libraries", FIRST, download = true,
             done = { fullRuntimeMarker(sandbox).exists() }) { stageFullRuntime(sandbox) },
-        Step.work("Install the build tools", DOWNLOAD, download = true,
+        Step.work("Install the build tools", DOWNLOADING, download = true, progress = Progress::of,
             done = { sdk(sandbox).all { it.exists() } }) { sandbox.run("android-sdk-install", log = it) },
-        Step.work("Install apktool and jadx", DOWNLOAD, download = true, done = { apkTools(sandbox).all { it.exists() } }) {
-            sandbox.run("apk-tools-install", log = it)
-        },
+        Step.work("Install apktool and jadx", DOWNLOADING, download = true, progress = Progress::of,
+            done = { apkTools(sandbox).all { it.exists() } }) { sandbox.run("apk-tools-install", log = it) },
     )
 
     /**
@@ -100,17 +106,17 @@ object AppDevelopment : Module {
         fullRuntimeMarker(sandbox).createNewFile()
     }
 
-    /** android-bootstrap's ask for the full set of Android libraries; it waits for stage-done. */
+    /** android-bootstrap's ask for the full set of Android libraries; it waits for stage-done, which says why if they couldn't be copied. */
     override fun onRequest(ctx: Context, name: String, text: String) {
         val sandbox = Sandbox(ctx.applicationContext)
-        thread {
-            runCatching { stageFullRuntime(sandbox) }
-            File(sandbox.home, ".app-requests/stage-done").writeText("")
+        thread(name = "dev-stage-libraries") {
+            val failed = runCatching { stageFullRuntime(sandbox) }.exceptionOrNull()
+            File(sandbox.home, ".app-requests/stage-done").writeText(failed?.let { "the app couldn't copy them: ${it.message ?: it}" }.orEmpty())
         }
     }
 
     override fun downloads(sandbox: Sandbox) =
-        if (pieces(sandbox).any { it.exists() }) "the JDK, the Android tools, apktool, jadx and the copied Android libraries (about 700 MB)" else null
+        if (pieces(sandbox).any { it.exists() }) "its tools (the JDK, the Android build tools, apktool and jadx) and the copied phone libraries, about 700 MB in all" else null
 
     override fun deleteDownloads(ctx: Context, sandbox: Sandbox, log: (String) -> Unit) {
         val packages = listOf("openjdk17-jdk", "openjdk17-jre-headless", "dpkg", "patchelf")

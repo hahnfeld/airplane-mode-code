@@ -1,17 +1,17 @@
 #!/bin/sh
-# A nested-safe `proot` for the agent and for sudo. /usr/local/shims is first on PATH, so this
-# shadows the native /usr/local/bin/proot (which the app launches the OUTER sandbox with and must
-# stay unpatched).
+# A nested-safe `proot` for the agent and for sudo. /usr/local/shims is first on PATH, so this is the
+# `proot` inside; the app runs the OUTER sandbox with the same binary, the APK's libproot.so, which
+# Android unpacks with the app's native libraries (bound in at /usr/local/applib).
 #
-# proot is a bionic binary, and under this app's SELinux domain (untrusted_app_27) its ELF
-# interpreter /system/bin/linker64 can't be resolved (proot can't sanitize /apex), so a plain
-# `exec proot` dies with "proot: not found". The app stages the real linker on every launch;
-# invoking it EXPLICITLY as `linker64 proot …` bypasses PT_INTERP entirely. LD_LIBRARY_PATH supplies
-# proot's own libs (libtalloc) and bionic libc.
+# proot is a bionic binary, and under this app's SELinux domain its ELF interpreter
+# /system/bin/linker64 can't be resolved (proot can't sanitize /apex), so a plain `exec proot` dies
+# with "proot: not found". The app stages the real linker (when it's missing); invoking it
+# EXPLICITLY as `linker64 proot …` bypasses PT_INTERP entirely. LD_LIBRARY_PATH supplies proot's own libs
+# (libtalloc) and bionic libc.
 #
 # --link2symlink: SELinux denies hard links in app storage, and apk commits its database through
 # one. proot emulates them with symlinks instead, as Termux's proot-distro does.
 mkdir -p /tmp
-exec env PROOT_LOADER=/usr/local/libexec/loader PROOT_TMP_DIR=/tmp \
+exec env PROOT_LOADER=/usr/local/applib/libproot-loader.so PROOT_TMP_DIR=/tmp \
   LD_LIBRARY_PATH=/usr/local/androidlib64:/usr/local/androidlib \
-  /usr/local/androidlibexec/linker64 /usr/local/bin/proot --link2symlink "$@"
+  /usr/local/androidlibexec/linker64 /usr/local/applib/libproot.so --link2symlink "$@"

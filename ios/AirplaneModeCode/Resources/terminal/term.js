@@ -45,7 +45,8 @@ x-row {
 
 function onTerminalReady() {
 
-// Shorthand for JS -> native IPC
+// Shorthand for JS -> native IPC. TerminalView's handlers exist only while it shows this terminal
+// (exports.attached says when they're back): until then, what they'd be told goes nowhere.
 const native = new Proxy({}, {
     get(obj, prop) {
         return (...args) => {
@@ -53,7 +54,7 @@ const native = new Proxy({}, {
                 args = null;
             else if (args.length == 1)
                 args = args[0];
-            webkit.messageHandlers[prop].postMessage(args);
+            webkit.messageHandlers[prop]?.postMessage(args);
         };
     },
 });
@@ -66,15 +67,17 @@ term.reset();
 
 let oldProps = {};
 function syncProp(name, value) {
-    if (oldProps[name] !== value)
-        native.propUpdate(name, value);
+    if (oldProps[name] === value)
+        return;
+    oldProps[name] = value;
+    native.propUpdate(name, value);
 }
 // Force a full viewport repaint after output, coalesced to one per animation
 // frame. Under iOS WKWebView, hterm's incremental dirty-row redraw can miss
 // changed row ranges for rapidly-updated regions (e.g. htop's meters and
 // per-process fields), leaving stale pixels until a full repaint (^L). An
 // explicit scheduleInvalidate() + scheduleRedraw() repaints the whole visible
-// viewport, fixing the partially-painted rows. Mirrors the PSCAL iPad port.
+// viewport, fixing the partially-painted rows.
 let pendingViewportRefresh = false;
 function scheduleViewportRefresh() {
     if (pendingViewportRefresh)
@@ -88,8 +91,8 @@ function scheduleViewportRefresh() {
         // on screen and draws new ones, so the selection is left pointing at
         // detached nodes: hterm then cannot find the rows it starts and ends
         // on, and it also stops keeping an off-screen end row alive. Any output
-        // during a selection -- a prompt, a clock, tmux's status line -- cut
-        // what Copy copied down to what was on screen, or to nothing (#617).
+        // during a selection -- a prompt, a clock, tmux's status line -- would
+        // cut what Copy copies down to what was on screen, or to nothing.
         // hterm's own redraw keeps the selection's rows, so it alone runs
         // until the selection is gone; htop's stale cells can wait that long.
         if (liveSelection() == null)
@@ -100,12 +103,9 @@ function scheduleViewportRefresh() {
     });
 }
 exports.write = (data) => {
-    // Feed raw bytes into hterm's writeUTF8, which uses an internal *streaming*
-    // UTF-8 decoder (TextDecoder with {stream: true}). The previous path ran a
-    // standalone, non-streaming TextDecoder here and then writeUTF16: any
-    // multibyte UTF-8 sequence that straddled the boundary between two coalesced
-    // output chunks got flushed as U+FFFD on both sides, corrupting glyphs like
-    // htop's box-drawing/meter characters. Streaming decode reassembles them.
+    // Raw bytes into hterm's writeUTF8, whose decoder streams: a multibyte UTF-8
+    // sequence split between two output chunks is put back together, not shown
+    // as U+FFFD on both sides.
     term.io.writeUTF8(lib.codec.stringToCodeUnitArray(data));
     syncProp('applicationCursor', term.keyboard.applicationCursor);
     scheduleViewportRefresh();
@@ -122,6 +122,7 @@ term.io.sendString = term.io.onVTKeyStroke = (data) => {
 // keyboard's candidate window can sit next to it rather than in the top-left
 // corner -- the node stays in place at the cursor while hidden, and its cell is
 // reported to native whenever it moves.
+// hterm draws the rows inside an <iframe>: this is its document.
 const screenDoc = term.scrollPort_.getDocument();
 const imeNode = screenDoc.createElement('div');
 imeNode.id = 'aok-ime-composition';
@@ -160,21 +161,11 @@ function layoutComposition() {
     // Where the composition starts, as one cell, in web view coordinates.
     const rect = [frame.left + r.left, frame.top + r.top, cs.width, cs.height];
     const key = rect.join(',');
-    // The handler exists only while a TerminalView shows this terminal, which
-    // asks again (exports.layoutComposition) when it installs it.
-    if (!window.webkit.messageHandlers.imeRect) {
-        lastImeRect = '';
-        return;
-    }
     if (key !== lastImeRect) {
         lastImeRect = key;
         native.imeRect(rect);
     }
 }
-exports.layoutComposition = () => {
-    lastImeRect = '';
-    layoutComposition();
-};
 exports.setComposition = (text) => {
     imeText = text || '';
     imeNode.textContent = '';
@@ -220,15 +211,11 @@ term.scrollPort_.screen_.addEventListener('blur', (e) => {
 // selection is adjusted and how its menu comes up -- and taking first responder away from the
 // web view would dismiss both.
 //
-// Ask the document the rows are actually in. hterm draws them inside an <iframe>, so the
-// terminal's selection is that document's. This used to ask the top-level document, which
-// never holds terminal text but can hold a caret: a trackpad click can leave one there. From
-// then on its rangeCount was never 0 again, every click and tap returned early, and no click
-// could give the terminal keyboard focus back (#579). A collapsed range is only a caret, so it
-// does not count as a selection either.
-const screenDocument = term.scrollPort_.getDocument();
+// The selection is the rows' document's (screenDoc). The top-level document never holds terminal
+// text, but a trackpad click can leave a caret in it, and then no click would give focus back. A
+// collapsed range is only a caret, so it doesn't count as a selection either.
 function liveSelection() {
-    const selection = screenDocument.getSelection();
+    const selection = screenDoc.getSelection();
     if (selection == null || selection.rangeCount == 0 || selection.isCollapsed)
         return null;
     return selection;
@@ -294,6 +281,12 @@ exports.newScrollTop = (y) => {
 
 // Send scroll height and position to native code
 let lastScrollHeight, lastScrollTop;
+// A TerminalView shows this terminal again, with its handlers: what they were told is told afresh.
+exports.attached = () => {
+    lastScrollHeight = lastScrollTop = lastImeRect = undefined;
+    syncScroll();
+    layoutComposition();
+};
 function syncScroll() {
     const scrollHeight = parseFloat(term.scrollPort_.scrollArea_.style.height);
     if (scrollHeight != lastScrollHeight)
@@ -341,7 +334,7 @@ exports.setUserGesture = () => term.accessibilityReader_.hasUserGesture = true;
 hterm.openUrl = (url) => native.openLink(url);
 
 // Bracketed paste (DECSET 2004) reaches the guest through NATIVE, not through
-// hterm: Cmd-V, the Paste bar button and the snippet sheet all write bytes
+// hterm: Cmd-V, the edit menu's Paste and voice typing all write bytes
 // straight to the tty, so hterm's own onPasteData_ -- the thing that knows
 // about the mode and wraps the payload in \e[200~ ... \e[201~ -- never runs
 // for any of them. Without that wrapper a multi-line paste arrives as a run of

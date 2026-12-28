@@ -20,8 +20,10 @@ import app.airplanemodecode.module.phone.PhoneUse
  *   bin/        helpers, in /usr/local/bin (on PATH) only while it's on
  *   libexec/    other files it needs in the sandbox (/usr/local/libexec), likewise
  *   brief.md    what Claude is told about it, added to Claude's brief while it's on
- * The base never names a module's classes: it goes through [Modules], and a module plugs in by
- * overriding what it needs here. The iOS app's module protocol has the same shape.
+ * The base goes through [Modules], and a module plugs in by overriding what it needs here. The one
+ * exception is Phone Use, which the base names where it needs its parts: its Shizuku (ShizukuBridge)
+ * for adb-shell commands of the app's own (Settings, ProcessGuard), and its phone screen window
+ * (PhoneScreenActivity) for the terminal's keyboard. The iOS app's module protocol has the same shape.
  */
 interface Module {
     /** Its folder under assets/modules/, and how settings remember it. */
@@ -34,6 +36,17 @@ interface Module {
     val about: String
     /** Its glyph in Settings (a res/drawable). */
     val icon: Int
+
+    /** What the user should know before turning it on (what Claude can then do, what setup takes): asked first, from off; null for nothing. */
+    val warning: String? get() = null
+
+    /**
+     * Why it can't work on this phone at all, in a line for the user; null if it can. Then Settings says it's not available
+     * and won't turn it on (a tap shows this). Main thread: no waiting.
+     */
+    fun unavailable(ctx: Context): String? = null
+
+    fun available(ctx: Context) = unavailable(ctx) == null
 
     /**
      * Manifest components only it uses, on only while the module is: an accessibility service the
@@ -127,9 +140,11 @@ interface Module {
 /**
  * One of a module's entries in Settings: its label, whether it's the alternative in force, and
  * choosing it. [restart] says the choice only counts once Claude starts again; false for an action,
- * which has a glyph ([icon], a res/drawable) where an alternative has its radio button.
+ * which has a glyph ([icon], a res/drawable) where an alternative has its radio button. [heading]: a group's heading,
+ * drawn above it.
  */
-class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true, val icon: Int? = null, val choose: () -> Unit)
+class Choice(val title: String, val chosen: Boolean, val restart: Boolean = true, val icon: Int? = null, val heading: String? = null,
+             val choose: () -> Unit)
 
 /** The modules, which are on, and switching them. */
 object Modules {

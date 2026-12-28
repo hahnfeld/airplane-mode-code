@@ -14,10 +14,12 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.FileObserver
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import android.widget.Toast
 import app.airplanemodecode.module.Modules
 import org.json.JSONObject
@@ -45,27 +47,29 @@ class SessionService : Service() {
 
     private var lock: PowerManager.WakeLock? = null
     private var watcher: FileObserver? = null
-    /** Back online: Remote Control, if it's on and down, tries again now rather than at its next retry. */
+    private val main = Handler(Looper.getMainLooper())
+    /** Whether the modules that are on have been started ([onStartCommand]). */
+    private var modulesStarted = false
+    /** Back online: Remote Control, if it's on and down, tries again now rather than at its next retry. On the main thread. */
     private val online = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { Handler(Looper.getMainLooper()).post { MainActivity.onlineAgain(this@SessionService) } }
+        override fun onAvailable(network: Network) { RemoteSupervisor.onlineAgain(this@SessionService) }
         // A network can come up before it's known to reach the internet: Remote Control failing in between counts as offline.
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
-                Handler(Looper.getMainLooper()).post { MainActivity.validatedAgain(this@SessionService) }
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) RemoteSupervisor.validatedAgain(this@SessionService)
         }
     }
     /** Until when (elapsedRealtime) the wake lock is owed to sessions started: [WAKE_LOCK_MS] after the last that wasn't Remote Control's. */
     private var sessionsUntil = 0L
     @Volatile private var turnStarted = Long.MAX_VALUE   // unknown start: never counts as long
     /** Where [ProcessGuard] looks, every [ProcessGuard.TICK_MS] while the service runs: while sessions do. */
-    private val guard = android.os.HandlerThread("process-guard").apply { start() }
+    private val guard = HandlerThread("process-guard").apply { start() }
     private val guarding = Handler(guard.looper)
     private val look = object : Runnable {
         /** What the last look failed with: logged once, not every two seconds while it goes on. */
         private var failed: String? = null
         override fun run() {
             val error = runCatching { ProcessGuard.tick(this@SessionService) }.exceptionOrNull()
-            if (error != null && error.toString() != failed) android.util.Log.w("ProcessGuard", error)
+            if (error != null && error.toString() != failed) Log.w(ProcessGuard.TAG, error)
             failed = error?.toString()
             guarding.postDelayed(this, ProcessGuard.TICK_MS)
         }
@@ -91,8 +95,7 @@ class SessionService : Service() {
                 }
             }
         }.apply { startWatching() }
-        Modules.enabled(this).forEach { it.start(this) }
-        runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(online) }
+        runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(online, main) }
         guarding.post(look)
     }
 
@@ -115,7 +118,7 @@ class SessionService : Service() {
         if (type.startsWith("text/") && packageManager.queryIntentActivities(view, 0).isEmpty()) view.setDataAndType(view.data, "text/plain")
         // With no app for it, Android's chooser shows nothing at all: say so instead.
         if (packageManager.queryIntentActivities(view, 0).isEmpty()) {
-            Handler(Looper.getMainLooper()).post { Toast.makeText(this, "No app on this phone opens ${file.name}", Toast.LENGTH_LONG).show() }
+            main.post { Toast.makeText(this, "No app on this phone can open ${file.name}", Toast.LENGTH_LONG).show() }
             return
         }
         runCatching { startActivity(Intent.createChooser(view, "Open ${file.name} with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -128,16 +131,25 @@ class SessionService : Service() {
             MainActivity.stop(applicationContext)
             return START_NOT_STICKY
         }
-        startForeground(ID, build())
-        val remoteOn = MainActivity.remoteOn(this)
+        // Android may refuse it from the background (from Android 12): a sticky restart, below, comes that way.
+        if (runCatching { startForeground(ID, build()) }.isFailure) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val remoteOn = RemoteSupervisor.on(this)
         // Restarted by Android after it killed the app (sticky, below), for Remote Control, since turned off: nothing to do.
         if (intent == null && !remoteOn) {
             stopSelf()
             return START_NOT_STICKY
         }
+        // The modules that are on: once per service, and not for a Quit (above), which stops them.
+        if (!modulesStarted) {
+            modulesStarted = true
+            Modules.enabled(this).forEach { it.start(this) }
+        }
         // Restarted for Remote Control, or started for it after a reboot or an update (BootReceiver): it comes back.
         // Not on every start: Remote Control's own start comes this way too, and one that fails at once would loop.
-        if (intent == null || intent.action == ACTION_ENSURE) MainActivity.ensureRemote(this)
+        if (intent == null || intent.action == ACTION_ENSURE) RemoteSupervisor.ensure(this)
         if (intent != null && intent.action == null && !intent.getBooleanExtra(EXTRA_REMOTE, false)) sessionsUntil = SystemClock.elapsedRealtime() + WAKE_LOCK_MS
         holdLock()
         // Not sticky for sessions alone: if Android kills us the CLI died with the process, and restarting an empty
@@ -159,9 +171,9 @@ class SessionService : Service() {
         }
         val left = sessionsUntil - SystemClock.elapsedRealtime()
         when {
-            MainActivity.remoteRunning && !MainActivity.remoteAsking -> wake.acquire()
+            RemoteSupervisor.running && !RemoteSupervisor.asking -> wake.acquire()
             // Starting, woken by a retry's alarm: long enough for it to be running, when the line above takes over.
-            MainActivity.remoteStarting -> wake.acquire(maxOf(left, START_WAKE_MS))
+            RemoteSupervisor.starting -> wake.acquire(maxOf(left, START_WAKE_MS))
             left > 0 -> wake.acquire(left)
             wake.isHeld -> wake.release()
         }
@@ -218,9 +230,16 @@ class SessionService : Service() {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, SessionService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
-        val retryAt = MainActivity.remoteRetryAt.takeIf { it > 0 }?.let { android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(it)) }
-        val (title, text) = RemoteControl.notice(MainActivity.remoteOn(this), MainActivity.remoteUp, MainActivity.remoteStarting || MainActivity.remoteRunning,
-            MainActivity.remoteAsking, MainActivity.remoteFailure, MainActivity.remoteHost, retryAt)
+        val retryAt = RemoteSupervisor.retryAt.takeIf { it > 0 }?.let { android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(it)) }
+        val (title, text) = RemoteControl.notice(
+            on = RemoteSupervisor.on(this),
+            up = RemoteSupervisor.up,
+            starting = RemoteSupervisor.starting || RemoteSupervisor.running,
+            asking = RemoteSupervisor.asking,
+            failure = RemoteSupervisor.failure,
+            host = RemoteSupervisor.host,
+            retryAt = retryAt,
+        )
         return Notification.Builder(this, CHANNEL)
             .setContentTitle(title)
             .setContentText(text)
@@ -232,6 +251,7 @@ class SessionService : Service() {
     }
 
     companion object {
+        private const val TAG = "SessionService"
         private const val CHANNEL = "session"
         private const val ID = 9002
         private const val ACTION_STOP = "app.airplanemodecode.STOP"
@@ -266,17 +286,19 @@ class SessionService : Service() {
             runCatching { ctx.startActivity(view) }
         }
 
-        /** Keeps the process alive for a session starting; [remote] if it's Remote Control's, which the wake lock treats apart. */
-        fun start(ctx: Context, remote: Boolean = false) {
-            ctx.startForegroundService(Intent(ctx, SessionService::class.java).putExtra(EXTRA_REMOTE, remote))
-        }
+        /**
+         * Keeps the process alive for a session starting; [remote] if it's Remote Control's, which the wake lock treats apart.
+         * False if Android wouldn't start the service: from the background, it may refuse (from Android 12).
+         */
+        fun start(ctx: Context, remote: Boolean = false) = foreground(ctx, Intent(ctx, SessionService::class.java).putExtra(EXTRA_REMOTE, remote))
 
         /** Starts Remote Control if it's on, with the service: after a reboot or an update (BootReceiver). */
-        fun ensureRemote(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, SessionService::class.java).setAction(ACTION_ENSURE))
-        }
+        fun ensureRemote(ctx: Context) = foreground(ctx, Intent(ctx, SessionService::class.java).setAction(ACTION_ENSURE))
 
-        /** The same, for an alarm to start later: Remote Control's retries ([MainActivity.ensureRemote]). */
+        private fun foreground(ctx: Context, intent: Intent) = runCatching { ctx.startForegroundService(intent) }
+            .onFailure { Log.w(TAG, "Android didn't start the service: $it") }.isSuccess
+
+        /** The same, for an alarm to start later: Remote Control's retries ([RemoteSupervisor.ensure]). */
         fun ensureLater(ctx: Context): PendingIntent = PendingIntent.getForegroundService(
             ctx, 2, Intent(ctx, SessionService::class.java).setAction(ACTION_ENSURE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
@@ -325,6 +347,6 @@ class SessionService : Service() {
 class BootReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val ours = intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
-        if (ours && MainActivity.remoteOn(ctx)) SessionService.ensureRemote(ctx)
+        if (ours && RemoteSupervisor.on(ctx)) SessionService.ensureRemote(ctx)
     }
 }

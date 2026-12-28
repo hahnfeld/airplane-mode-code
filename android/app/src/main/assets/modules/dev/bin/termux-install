@@ -12,7 +12,7 @@
 set -e
 REPO=https://packages.termux.dev/apt/termux-main
 IDX=/tmp/termux-index
-MAP=/tmp/termux-map2   # package, file, sha256 ("2": older maps had no checksums)
+MAP=/tmp/termux-map   # package, file, sha256
 DEP=/tmp/termux-dep
 PREFIX=/data/data/com.termux/files/usr
 

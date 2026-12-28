@@ -241,9 +241,24 @@ def main():
     return finish()
 
 
+class Run:
+    """What every part of the check works with: the model being checked, and what the parts before have found."""
+
+    def __init__(self, s, model, ready, quick):
+        self.s = s                        # offline status as the check began
+        self.model = model
+        self.ready = ready                # every model that's ready
+        self.quick = quick
+        self.name = model["id"]
+        self.word = model["word"]
+        self.limit = model["token_limit"] or 0
+        self.per_token = None             # characters of filler text to a token, as the model counts (part A finds it)
+        self.would = None                 # what claude-offline would start a session with (part D finds it)
+
+
 def run(quick, wanted):
     global report
-    s = s0 = status()
+    s = status()
     try:
         report = open(REPORT + ".part", "w")
     except OSError:
@@ -264,68 +279,79 @@ def run(quick, wanted):
         mark("FAIL", "the app isn't on screen, so the model won't answer", "run this from the Shell tab and stay on it")
         return finish()
     say(f"This takes {'a minute or two' if quick else 'several minutes'}. Stay in the app until it says Done.")
-    name = model["id"]
-    word = model["word"]
+    r = Run(s, model, ready, quick)
+    for part in (bridge_and_model, nothing_dropped, compaction, claude_code, effort, prefix_cache, pictures):
+        part(r)
+    return done(r)
 
-    def claude(prompt, tools, timeout):
-        started = time.time()
+
+def claude(r, prompt, tools, timeout):
+    """Claude Code itself, through claude-offline, answering one prompt: its result, every event, and how long it took."""
+    started = time.time()
+    try:
+        run = subprocess.run(["claude-offline", r.word, "-p", prompt, "--allowedTools", tools, "--output-format", "stream-json", "--verbose"],
+                             capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK)
+    except subprocess.TimeoutExpired:
+        return None, [], time.time() - started
+    events = []
+    for line in run.stdout.splitlines():
         try:
-            run = subprocess.run(["claude-offline", word, "-p", prompt, "--allowedTools", tools, "--output-format", "stream-json", "--verbose"],
-                                 capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=WORK)
-        except subprocess.TimeoutExpired:
-            return None, [], time.time() - started
-        events = []
-        for line in run.stdout.splitlines():
-            try:
-                events.append(json.loads(line))
-            except ValueError:
-                pass
-        result = next((e for e in events if e.get("type") == "result"), None)
-        return result, events, time.time() - started
-
-    secrets = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
-
-    def six():
-        """Claude Code reading six files of 3,000 tokens one after another, which takes the conversation past where it compacts."""
-        os.makedirs(WORK, exist_ok=True)
-        for i, (file, secret) in enumerate(secrets.items()):
-            with open(f"{WORK}/{file}.txt", "w") as f:
-                f.write(f"This is file {file}. The code word of this file is {secret}.\n" + filler(int(3000 * per_token), 20 + i) + "\n")
-        before = status()
-        result, events, took = claude(
-            "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{WORK}/{f}.txt" for f in secrets) +
-            ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800)
-        return before, status(), result, events, took
-
-    def oversize(size):
-        """Whether a conversation made to be over the model's limit is: said in passing, and only a failure if it isn't."""
-        if size > limit:
-            say(f"      (tried with a conversation of {size:,} tokens, against the model's {limit:,})")
-        else:
-            mark("FAIL", "couldn't make a conversation over the model's limit to try this with", f"{size:,} tokens, against {limit:,}")
-        return size > limit
-
-    def busy_note(entry):
-        """A note for a timing, if the request it timed (its entry in offline status) was one AICore put off first."""
-        n = (entry or {}).get("busy_retries", 0)
-        return f" (AICore said busy {n} time{'' if n == 1 else 's'} first: {sum(2 * i for i in range(1, n + 1))} s of that was waiting)" if n else ""
-
-    def done():
-        # AICore's quota for the app shows only as requests that took seconds longer: said here, so the timings above can be read.
-        busy = status().get("busy_replies", 0) - s0.get("busy_replies", 0)
-        if busy:
-            mark("note", "AICore said it was busy, and was asked again after a wait", f"{busy} time{'' if busy == 1 else 's'} during this check: "
-                 "its quota for this app, most likely. Each adds 2 s or more to a timing above; the AICore app's Settings has Bypass quota limits, for testing")
-        return finish()
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    result = next((e for e in events if e.get("type") == "result"), None)
+    return result, events, time.time() - started
 
 
-    # ---------------- A: the bridge and the model
+SECRETS = {"one": "ALDER", "two": "BIRCH", "three": "CEDAR", "four": "DOGWOOD", "five": "ELM", "six": "FIR"}
+
+
+def six(r):
+    """Claude Code reading six files of 3,000 tokens one after another, which takes the conversation past where it compacts."""
+    os.makedirs(WORK, exist_ok=True)
+    for i, (file, secret) in enumerate(SECRETS.items()):
+        with open(f"{WORK}/{file}.txt", "w") as f:
+            f.write(f"This is file {file}. The code word of this file is {secret}.\n" + filler(int(3000 * r.per_token), 20 + i) + "\n")
+    before = status()
+    result, events, took = claude(r,
+        "Read these six files with the Read tool, one at a time and in this order: " + ", ".join(f"{WORK}/{f}.txt" for f in SECRETS) +
+        ". The first line of each gives its code word. When you have read all six, list the six code words.", "Read", 1800)
+    return before, status(), result, events, took
+
+
+def oversize(r, size):
+    """Whether a conversation made to be over the model's limit is: said in passing, and only a failure if it isn't."""
+    if size > r.limit:
+        say(f"      (tried with a conversation of {size:,} tokens, against the model's {r.limit:,})")
+    else:
+        mark("FAIL", "couldn't make a conversation over the model's limit to try this with", f"{size:,} tokens, against {r.limit:,}")
+    return size > r.limit
+
+
+def busy_note(entry):
+    """A note for a timing, if the request it timed (its entry in offline status) was one AICore put off first."""
+    n = (entry or {}).get("busy_retries", 0)
+    return f" (AICore said busy {n} time{'' if n == 1 else 's'} first: {sum(2 * i for i in range(1, n + 1))} s of that was waiting)" if n else ""
+
+
+def done(r):
+    # AICore's quota for the app shows only as requests that took seconds longer: said here, so the timings above can be read.
+    busy = status().get("busy_replies", 0) - r.s.get("busy_replies", 0)
+    if busy:
+        mark("note", "AICore said it was busy, and was asked again after a wait", f"{busy} time{'' if busy == 1 else 's'} during this check: "
+             "its quota for this app, most likely. Each adds 2 s or more to a timing above; the AICore app's Settings has Bypass quota limits, for testing")
+    return finish()
+
+
+def bridge_and_model(r):
+    """A: the bridge and the model."""
+    name = r.name
     say("\nA. The bridge and the model")
     # ML Kit reports its use to Google with whatever uploaders the installed app's manifest lists: Airplane Mode Code's takes them out.
-    reporters = s.get("reporters")
+    reporters = r.s.get("reporters")
     check("ML Kit's usage reports to Google are off", reporters == [],
           "the app has nothing to send them with" if reporters == [] else ("the app can't say" if reporters is None else "sent with " + ", ".join(reporters)))
-    check("a model with room for Claude Code", limit >= 8000, f"{limit:,} tokens (it needs 8,000)")
+    check("a model with room for Claude Code", r.limit >= 8000, f"{r.limit:,} tokens (it needs 8,000)")
     a = Answer(name, [{"role": "user", "content": "Reply with the single word READY."}], max_tokens=64)
     order = [e for e in a.events if e != "ping"]
     shaped = order[:1] == ["message_start"] and order[-2:] == ["message_delta", "message_stop"] and "content_block_start" in order
@@ -359,10 +385,13 @@ def run(quick, wanted):
     # How many characters of this text make a token, by the model's own count of two lengths of it (so that
     # what every request costs besides its text cancels out): the conversations below are sized by it.
     short, long = count(name, [{"role": "user", "content": filler(8000, 99)}]), count(name, [{"role": "user", "content": filler(24000, 99)}])
-    per_token = 16000 / max(1, long - short)
-    say(f"(this text is {per_token:.1f} characters to a token, as the model counts)")
+    r.per_token = 16000 / max(1, long - short)
+    say(f"(this text is {r.per_token:.1f} characters to a token, as the model counts)")
 
-    # ---------------- B: nothing dropped without a word
+
+def nothing_dropped(r):
+    """B: nothing dropped without a word."""
+    name, limit, per_token = r.name, r.limit, r.per_token
     say("\nB. Nothing is dropped without a word")
     talk, size = conversation(name, 12000, per_token, "Remember this for later: the code word is MARIGOLD.",
                               "What was the code word I gave you at the very start? Answer with just the word.")
@@ -375,7 +404,7 @@ def run(quick, wanted):
     before = status()["requests"]
     talk, size = conversation(name, int(limit * 1.3), per_token, "Remember this for later: the code word is MARIGOLD.",
                               "What was the code word I gave you at the very start?")
-    if oversize(size):
+    if oversize(r, size):
         over = Answer(name, talk, max_tokens=64)
         refused = over.http == 400 and (over.error or {}).get("type") == "invalid_request_error" and "prompt is too long" in (over.error or {}).get("message", "")
         check("a conversation too long for the model is refused, not cut down", refused and status()["requests"] == before,
@@ -393,7 +422,10 @@ def run(quick, wanted):
         kept = has(cut.text, "lantern") and has(cut.text, "osprey")
         mark("ok" if kept else "note", "its start and end are what's kept", f"\"{cut.text.strip()[:140]}\"")
 
-    # ---------------- C: compaction, as the bridge answers it
+
+def compaction(r):
+    """C: compaction, as the bridge answers it."""
+    name, limit, per_token = r.name, r.limit, r.per_token
     say("\nC. Compaction")
     seen = []
     watching = threading.Event()
@@ -426,16 +458,19 @@ def run(quick, wanted):
           f"{total:.0f} s for {it.get('sent_tokens', 0):,} tokens: {read:.0f} s reading, {total - read:.0f} s writing {it.get('written_chars', 0):,} characters")
     mark("ok" if has(text, "heron") else "note", "the summary keeps what the conversation was for", f"\"{re.sub(chr(10), ' ', text)[:200]}\"")
     check("offline status says what the model is doing meanwhile", any("reading" in d or "writing" in d for d in seen), ", ".join(sorted(set(seen))) or "nothing seen")
-    if not quick:
+    if not r.quick:
         talk, size = conversation(name, int(limit * 1.3), per_token, "My goal: build a kite named HERON.", COMPACT)
-        if oversize(size):
+        if oversize(r, size):
             full = Answer(name, talk, max_tokens=2048)
             it = status().get("last_summary") or {}
             check("a conversation too long to read is still summarised, and the summary says what it couldn't cover",
                   not full.refused and "[The earliest" in full.text and it.get("turns_dropped", 0) > 0,
                   full.why() if full.refused else f"{it.get('turns_dropped')} of {it.get('turns')} turns not read, said so in the summary; {(it.get('total_ms') or 0) / 1000:.0f} s")
 
-    # ---------------- D: Claude Code itself
+
+def claude_code(r):
+    """D: Claude Code itself, through claude-offline."""
+    s, limit, ready, word = r.s, r.limit, r.ready, r.word
     say("\nD. Claude Code, through claude-offline")
     try:
         dry = subprocess.run(["claude-offline", word], env=dict(os.environ, CLAUDE_OFFLINE_DRY="1"), capture_output=True, text=True, timeout=180)
@@ -445,6 +480,7 @@ def run(quick, wanted):
         would, said = None, "it didn't answer in three minutes"
     except ValueError:
         would = None
+    r.would = would
     if check("claude-offline has a session to start", would is not None, said if would is None else would["model"]):
         env = would["env"]
         told = int(env.get("CLAUDE_CODE_MAX_CONTEXT_TOKENS", 0))
@@ -458,34 +494,10 @@ def run(quick, wanted):
         check("the model isn't told to sign commits as Claude Code", signs.get("commit") == "" and signs.get("pr") == "")
         listed = would["settings"].get("availableModels", [])
         check("/model lists the models that are ready, and only those", sorted(listed) == sorted(m["id"] for m in ready), ", ".join(listed))
-
-    # The guard Claude Code runs before each command of a session, asked directly: what it does depends on
-    # whether the phone has a connection as this runs.
-    def guard(command):
-        run = subprocess.run(["sh", GUARD], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}), capture_output=True, text=True, timeout=30)
-        return "deny" if '"deny"' in run.stdout else ("pass" if not run.stdout.strip() else run.stdout.strip()[:80])
-
-    is_online = status()["online"]
-    fetches, lists = guard("curl -s https://example.com"), guard("ls -la /tmp")
-    if would is not None:
-        guarded = any(GUARD in h.get("command", "") for entry in would["settings"].get("hooks", {}).get("PreToolUse", []) for h in entry.get("hooks", []))
-        check("a session's commands go past the offline guard", guarded)
-    check("a command that needs no network is let through", lists == "pass", lists)
-    if is_online:
-        check("the phone is online: a command that needs the internet is left for you to allow", fetches == "pass", f"curl: {fetches}")
-    else:
-        check("the phone is offline: a command that needs the internet is refused, with the reason", fetches == "deny", f"curl: {fetches}")
-    # And what it would do with the phone offline, whichever it is now: its own table of commands, each one
-    # asked of it with a bridge that says "offline" (offline-guard-test).
-    try:
-        table = subprocess.run(["sh", GUARD + "-test", GUARD], capture_output=True, text=True, timeout=120)
-        said = (table.stdout.strip().splitlines() or [table.stderr.strip()[:200] or "it printed nothing"])
-        check("offline, the guard refuses what needs the internet and nothing else: its table of cases", table.returncode == 0, "; ".join(said[-4:])[:400])
-    except (OSError, subprocess.TimeoutExpired) as e:
-        check("offline, the guard refuses what needs the internet and nothing else: its table of cases", False, str(e)[:200])
+    offline_guard(r)
 
     os.makedirs(WORK, exist_ok=True)
-    result, _, took = claude("Run this exact command with the Bash tool: echo offline-check-works . Then tell me what it printed.", "Bash", 600)
+    result, _, took = claude(r, "Run this exact command with the Bash tool: echo offline-check-works . Then tell me what it printed.", "Bash", 600)
     check("Claude Code runs a command with the phone's model", result is not None and not result.get("is_error") and has(str(result.get("result")), "offline-check-works"),
           "it didn't finish in ten minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s: \"{str(result.get('result')).strip()[:80]}\"")
     # Claude Code's own system prompt, written for Claude and several times the size, is left out: the model gets the module's.
@@ -501,87 +513,128 @@ def run(quick, wanted):
              f"{ran['advice_chars']:,} characters" if ran["advice_chars"] else "none found: Claude Code may word it differently now")
     if told_chars is not None:
         check("the model is given the module's instructions and not Claude Code's as well", 0 < told_chars < 3000, f"a system prompt of {told_chars:,} characters")
-    if not quick:
-        before, after, result, events, took = six()
-        summaries = before["summaries"]
-        compacted = [e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]
-        outcome = [e.get("compact_result") for e in events if e.get("type") == "system" and e.get("compact_result")]
-        made = after["summaries"] - summaries
-        it = after.get("last_summary") or {}
-        check("Claude Code compacts by itself as the context fills", len(compacted) >= 1 and made >= 1,
-              f"{len(compacted)} compactions ({', '.join(outcome) or 'no outcome reported'}), {made} summary requests to the model" +
-              ("" if compacted else f"; the conversation ended at {(after.get('last_request') or {}).get('sent_tokens', 0):,} tokens"))
-        check("and doesn't compact again at every step after", 1 <= len(compacted) <= 2,
-              f"{len(compacted)} compactions to read six files; {after.get('last_request', {}).get('restored_cut', 0)} files it put back were cut to their share")
-        if made:
-            check("one short request each, and quick", made <= len(compacted) and 0 < (it.get("total_ms") or 0) < 120000,
-                  f"the last took {(it.get('total_ms') or 0) / 1000:.0f} s for {it.get('sent_tokens', 0):,} tokens")
-        answer = str((result or {}).get("result"))
-        empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
-        check("and carries on to the end afterwards", result is not None and not result.get("is_error") and has(answer, "fir"),
-              "it didn't finish in 30 minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s" +
-              (f"; the model answered nothing {'once' if empty == 1 else f'{empty} times'} and was asked again" if empty else ""))
-        found = [w for w in secrets.values() if has(answer, w)]
-        mark("ok" if len(found) == 6 else "note", "what was read before the compaction came through it", f"{len(found)} of 6 code words in its answer: \"{answer.strip()[:160]}\"")
-        check("no turn was dropped along the way", not (after.get("last_request") or {}).get("turns_dropped"),
-              f"{after['requests'] - before['requests']} requests; {after['requests_trimmed'] - before['requests_trimmed']} had a file or result cut, with a note of it")
+    if not r.quick:
+        own_compaction(r)
 
-    # ---------------- E: effort
+
+def offline_guard(r):
+    """The guard Claude Code runs before each command of a session, asked directly: what it does depends on
+    whether the phone has a connection as this runs."""
+    def guard(command):
+        run = subprocess.run(["sh", GUARD], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}), capture_output=True, text=True, timeout=30)
+        return "deny" if '"deny"' in run.stdout else ("pass" if not run.stdout.strip() else run.stdout.strip()[:80])
+
+    is_online = status()["online"]
+    fetches, lists = guard("curl -s https://example.com"), guard("ls -la /tmp")
+    if r.would is not None:
+        guarded = any(GUARD in h.get("command", "") for entry in r.would["settings"].get("hooks", {}).get("PreToolUse", []) for h in entry.get("hooks", []))
+        check("a session's commands go past the offline guard", guarded)
+    check("a command that needs no network is let through", lists == "pass", lists)
+    if is_online:
+        check("the phone is online: a command that needs the internet is left for you to allow", fetches == "pass", f"curl: {fetches}")
+    else:
+        check("the phone is offline: a command that needs the internet is refused, with the reason", fetches == "deny", f"curl: {fetches}")
+    # And what it would do with the phone offline, whichever it is now: its own table of commands, each one
+    # asked of it with a bridge that says "offline" (offline-guard-test).
+    try:
+        table = subprocess.run(["sh", GUARD + "-test", GUARD], capture_output=True, text=True, timeout=120)
+        said = (table.stdout.strip().splitlines() or [table.stderr.strip()[:200] or "it printed nothing"])
+        check("offline, the guard refuses what needs the internet and nothing else: its table of cases", table.returncode == 0, "; ".join(said[-4:])[:400])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        check("offline, the guard refuses what needs the internet and nothing else: its table of cases", False, str(e)[:200])
+
+
+def own_compaction(r):
+    """Claude Code's own auto-compact, as six files read one after another fill the context."""
+    before, after, result, events, took = six(r)
+    summaries = before["summaries"]
+    compacted = [e for e in events if e.get("type") == "system" and e.get("status") == "compacting"]
+    outcome = [e.get("compact_result") for e in events if e.get("type") == "system" and e.get("compact_result")]
+    made = after["summaries"] - summaries
+    it = after.get("last_summary") or {}
+    check("Claude Code compacts by itself as the context fills", len(compacted) >= 1 and made >= 1,
+          f"{len(compacted)} compactions ({', '.join(outcome) or 'no outcome reported'}), {made} summary requests to the model" +
+          ("" if compacted else f"; the conversation ended at {(after.get('last_request') or {}).get('sent_tokens', 0):,} tokens"))
+    check("and doesn't compact again at every step after", 1 <= len(compacted) <= 2,
+          f"{len(compacted)} compactions to read six files; {after.get('last_request', {}).get('restored_cut', 0)} files it put back were cut to their share")
+    if made:
+        check("one short request each, and quick", made <= len(compacted) and 0 < (it.get("total_ms") or 0) < 120000,
+              f"the last took {(it.get('total_ms') or 0) / 1000:.0f} s for {it.get('sent_tokens', 0):,} tokens")
+    answer = str((result or {}).get("result"))
+    empty = after.get("empty_replies", 0) - before.get("empty_replies", 0)
+    check("and carries on to the end afterwards", result is not None and not result.get("is_error") and has(answer, "fir"),
+          "it didn't finish in 30 minutes" if result is None else f"{result.get('num_turns')} turns in {took:.0f} s" +
+          (f"; the model answered nothing {'once' if empty == 1 else f'{empty} times'} and was asked again" if empty else ""))
+    found = [w for w in SECRETS.values() if has(answer, w)]
+    mark("ok" if len(found) == 6 else "note", "what was read before the compaction came through it", f"{len(found)} of 6 code words in its answer: \"{answer.strip()[:160]}\"")
+    check("no turn was dropped along the way", not (after.get("last_request") or {}).get("turns_dropped"),
+          f"{after['requests'] - before['requests']} requests; {after['requests_trimmed'] - before['requests_trimmed']} had a file or result cut, with a note of it")
+
+
+def effort(r):
+    """E: that /effort high and above has the model think first, what it costs, and what it's worth."""
+    name = r.name
     say("\nE. Effort")
-    if "thinking" not in model["features"]:
+    if "thinking" not in r.model["features"]:
         mark("note", "this model doesn't think", "AICore reports no thinking for it, so /effort changes nothing")
-    else:
-        # One that small models get wrong by answering at once (17 - 9), and right by reading it again.
-        riddle = [{"role": "user", "content": "A farmer has 17 sheep. All but 9 run away. How many sheep does the farmer have left? Answer with just the number."}]
-        plain = Answer(name, riddle, max_tokens=2048, effort="medium")
-        off = status().get("last_request") or {}
-        check("at /effort medium the model answers straight away", not plain.refused and not off.get("thinking", True) and not plain.thinking,
-              plain.why() if plain.refused else f"\"{plain.text.strip()[:40]}\" in {plain.seconds:.1f} s" + busy_note(off))
-        deep = Answer(name, riddle, max_tokens=2048, effort="high")
-        on = status().get("last_request") or {}
-        check("at /effort high it thinks first, and Claude Code is given its thinking", not deep.refused and on.get("thinking") and len(deep.thinking) > 0,
-              deep.why() if deep.refused else f"{len(deep.thinking):,} characters of thinking, then \"{deep.text.strip()[:40]}\", in {deep.seconds:.1f} s" + busy_note(on))
-        if not plain.refused and not deep.refused:
-            right = [has(a.text, "9") and not has(a.text, "8") for a in (plain, deep)]
-            mark("note", "what thinking cost, and whether it helped here", f"{deep.seconds - plain.seconds:+.1f} s; the answer is 9: without thinking "
-                 f"{'right' if right[0] else 'wrong'}, with it {'right' if right[1] else 'wrong'}")
-        tooled = Answer(name, [{"role": "user", "content": "Which files are in /tmp? Use the Bash tool to find out."}], tools=[BASH], max_tokens=1024, effort="high")
-        check("a tool call still comes back with thinking on", not tooled.refused and tooled.stop == "tool_use" and bool(tooled.calls),
-              tooled.why() if tooled.refused else (f"Bash {json.dumps(tooled.calls[0]['input'])} after {len(tooled.thinking):,} characters of thinking" if tooled.calls
-                                                   else f"no call; it wrote \"{tooled.text[:80]}\""))
+        return
+    # One that small models get wrong by answering at once (17 - 9), and right by reading it again.
+    riddle = [{"role": "user", "content": "A farmer has 17 sheep. All but 9 run away. How many sheep does the farmer have left? Answer with just the number."}]
+    plain = Answer(name, riddle, max_tokens=2048, effort="medium")
+    off = status().get("last_request") or {}
+    check("at /effort medium the model answers straight away", not plain.refused and not off.get("thinking", True) and not plain.thinking,
+          plain.why() if plain.refused else f"\"{plain.text.strip()[:40]}\" in {plain.seconds:.1f} s" + busy_note(off))
+    deep = Answer(name, riddle, max_tokens=2048, effort="high")
+    on = status().get("last_request") or {}
+    check("at /effort high it thinks first, and Claude Code is given its thinking", not deep.refused and on.get("thinking") and len(deep.thinking) > 0,
+          deep.why() if deep.refused else f"{len(deep.thinking):,} characters of thinking, then \"{deep.text.strip()[:40]}\", in {deep.seconds:.1f} s" + busy_note(on))
+    if not plain.refused and not deep.refused:
+        right = [has(a.text, "9") and not has(a.text, "8") for a in (plain, deep)]
+        mark("note", "what thinking cost, and whether it helped here", f"{deep.seconds - plain.seconds:+.1f} s; the answer is 9: without thinking "
+             f"{'right' if right[0] else 'wrong'}, with it {'right' if right[1] else 'wrong'}")
+    tooled = Answer(name, [{"role": "user", "content": "Which files are in /tmp? Use the Bash tool to find out."}], tools=[BASH], max_tokens=1024, effort="high")
+    check("a tool call still comes back with thinking on", not tooled.refused and tooled.stop == "tool_use" and bool(tooled.calls),
+          tooled.why() if tooled.refused else (f"Bash {json.dumps(tooled.calls[0]['input'])} after {len(tooled.thinking):,} characters of thinking" if tooled.calls
+                                               else f"no call; it wrote \"{tooled.text[:80]}\""))
 
-    # ---------------- F: the prefix cache
+
+def prefix_cache(r):
+    """F: whether AICore keeping its reading of the system prompt and tools saves time."""
+    name = r.name
     say("\nF. The prefix cache")
-    if "prefix caching" not in model["features"]:
+    if "prefix caching" not in r.model["features"]:
         mark("note", "this model has no prefix cache", "AICore reports none for it: every request is read from its first token")
-    else:
-        # A system prompt and a tool the size of Claude Code's, and a question that changes: what a session's requests share.
-        rules = "You are a careful assistant. Keep these notes in mind.\n" + filler(int(5000 * per_token), 41)
+        return
+    # A system prompt and a tool the size of Claude Code's, and a question that changes: what a session's requests share.
+    rules = "You are a careful assistant. Keep these notes in mind.\n" + filler(int(5000 * r.per_token), 41)
 
-        # (Whether a request uses the cache is the request's to say here: a setting changed for the test would stay
-        # changed if the test were stopped halfway.)
-        def ask(n, cache=True):
-            a = Answer(name, [{"role": "user", "content": f"Question {n}: reply with the single word READY."}], system=rules, tools=[BASH],
-                       max_tokens=64, lab=None if cache else {"caching": "off"})
-            return a, (status().get("last_request") or {})
+    # (Whether a request uses the cache is the request's to say here: a setting changed for the test would stay
+    # changed if the test were stopped halfway.)
+    def ask(n, cache=True):
+        a = Answer(name, [{"role": "user", "content": f"Question {n}: reply with the single word READY."}], system=rules, tools=[BASH],
+                   max_tokens=64, lab=None if cache else {"caching": "off"})
+        return a, (status().get("last_request") or {})
 
-        ask(0, cache=False)                 # so that loading the model isn't in what's timed
-        without, sent = ask(1, cache=False)
-        first, made = ask(2)                # makes the cache
-        again, used = ask(3)                # and this one can use it
-        if check("requests are answered with the cache on", not without.refused and not first.refused and not again.refused and has(again.text, "ready"),
-                 next((a.why() for a in (without, first, again) if a.refused), f"{sent.get('sent_tokens', 0):,} tokens each")):
-            # Less whatever of each was a wait AICore imposed (its quota for the app), which is no part of reading the prompt.
-            def net(answer, entry):
-                return max(0.0, (answer.first or 0) - sum(2 * i for i in range(1, (entry or {}).get("busy_retries", 0) + 1)))
-            saved = net(without, sent) - net(again, used)
-            put_off = sum((e or {}).get("busy_retries", 0) for e in (sent, made, used))
-            mark("ok" if saved > 0.3 else "note", "what the cache saves, to the first word",
-                 f"without it {net(without, sent):.1f} s; the request that makes it {net(first, made):.1f} s; the next {net(again, used):.1f} s"
-                 f" ({saved:+.1f} s saved)" + ("" if used.get("prefix_cache") else "; the bridge didn't ask for it") +
-                 (f"; not counting the waits AICore imposed, having said it was busy {put_off} time{'' if put_off == 1 else 's'}" if put_off else ""))
+    ask(0, cache=False)                 # so that loading the model isn't in what's timed
+    without, sent = ask(1, cache=False)
+    first, made = ask(2)                # makes the cache
+    again, used = ask(3)                # and this one can use it
+    if check("requests are answered with the cache on", not without.refused and not first.refused and not again.refused and has(again.text, "ready"),
+             next((a.why() for a in (without, first, again) if a.refused), f"{sent.get('sent_tokens', 0):,} tokens each")):
+        # Less whatever of each was a wait AICore imposed (its quota for the app), which is no part of reading the prompt.
+        def net(answer, entry):
+            return max(0.0, (answer.first or 0) - sum(2 * i for i in range(1, (entry or {}).get("busy_retries", 0) + 1)))
+        saved = net(without, sent) - net(again, used)
+        put_off = sum((e or {}).get("busy_retries", 0) for e in (sent, made, used))
+        mark("ok" if saved > 0.3 else "note", "what the cache saves, to the first word",
+             f"without it {net(without, sent):.1f} s; the request that makes it {net(first, made):.1f} s; the next {net(again, used):.1f} s"
+             f" ({saved:+.1f} s saved)" + ("" if used.get("prefix_cache") else "; the bridge didn't ask for it") +
+             (f"; not counting the waits AICore imposed, having said it was busy {put_off} time{'' if put_off == 1 else 's'}" if put_off else ""))
 
-    # ---------------- G: pictures
+
+def pictures(r):
+    """G: that an image in the conversation reaches the model as one."""
+    name = r.name
     say("\nG. Pictures")
     seen = Answer(name, [{"role": "user", "content": [square(220, 30, 30), {"type": "text", "text": "What colour is this square? Answer with one word."}]}], max_tokens=64)
     it = status().get("last_request") or {}
@@ -594,8 +647,6 @@ def run(quick, wanted):
                   max_tokens=64)
     check("and so does one a tool gives back (Read, of an image file)", not read.refused and has(read.text, "blue"),
           read.why() if read.refused else f"asked the colour of a blue square: \"{read.text.strip()[:60]}\"")
-
-    return done()
 
 
 if __name__ == "__main__":

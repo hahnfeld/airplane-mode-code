@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Window content on demand (phone ui / click / type / scroll). No events here: the service turns
-     them on only while it waits for the phone screen to settle after an action. -->
+     them on only while it waits for the phone screen to settle after an action, and a text field's
+     focus and clicks while the user holds the phone screen full size. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"

@@ -8,14 +8,16 @@
 #import <UIKit/UIKit.h>
 #import "Terminal.h"
 
-@interface TerminalView : UIView <UITextInput, WKScriptMessageHandler, UIScrollViewDelegate>
+// The keyboard's side (UITextInput) is in TerminalView+Private.h.
+@interface TerminalView : UIView <WKScriptMessageHandler, UIScrollViewDelegate>
 
-@property IBInspectable (nonatomic) BOOL canBecomeFirstResponder;
+@property (nonatomic) BOOL canBecomeFirstResponder;
 
 @property (nonatomic) UIKeyboardAppearance keyboardAppearance;
 
-@property (weak) IBOutlet UIInputView *inputAccessoryView;
-@property (weak) IBOutlet UIButton *controlKey;
+@property (weak) UIInputView *inputAccessoryView;
+// The keys bar's ctrl: selected, it applies to the next key typed (and is then cleared).
+@property (weak) UIButton *controlKey;
 
 @property (nonatomic) Terminal *terminal;
 

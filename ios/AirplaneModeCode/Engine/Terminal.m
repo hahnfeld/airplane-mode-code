@@ -26,7 +26,7 @@ typedef struct tty *tty_t;
 
 @property BOOL loaded;
 @property (nonatomic) tty_t tty;
-// lock with dataLock for !linux and @synchronized(self) for linux
+// Locked with dataLock.
 @property (nonatomic) NSMutableData *pendingData;
 // sending output is an asynchronous thing due to javascript, this is used to ensure it doesn't happen twice at once
 @property (nonatomic) BOOL outputInProgress;
@@ -57,13 +57,6 @@ typedef struct tty *tty_t;
 @interface CustomWebView : WKWebView
 @end
 @implementation CustomWebView
-- (BOOL)becomeFirstResponder {
-    if (@available(iOS 13.4, *)) {
-        return [super becomeFirstResponder];
-    }
-    return NO;
-}
-
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
     if (action == @selector(copy:) || action == @selector(paste:)) {
         return NO;
@@ -104,10 +97,8 @@ static NSString *ISHJavaScriptLiteralForTerminalData(NSData *data) {
     NSUInteger len = data.length;
     if (len == 0)
         return @"";
-    // This runs on every screen refresh and dominates bulk-output throughput.
-    // The previous version did an Objective-C method dispatch (and, for every
-    // printable byte, a format-string parse via appendFormat:@"%c") per byte.
-    // Build the whole escaped literal in one C buffer instead and make a single
+    // This runs on every screen refresh and dominates bulk-output throughput, so
+    // the whole escaped literal is built in one C buffer and made into a single
     // NSString. Worst case is 4 output chars ("\xNN") per input byte. Every
     // byte emitted is ASCII, so NSASCIIStringEncoding is lossless.
     char *out = malloc(len * 4 + 1);
@@ -241,7 +232,14 @@ static const CFTimeInterval ISHTerminalOutputWatchdogSeconds = 1.5;
     } else if ([message.name isEqualToString:@"resize"]) {
         [self syncWindowSize];
     } else if ([message.name isEqualToString:@"propUpdate"]) {
-        [self setValue:message.body[1] forKey:message.body[0]];
+        // term.js reports these two, as [name, value].
+        NSArray *update = message.body;
+        if (![update isKindOfClass:NSArray.class] || update.count != 2 || ![update[1] isKindOfClass:NSNumber.class])
+            return;
+        if ([update[0] isEqual:@"applicationCursor"])
+            self.applicationCursor = [update[1] boolValue];
+        else if ([update[0] isEqual:@"bracketedPasteEnabled"])
+            self.bracketedPasteEnabled = [update[1] boolValue];
     }
 }
 
@@ -309,6 +307,8 @@ static const CFTimeInterval ISHTerminalOutputWatchdogSeconds = 1.5;
 
 - (int)sendOutput:(const void *)buf length:(int)len {
     lock(&_dataLock, 0);
+    // Only the main thread can drain the buffer, so it never waits for room: that would be a
+    // deadlock. The only reason for this to be called on the main thread is if input is echoed.
     if (!NSThread.isMainThread) {
         if (!self.loaded) {
             // A terminal whose web view hasn't loaded (yet, or after a reclaim) may not drain for
@@ -327,9 +327,6 @@ static const CFTimeInterval ISHTerminalOutputWatchdogSeconds = 1.5;
                 }
             }
         } else {
-            // The main thread is the only one that can unblock this, so sleeping
-            // here would be a deadlock. The only reason for this to be called on
-            // the main thread is if input is echoed.
             while (_pendingData.length > BUF_SIZE)
                 wait_for_ignore_signals(&_dataConsumed, &_dataLock, NULL);
         }
@@ -358,7 +355,7 @@ static NSCharacterSet *ISHPasteForbiddenCharacters(void) {
     return forbidden;
 }
 
-NSString *ISHPasteSequence(NSString *text, BOOL bracketed, BOOL execute) {
+NSString *ISHPasteSequence(NSString *text, BOOL bracketed) {
     NSString *body = [text ?: @"" stringByReplacingOccurrencesOfString:@"\n" withString:@"\r"];
     if (bracketed) {
         NSCharacterSet *forbidden = ISHPasteForbiddenCharacters();
@@ -366,8 +363,6 @@ NSString *ISHPasteSequence(NSString *text, BOOL bracketed, BOOL execute) {
             body = [[body componentsSeparatedByCharactersInSet:forbidden] componentsJoinedByString:@""];
         body = [NSString stringWithFormat:@"\x1b[200~%@\x1b[201~", body];
     }
-    if (execute)
-        body = [body stringByAppendingString:@"\r"];
     return body;
 }
 

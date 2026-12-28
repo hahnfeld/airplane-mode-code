@@ -134,7 +134,7 @@ class RemoteControlTest {
         assertEquals(0, RemoteControl.quickFails(Failure.Account, 2_000, 1), "the account: a new registration won't help")
     }
 
-    @Test fun `the registration Claude Code reuses is the one for the sandbox's folder`() =
+    @Test fun `Claude Code keeps the registration it reuses at its own path for the sandbox's folder - a contract with it`() =
         assertEquals("/root/.claude/projects/-workspace/bridge-pointer.json", RemoteControl.POINTER)
 
     @Test fun `the notification says on only once it has registered, and stopped when it has`() {
@@ -148,14 +148,5 @@ class RemoteControlTest {
         assertEquals("Remote Control stopped" to Failure.Account.summary, notice(failure = Failure.Account))
         assertEquals("Remote Control needs your answer", notice(up = true, asking = true).first)
         assertEquals("Claude Code is running" to null, RemoteControl.notice(false, false, false, false, Failure.Other, "", null), "off: just the sessions")
-    }
-
-    @Test fun `on means past the longest a failing registration takes`() = assertTrue(RemoteControl.UP_MS > 15_000)
-
-    @Test fun `the brief says why Android's limit exists, and nothing on how to work around it`() {
-        val line = Sandbox.LIMIT_BRIEF.lowercase()
-        assertTrue("32" in line && "battery" in line && "killed (exit 137)" in line, line)
-        for (advice in listOf("retry", "fewer", "parallel", "agents", "settings", "should", "only if")) assertFalse(advice in line, "$advice: $line")
-        assertFalse("Android ends processes" in File(assets, "brief.md").readText(), "not in every brief: only while the limit is on")
     }
 }

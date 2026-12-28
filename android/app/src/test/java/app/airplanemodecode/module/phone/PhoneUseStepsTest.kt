@@ -19,7 +19,7 @@ class PhoneUseStepsTest {
     private class Phone(
         var installed: Boolean = false, var downloaded: Boolean = false, val next: Boolean = !installed, val name: String = ShizukuNext.NAME,
         var running: Boolean = false, var permitted: Boolean = false, var onBoot: Boolean = false, var phoneScreen: Boolean = false,
-        val downloadFails: String? = null,
+        val downloadFails: String? = null, var developerOptions: Boolean = true, var wifi: Boolean = true,
     ) {
         var downloads = 0
         val rows: List<Step> = PhoneUse.rows(
@@ -28,6 +28,7 @@ class PhoneUseStepsTest {
             install = { installed = true },
             phoneScreen = { phoneScreen },
             turnOnPhoneScreen = { phoneScreen = true },
+            developerOptions = { developerOptions }, wifi = { wifi },
         )
     }
 
@@ -41,7 +42,7 @@ class PhoneUseStepsTest {
     @Test fun `with no Shizuku, it downloads Shizuku-Next, the user installs it, and Start on boot comes last`() {
         val rows = Phone().rows
         assertEquals(listOf("Download Shizuku-Next", "Install Shizuku-Next", "Start Shizuku-Next", "Allow this app in Shizuku-Next",
-            "Turn on phone screen access", "Keep working after a restart"), rows.titles())
+            "Turn on phone screen access", "Keep working after a phone restart"), rows.titles())
         assertTrue(rows[0].download, "waits for the list's one Download tap")
         assertNotNull(rows[0].work, "the app downloads it")
         assertNull(rows[1].work, "installing is the user's tap")
@@ -98,7 +99,7 @@ class PhoneUseStepsTest {
         phone.permitted = true
         assertEquals("Turn on phone screen access", rows.current()!!.title)
         phone.phoneScreen = true
-        assertEquals("Keep working after a restart", rows.current()!!.title)
+        assertEquals("Keep working after a phone restart", rows.current()!!.title)
         phone.onBoot = true
         assertNull(rows.current())
     }
@@ -116,18 +117,18 @@ class PhoneUseStepsTest {
 
     @Test fun `Start on boot may be skipped, and Phone Use is ready without it`() {
         val phone = Phone(installed = true, next = true, running = true, permitted = true, phoneScreen = true)
-        val boot = phone.rows.row("Keep working after a restart")
+        val boot = phone.rows.row("Keep working after a phone restart")
         assertTrue(boot.optional)
         assertFalse(boot.done())
         assertTrue(phone.rows.ready())
-        assertEquals(listOf("Keep working after a restart"), phone.rows.filter { it.optional }.titles(), "nothing else may be skipped")
+        assertEquals(listOf("Keep working after a phone restart"), phone.rows.filter { it.optional }.titles(), "nothing else may be skipped")
     }
 
     @Test fun `another Shizuku is used as it is, under its own name, and not replaced`() {
         val rows = Phone(installed = true, next = false, name = "Shizuku").rows
         assertEquals(listOf("Download Shizuku", "Install Shizuku", "Start Shizuku", "Allow this app in Shizuku", "Turn on phone screen access"), rows.titles())
         assertTrue(rows[0].done() && rows[1].done(), "already has a Shizuku: nothing to get")
-        assertNull(rows.firstOrNull { it.title == "Keep working after a restart" }, "Start on boot is Shizuku-Next's")
+        assertNull(rows.firstOrNull { it.title == "Keep working after a phone restart" }, "Start on boot is Shizuku-Next's")
         assertFalse("Wireless debugging" in rows[2].detail!!, "its own app's steps, whatever they are")
         assertFalse("notification" in rows[2].help!!, "Shizuku-Next's pairing notification isn't every Shizuku's")
         assertEquals("Open Shizuku", rows[2].button)
@@ -152,5 +153,24 @@ class PhoneUseStepsTest {
     @Test fun `nothing done, nothing ready`() {
         assertFalse(Phone().rows.ready())
         assertFalse(Phone(installed = true, next = true, running = true, permitted = true).rows.ready(), "phone screen access is still needed")
+    }
+
+    @Test fun `before Shizuku-Next is opened, Start says what's missing, read afresh at each look`() {
+        val phone = Phone(installed = true, next = true, developerOptions = false, wifi = false)
+        val start = phone.rows.row("Start Shizuku-Next")
+        assertEquals(PhoneUse.DEVELOPER_OPTIONS_OFF, start.blocker()!!.line, "Developer options first: Wireless debugging is in them")
+        assertTrue("Build number" in start.blocker()!!.line)
+        assertEquals("Open About phone", start.blocker()!!.button)
+        phone.developerOptions = true
+        assertEquals(PhoneUse.NO_WIFI, start.blocker()!!.line)
+        assertEquals("Open Wi-Fi", start.blocker()!!.button)
+        phone.wifi = true
+        assertNull(start.blocker(), "nothing missing: the row's own words")
+    }
+
+    @Test fun `another Shizuku has its own ways to start, so no blocker`() {
+        val rows = Phone(installed = true, next = false, name = "Sui", developerOptions = false, wifi = false).rows
+        assertNull(rows.row("Start Sui").blocker(), "Sui runs on root, with neither")
+        assertTrue(rows.filter { it.title != "Start Sui" }.all { it.blocker() == null }, "only Start has one")
     }
 }

@@ -17,5 +17,6 @@ case "$1" in
     case "$path" in -*) path=./$path ;; esac   # not an option to realpath (busybox's has no --)
     file=$(realpath "$path") && [ -f "$file" ] || fail "not a file: $1"
     case "$file" in */.*) fail "hidden files (logins, keys, settings) don't open here" ;; esac
-    printf '%s\n' "$file" > /root/.app-requests/open-request.tmp && mv /root/.app-requests/open-request.tmp /root/.app-requests/open-request ;;
+    t=/root/.app-requests/open-request.$$.tmp   # this process's own, so two calls can't mix their writes
+    printf '%s\n' "$file" > "$t" && mv "$t" /root/.app-requests/open-request ;;
 esac

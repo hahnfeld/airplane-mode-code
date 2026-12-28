@@ -4,7 +4,7 @@
 # Download there and hands over in /usr/local/dl, then Alpine's base tools. Safe to re-run: the
 # checklist ticks off what's done.
 set -e
-dl=/usr/local/dl
+dl=/usr/local/dl   # the files here are the app's SetupFile names (Sandbox.swift)
 mkdir -p /workspace
 # What Reinstall sandbox kept of /root (the login, settings, history) goes back in place.
 if [ -d $dl/keep ]; then
@@ -33,6 +33,7 @@ if [ ! -L /root/.local/bin/claude ]; then
   rm -f $dl/claude-installer $dl/progress
 fi
 
+# The app's checklist ticks this row off by the same four packages (Sandbox.hasBaseTools).
 base="bash coreutils findutils grep sed git ripgrep less curl python3 py3-pip nodejs npm openssh-client make patch zip jq tzdata"
 if ! apk info -e bash python3 nodejs tzdata >/dev/null 2>&1; then
   echo "Installing the base tools (this runs in an emulator: a few minutes)…"

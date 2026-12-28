@@ -70,7 +70,7 @@ internal object ShizukuInstall {
         } catch (e: IOException) {
             // No internet (likely, for an app made for airplanes), a dropped connection, or a full phone.
             error(if (e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException)
-                "Couldn't reach GitHub. Check the internet, then tap Retry." else "The download failed (${e.message}). Tap Retry.")
+                "Couldn't reach GitHub. Check your internet connection, then tap Retry." else "The download failed (${e.message}). Tap Retry.")
         }
     }
 
@@ -81,7 +81,7 @@ internal object ShizukuInstall {
         val current = signing?.apkContentsSigners?.map { it.toByteArray() } ?: info?.signatures?.map { it.toByteArray() }.orEmpty()
         val history = signing?.signingCertificateHistory?.map { it.toByteArray() }.orEmpty()
         ShizukuNext.refuse(info?.packageName, current, history)?.let {
-            error("This download isn't ${ShizukuNext.NAME} as expected ($it). Get it with the link below.")
+            error("This download is not the real ${ShizukuNext.NAME} ($it). Use the link below to get it.")
         }
     }
 
@@ -116,7 +116,7 @@ internal object ShizukuInstall {
                 installer.openSession(id).use { s ->
                     s.openWrite("base.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
                     // To this app's own receiver, not exported: no other app can answer in Android's place. Mutable,
-                    // for Android to add its answer (the default at this app's targetSdk 28; said, for a higher one).
+                    // for Android to add its answer (required from Android 12).
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                     s.commit(PendingIntent.getBroadcast(app, id, Intent(app, Result::class.java), flags).intentSender)
                 }
@@ -129,7 +129,8 @@ internal object ShizukuInstall {
         }
     }
 
-    private fun say(ctx: Context, text: String) = Handler(Looper.getMainLooper()).post { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
+    private val main = Handler(Looper.getMainLooper())
+    private fun say(ctx: Context, text: String) = main.post { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
 
     /** Android's answers about the install. Not exported (the manifest): only Android, through this app's own PendingIntent, sends here. */
     class Result : BroadcastReceiver() {

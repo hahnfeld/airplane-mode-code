@@ -20,9 +20,10 @@ import java.io.File
  *    ptrace by a live proot (TracerPid); an orphan has no tracer, and its parents lead to init (pid 1), not the app.
  *  - Past [BUSY] of the app's own, the newest short-lived commands are ended, down to [CALM], before Android ends
  *    the oldest (PhantomProcessList sorts by the app's importance, then age, and kills from the old end). Orphans
- *    count toward Android's limit too: it counts what's in the app's cgroup, whoever their parent is now. Never proot, Claude, a session, or anything that's run [KEEP_MS]: a command Claude ran fails, and
- *    it can run it again, where Android's choice ends the session. Other apps' count is hidden from this app, so
- *    this can't promise the total stays under 32; Settings → Keep Android from stopping Claude removes the limit ([Limit]).
+ *    count toward Android's limit too: it counts what's in the app's cgroup, whoever their parent is now. Never
+ *    proot, Claude, a session, or anything that's run [KEEP_MS]: a command Claude ran fails, and it can run it
+ *    again, where Android's choice ends the session. Other apps' count is hidden from this app, so this can't
+ *    promise the total stays under 32; Settings → Keep Android from stopping Claude removes the limit ([Limit]).
  *
  * Nothing is ended while the limit is off. Plain logic apart from Android's, tested on the build machine (ProcessGuardTest).
  */
@@ -41,12 +42,16 @@ internal object ProcessGuard {
         fun field(name: String) = status.lineSequence().firstOrNull { it.startsWith("$name:") }
             ?.substringAfter(':')?.trim()?.split(SPACES)?.firstOrNull()?.toIntOrNull()
         val uid = field("Uid") ?: return null
-        // stat: "pid (comm) state ppid …", comm free to hold spaces and parentheses; starttime is the 22nd field.
-        val after = stat.substringAfterLast(')').trim().split(' ')
-        val start = after.getOrNull(19)?.toLongOrNull() ?: return null
+        val start = startOf(stat) ?: return null
         val name = cmdline.substringBefore('\u0000').substringAfterLast('/')
-        return uid to Proc(pid, field("PPid") ?: return null, field("TracerPid") ?: return null, start, name, zombie = after[0] == "Z")
+        return uid to Proc(pid, field("PPid") ?: return null, field("TracerPid") ?: return null, start, name, zombie = fields(stat)[0] == "Z")
     }
+
+    /** stat's fields after "pid (comm)", comm free to hold spaces and parentheses: the state first. */
+    private fun fields(stat: String) = stat.substringAfterLast(')').trim().split(' ')
+
+    /** When the process started, from its stat: starttime, the 22nd field. */
+    private fun startOf(stat: String) = fields(stat).getOrNull(19)?.toLongOrNull()
 
     /** Of [procs] (all the app's), those left behind: untraced, their parents among [procs] leading to init, not to the app ([app]). */
     fun orphans(procs: List<Proc>, app: Int): List<Int> {
@@ -107,13 +112,13 @@ internal object ProcessGuard {
             }.getOrNull()?.takeIf { it.first == me }?.second
         }
         val app = Process.myPid()
+        val starts = procs.associate { it.pid to it.start }
         val orphans = orphans(procs, app)
-        for (pid in orphans) end(pid, procs.first { it.pid == pid }.start, "left running after its sandbox was killed")
+        for (pid in orphans) end(pid, starts.getValue(pid), "left running after its sandbox was killed")
         Limit.look(ctx)
         if (!Limit.counting(ctx)) return
         val hz = 100L   // USER_HZ: 100 on every Android kernel
         val now = ticks(android.os.SystemClock.elapsedRealtime(), hz)
-        val starts = procs.associate { it.pid to it.start }
         val excess = excess(procs.filter { it.pid !in orphans }, app, now, hz)
         for (pid in excess) end(pid, starts.getValue(pid), "a command over Android's process limit")
         if (excess.isNotEmpty()) ended = true
@@ -131,8 +136,7 @@ internal object ProcessGuard {
 
     /** Kills [pid], if it's still the process that started at [start]: not another that has since been given its number. */
     private fun end(pid: Int, start: Long, why: String) {
-        val now = runCatching { File("/proc/$pid/stat").readText().substringAfterLast(')').trim().split(' ')[19].toLong() }.getOrNull()
-        if (now != start) return
+        if (runCatching { startOf(File("/proc/$pid/stat").readText()) }.getOrNull() != start) return
         Log.w(TAG, "ending $pid: $why")
         Process.sendSignal(pid, Process.SIGNAL_KILL)
     }
@@ -168,7 +172,7 @@ internal object ProcessGuard {
         /** Reads device_config's limit through Shizuku, if it's allowed, every ten minutes at most. Off the main thread. */
         fun look(ctx: Context) {
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - looked < LOOK_MS && looked != 0L || !ShizukuBridge.hasPermission()) return
+            if ((looked != 0L && now - looked < LOOK_MS) || !ShizukuBridge.hasPermission()) return
             looked = now
             val max = runCatching { ShizukuBridge.shell(ctx, "device_config get activity_manager max_phantom_processes").trim().toInt() }.getOrNull()
             raised = max != null && max > RAISED
@@ -226,7 +230,8 @@ internal object ProcessGuard {
     const val BUSY = 30
     /** ...down to this many: a little room, for the next command, before it's at the line again. */
     const val CALM = 28
-    private val KEPT = setOf("proot", "claude", "apk")
+    // proot runs as the APK's libproot.so; nested (sudo, apk) through the staged linker64, childless for a moment as it starts.
+    private val KEPT = setOf(Sandbox.PROOT, "linker64", "claude", "apk")
     /** The shells Claude's Bash tool runs commands in. */
     private val SHELLS = setOf("bash", "sh", "zsh", "dash")
     private val SESSION = Regex("""\d+\.\d+\.\d+""")
@@ -234,5 +239,6 @@ internal object ProcessGuard {
     /** Anything that has run this long is something the user keeps (a server, a build), never ended. */
     const val KEEP_MS = 10 * 60_000L
     private const val INIT = 1
-    private const val TAG = "ProcessGuard"
+    /** Its log tag, also for the service's look that runs it ([SessionService]). */
+    const val TAG = "ProcessGuard"
 }

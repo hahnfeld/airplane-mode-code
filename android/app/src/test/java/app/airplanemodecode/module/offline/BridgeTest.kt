@@ -194,7 +194,7 @@ class BridgeTest {
         val socket = post("/v1/messages", message("hi"))
         val answer = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
         assertTrue("event: message_stop" in answer, answer.takeLast(200))
-        assertEquals(0L, engine.told.count - 1, "nobody was told it had gone")
+        assertEquals(1L, engine.told.count, "nobody was told it had gone")
         socket.close()
     }
 
@@ -242,6 +242,29 @@ class BridgeTest {
         val nullSchema = JSONObject(message("hi")).put("tools", JSONArray().put(JSONObject().put("name", "Bash").put("input_schema", JSONObject.NULL))).toString()
         assertEquals(400, call("POST", "/v1/messages/count_tokens", nullSchema).status, "a tool whose arguments are null")
         assertEquals(400, call("POST", "/v1/messages", nullSchema).status)
+    }
+
+    @Test fun `a client that sends its request a byte at a time is hung up on, as one that sends none is`() {
+        val quick = Bridge(engine, readMs = 300) {}.also { it.start() }
+        try {
+            java.net.Socket("127.0.0.1", quick.port).use { socket ->
+                socket.soTimeout = 5_000
+                val started = System.currentTimeMillis()
+                kotlin.concurrent.thread(isDaemon = true) {
+                    runCatching { repeat(50) { socket.getOutputStream().apply { write('G'.code); flush() }; Thread.sleep(100) } }
+                }
+                val answer = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+                assertTrue(answer.startsWith("HTTP/1.1 400"), answer)
+                assertTrue(System.currentTimeMillis() - started < 3_000, "within its time, not the trickle's")
+            }
+        } finally {
+            quick.stop()
+        }
+    }
+
+    @Test fun `what the helpers send URL-encoded arrives as they meant it`() {
+        assertEquals(200, call("POST", "/bridge/set?caching=a%20b%3Dc").status)
+        assertEquals("caching is now a b=c", engine.settings.last())
     }
 
     @Test fun `many connections that send nothing don't keep a real one out`() {

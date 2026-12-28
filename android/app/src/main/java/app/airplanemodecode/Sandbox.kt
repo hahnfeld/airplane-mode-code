@@ -1,8 +1,6 @@
 package app.airplanemodecode
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Environment
 import android.system.Os
 import android.system.OsConstants
@@ -30,23 +28,25 @@ import java.util.zip.GZIPInputStream
  * The app's own little Linux sandbox.
  *
  * Everything lives under the app's private files dir, which on Android is a real filesystem the
- * app fully owns. The phone's shared storage is bound in at /sdcard once the user grants the
- * storage permission.
+ * app fully owns. The phone's shared storage is bound in at /sdcard once the user grants All files
+ * access ([Access.files]).
  *
  *   files/                    (guest path inside the sandbox in parentheses)
  *     home/            $HOME (/root) — config, caches, the claude login credential, and Claude
  *                      Code itself (its native install: .local/bin/claude -> .local/share/claude)
  *     workspace/       the agent's cwd (/workspace)
- *     bin/             proot and the helper scripts (/usr/local/bin)
+ *     bin/             the helper scripts (/usr/local/bin)
  *     lib/             proot's libraries: libtalloc, libandroid-shmem (/usr/local/androidlib)
- *     libexec/         proot's loader, Claude's system-prompt brief and hooks, modules' files (/usr/local/libexec)
+ *     libexec/         Claude's system-prompt brief and hooks, modules' files (/usr/local/libexec)
  *     lx/              the staged bionic linker64 (/usr/local/androidlibexec) — see [androidLibexec]
  *     tmp/             (/tmp)
+ *     shm/             (/dev/shm)
  *     rootfs/          the Alpine tree that becomes /
  *
- * Executing binaries out of a writable app directory is blocked for apps that target API 29+,
- * so this app targets 28 on purpose — the same approach Termux used. Sideload only; Play would
- * reject it.
+ * Apps can't execute binaries out of their own writable directories (from targetSdk 29), so proot
+ * and its loader ship in the APK as native libraries (jniLibs: libproot.so, libproot-loader.so),
+ * which Android unpacks where apps may run them ([nativeLib], /usr/local/applib inside). Everything
+ * else runs through proot, which maps a guest's binaries rather than executing them.
  */
 class Sandbox(private val ctx: Context) {
 
@@ -58,14 +58,16 @@ class Sandbox(private val ctx: Context) {
     val libexec = File(root, "libexec")
     val rootfs = File(root, "rootfs")
     val tmp = File(root, "tmp")
+    /** Shared memory (shm_open, JVMs): Android has no /dev/shm, and the sandbox's /dev is Android's. */
+    private val shm = File(root, "shm")
 
     // Android/aarch64 (bionic) binaries — aapt2, d8, a nested proot — name /system/bin/linker64
-    // as their ELF interpreter. That's a symlink into /apex, and the app's SELinux domain
-    // (untrusted_app_27) won't let proot sanitize /apex, so the loader dead-ends: "cannot execute:
-    // required file not found". The app itself, however, IS allowed to read those files (they're
-    // labelled system_linker_exec / system_lib_file, readable by every app). So we copy the real
-    // linker and bionic .so files into these dirs FROM THE ANDROID SIDE; nested proot runs through
-    // that linker explicitly, and android-bootstrap rewrites Termux binaries to use it.
+    // as their ELF interpreter. That's a symlink into /apex, which proot can't resolve from the
+    // app's SELinux domain, so the loader dead-ends: "cannot execute: required file not found".
+    // The app itself, however, IS allowed to read those files (they're labelled system_linker_exec /
+    // system_lib_file, readable by every app). So we copy the real linker and bionic .so files into
+    // these dirs FROM THE ANDROID SIDE; nested proot runs through that linker explicitly, and
+    // android-bootstrap rewrites Termux binaries to use it.
     val androidLib64 = File(rootfs, "usr/local/androidlib64")   // flat bionic .so set
     // The copied linker64 lives at a SHORT host path, bound in at /usr/local/androidlibexec.
     // Android 15 kernels with 16 KB page-size compat check whether a madvise() comes from the
@@ -78,20 +80,21 @@ class Sandbox(private val ctx: Context) {
 
     /**
      * What's bound into the sandbox, guest path to host dir: proot's -b arguments, their mount points
-     * and [hostFile] all come from here. Android's own dirs are bound in at the same paths (not
-     * /linkerconfig: apps can't read it, so proot only warns).
+     * and [hostFile] all come from here, a bind inside another listed before it. Android's own dirs
+     * are bound in at the same paths (not /linkerconfig: apps can't read it, so proot only warns).
      */
     private val binds: List<Pair<String, File>>
         get() = listOf(
             "/workspace" to workspace, "/root" to home, "/tmp" to tmp, "/usr/local/bin" to bin,
             // proot's own pieces have to be reachable from inside too, so `sudo` can re-enter
             "/usr/local/libexec" to libexec, "/usr/local/androidlib" to lib, "/usr/local/androidlibexec" to androidLibexec,
+            APPLIB to nativeLib, "/dev/shm" to shm,
         ) + listOf("/system", "/apex", "/vendor", "/proc", "/dev", "/sys", "/system_ext", "/product").map { it to File(it) } +
-            // The phone's shared storage, once the user has granted the (legacy, targetSdk 28) storage
-            // permission — the same access Termux's termux-setup-storage gives.
-            listOfNotNull(("/sdcard" to Environment.getExternalStorageDirectory()).takeIf {
-                ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-            })
+            // The phone's shared storage, once the user has given the app All files access.
+            listOfNotNull(("/sdcard" to Environment.getExternalStorageDirectory()).takeIf { Access.files() })
+
+    /** Where Android unpacked the APK's native libraries, proot and its loader among them: the one place this app may exec from. */
+    private val nativeLib get() = File(ctx.applicationInfo.nativeLibraryDir)
 
     /** The real file behind a path in the sandbox, through the same binds as the proot command line. */
     fun hostFile(guest: String): File {
@@ -100,14 +103,14 @@ class Sandbox(private val ctx: Context) {
     }
 
     private fun ensureLayout() {
-        listOf(home, workspace, bin, lib, libexec, rootfs, tmp).forEach { it.mkdirs() }
+        listOf(home, workspace, bin, lib, libexec, rootfs, tmp, shm).forEach { it.mkdirs() }
     }
 
     /**
      * Copies the bionic dynamic linker and the system .so files nested proot (sudo, apk) needs — a few
      * MB — into the rootfs, using ordinary file I/O from the app's own process: the one context that
-     * can read them, since proot can't bind /apex under this SELinux domain. Only copies what's
-     * missing. (App Development copies the device's whole set, for Termux's tools.)
+     * can read them, since proot can't resolve /apex. Only copies what's missing. (App Development
+     * copies the device's whole set, for Termux's tools.)
      */
     fun stageAndroidRuntime() {
         val linkerDst = File(androidLibexec, "linker64")
@@ -158,7 +161,7 @@ class Sandbox(private val ctx: Context) {
      */
     private fun replace(to: File, executable: Boolean, write: (java.io.OutputStream) -> Unit) {
         to.parentFile?.mkdirs()
-        val part = File.createTempFile(to.name, ".part", to.parentFile)
+        val part = File.createTempFile("tmp-${to.name}", ".part", to.parentFile)   // a prefix under 3 characters throws
         try {
             part.outputStream().use(write)
             part.setReadable(true, false)
@@ -171,11 +174,12 @@ class Sandbox(private val ctx: Context) {
 
     /**
      * Termux's proot is dynamically linked and shells out to a separate loader binary, so
-     * copying just `proot` out of Termux gives a binary that dies before it does anything:
-     * it needs libtalloc.so.2 on the library path and PROOT_LOADER pointing at the loader.
+     * proot alone dies before it does anything: it needs libtalloc.so.2 on the library path and
+     * PROOT_LOADER pointing at the loader.
      */
-    val prootLoader = File(libexec, "loader")
-    val hasBash get() = File(rootfs, "bin/bash").exists()
+    private val proot get() = File(nativeLib, PROOT)
+    private val prootLoader get() = File(nativeLib, PROOT_LOADER)
+    private val hasBash get() = File(rootfs, "bin/bash").exists()
     /** What [installBaseTools] puts down, as apk itself records it. */
     val hasBaseTools get() = installedPackages.containsAll(listOf("P:bash", "P:python3", "P:nodejs", "P:tzdata"))
     /** The packages apk has installed, as its database lists them: "P:bash", "P:python3", … */
@@ -214,11 +218,10 @@ class Sandbox(private val ctx: Context) {
 
     /**
      * proot refuses to sanitize a binding whose target doesn't exist inside the rootfs, so the
-     * mount points have to be created there first. Plus /dev/shm, which JVMs and anything using
-     * shm_open expect; Alpine's minirootfs has none and Android provides none to bind.
+     * mount points have to be created there first (/sdcard's too, before All files access).
      */
     private fun ensureMountPoints() {
-        (binds.map { it.first } + "/sdcard" + "/dev/shm").forEach { File(rootfs, it).mkdirs() }
+        (binds.map { it.first } + "/sdcard").forEach { File(rootfs, it).mkdirs() }
     }
 
     /**
@@ -276,10 +279,7 @@ class Sandbox(private val ctx: Context) {
      * Refreshed each launch; the apk shim fetches indexes with --no-cache so no `apk update` needed.
      */
     private fun configureRepositories() {
-        val release = readSandboxFile(File(rootfs, "etc/alpine-release"))?.trim()?.takeIf { it.isNotBlank() } ?: "3.24.0"
-        // "3.24.1" -> "v3.24"; anything unexpected falls back to the rolling edge branch.
-        val branch = Regex("""^(\d+)\.(\d+)""").find(release)?.let { "v${it.groupValues[1]}.${it.groupValues[2]}" }
-            ?: "edge"
+        val branch = alpineBranch(readSandboxFile(File(rootfs, "etc/alpine-release"))?.takeIf { it.isNotBlank() } ?: "3.24.0")
         val mirror = "https://dl-cdn.alpinelinux.org/alpine"
         writeText(
             File(rootfs, "etc/apk/repositories"),
@@ -302,13 +302,11 @@ class Sandbox(private val ctx: Context) {
      * run that way: it refuses to skip permission checks while it thinks it is root, and exits 1.
      */
     fun prootCommand(inner: String, asRoot: Boolean = false): Array<String> {
-        // proot, its pieces and the helpers are writable from inside (they're bound in), so each
-        // session starts from the APK's copies of them, and an app update's fixes reach existing
-        // installs. (The staged linker and libs in lx/ and androidlib64/ are only copied when missing.)
+        // proot runs from nativeLibraryDir; an installer that left native libraries packed leaves it missing.
+        check(proot.canExecute() && prootLoader.canExecute()) { "proot is missing from the app's files: reinstall the app" }
         ensureLayout()
         installRuntime()
         writeHelpers()
-        val proot = File(bin, "proot").takeIf { it.canExecute() }?.absolutePath ?: error("proot is not installed")
         ensureMountPoints()
         val host = hostname()
         configureNetwork(host)
@@ -324,9 +322,9 @@ class Sandbox(private val ctx: Context) {
         val shell = if (hasBash) "/bin/bash" else "/bin/sh"
         val modules = Modules.enabled(ctx)
         val prelude = buildString {
-            // /usr/local/shims is first so agent-facing wrappers (e.g. a nested-safe `proot`) win
-            // over the native binaries bound in under /usr/local/bin. Alpine's own dirs come before
-            // any a module adds (App Development's Termux tools), and Android's /system/bin last.
+            // /usr/local/shims is first so agent-facing wrappers (proot, getprop) win over any real
+            // binary of the same name. Alpine's own dirs come before any a module adds (App
+            // Development's Termux tools), and Android's /system/bin last.
             append("export PATH=/usr/local/shims:/usr/local/bin:/root/.npm-global/bin:/root/.local/bin:")
             append("/usr/bin:/bin:/usr/sbin:/sbin:")
             modules.flatMap { it.path }.forEach { append("$it:") }
@@ -349,13 +347,11 @@ class Sandbox(private val ctx: Context) {
             timeZone()?.let { append("export TZ=$it; ") }
         }
         return listOfNotNull(
-            proot,
+            proot.absolutePath,
             // SELinux denies hard links in app storage; proot emulates them with symlinks (as
             // Termux's proot-distro does). apk commits its database through one, git and npm use them.
             "--link2symlink",
             if (asRoot) "-0" else null,
-            // uname as the kernel has it but for the hostname. The real release means proot
-            // emulates no newer kernel; hwcap -1 keeps the real one. Backslashes would break the format.
             Os.uname().let { "--kernel-release=" + kernelRelease(it.sysname, host, it.release, it.version, it.machine) },
             "-r", rootfs.absolutePath,
             *binds.flatMap { (guest, host) -> listOf("-b", "${host.absolutePath}:$guest") }.toTypedArray(),
@@ -367,9 +363,9 @@ class Sandbox(private val ctx: Context) {
     /** The phone's time zone as an IANA name (America/Los_Angeles), if it is one. */
     private fun timeZone() = java.util.TimeZone.getDefault().id.takeIf { it.matches(Regex("[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*")) }
 
-    /** Starts [inner] in the sandbox as a plain (non-terminal) process, for setup steps. */
-    fun spawn(inner: String, asRoot: Boolean = false): Process {
-        val pb = ProcessBuilder(*prootCommand(inner, asRoot)).directory(workspace)
+    /** Starts [inner] in the sandbox as a plain (non-terminal) process; its [output] has proot's own errors too. */
+    private fun spawn(inner: String, asRoot: Boolean = false, output: ProcessBuilder.Redirect = ProcessBuilder.Redirect.PIPE): Process {
+        val pb = ProcessBuilder(*prootCommand(inner, asRoot)).directory(workspace).redirectErrorStream(true).redirectOutput(output)
         pb.environment().putAll(env())
         return pb.start()
     }
@@ -383,6 +379,9 @@ class Sandbox(private val ctx: Context) {
      *
      * Then each module's files (assets/modules/<id>/bin, libexec) while it's on; while it's off they're
      * removed, so Claude finds none of its commands.
+     *
+     * All of it is writable from inside (bound in), so each session starts from the APK's copies, and
+     * an app update's fixes reach existing installs.
      */
     private fun writeHelpers() {
         copyAsset("app-settings.json", File(libexec, "app-settings.json"))
@@ -421,10 +420,10 @@ class Sandbox(private val ctx: Context) {
             on.forEach { append(asset("modules/${it.id}/brief.md")).append('\n') }
             // Only while Android's limit is on, and only what it is: how to work is Claude's own call.
             if (ProcessGuard.Limit.on(ctx)) append(LIMIT_BRIEF).append('\n')
+            append(Access.brief(Access.files(), Access.localNetwork(ctx)))
         }
         replace(File(libexec, "app-brief.md"), executable = false) { it.write(brief.toByteArray()) }
     }
-
 
     private fun copyAsset(name: String, to: File, executable: Boolean = false) =
         replace(to, executable) { out -> ctx.assets.open(name).use { it.copyTo(out, 1 shl 16) } }
@@ -441,7 +440,9 @@ class Sandbox(private val ctx: Context) {
         val stamp = File(home, ".cache/app-update")
         if (System.currentTimeMillis() - stamp.lastModified() < DAY_MS) return
         writeText(stamp, "")
-        runCatching { spawn("sleep 60; exec /root/.local/bin/claude update </dev/null >/root/.cache/app-update.log 2>&1") }
+        // Its output goes to the log; proot's own, which nothing reads, to /dev/null.
+        val quiet = ProcessBuilder.Redirect.to(File("/dev/null"))
+        runCatching { spawn("sleep 60; exec /root/.local/bin/claude update </dev/null >/root/.cache/app-update.log 2>&1", output = quiet) }
     }
 
     // ---------------- setup: run off the main thread, report through [log] ----------------
@@ -455,7 +456,7 @@ class Sandbox(private val ctx: Context) {
     val ready get() = isUnpacked && hasClaude && hasBaseTools
 
     /**
-     * Unpacks the Alpine rootfs that ships inside the APK, once. (proot, its pieces and the helpers
+     * Unpacks the Alpine rootfs that ships inside the APK, once. (proot's libraries and the helpers
      * are copied out at every launch, by [prootCommand].) Claude Code itself is deliberately not
      * bundled — see [installClaude]. The stamp is written last, so a rootfs unpack that was
      * interrupted starts over next time.
@@ -471,10 +472,11 @@ class Sandbox(private val ctx: Context) {
         bootstrapStamp.writeText("1")
     }
 
-    /** Copies proot, its loader and libraries out of the APK (see [replace]). */
+    /**
+     * Copies proot's libraries out of the APK (see [replace]) at every launch, for the same reason as
+     * [writeHelpers]. proot itself runs from [nativeLib].
+     */
     private fun installRuntime() {
-        copyAsset("proot", File(bin, "proot"), executable = true)
-        copyAsset("loader", File(libexec, "loader"), executable = true)
         copyAsset("libtalloc.so.2", File(lib, "libtalloc.so.2"))
         copyAsset("libandroid-shmem.so", File(lib, "libandroid-shmem.so"))
     }
@@ -499,7 +501,7 @@ class Sandbox(private val ctx: Context) {
      * there the app keeps it up to date ([updateClaude]).
      */
     fun installClaude(log: (String) -> Unit) {
-        val meta = org.json.JSONObject(fetch(NPM_LATEST).readBytes().decodeToString())
+        val meta = org.json.JSONObject(open(NPM_LATEST).inputStream.use { it.readBytes() }.decodeToString())
         val version = meta.getString("version")
         val dist = meta.getJSONObject("dist")
         val expected = dist.getString("integrity").removePrefix("sha512-")
@@ -535,8 +537,6 @@ class Sandbox(private val ctx: Context) {
         connectTimeout = 30_000
         readTimeout = 60_000
     }
-
-    private fun fetch(url: String): InputStream = open(url).inputStream
 
     /** [input], saying how much of the download has come every 25 MB: "50 MB of 172". */
     private fun progress(input: InputStream, size: Long, log: (String) -> Unit) = object : FilterInputStream(input) {
@@ -590,14 +590,15 @@ class Sandbox(private val ctx: Context) {
 
     /** Runs [inner] in the sandbox, logging each line of its combined output; returns its exit status. */
     fun run(inner: String, asRoot: Boolean = false, log: (String) -> Unit): Int {
-        val p = spawn("($inner) 2>&1", asRoot)
+        val p = spawn(inner, asRoot)
         p.inputStream.bufferedReader().forEachLine { if (it.isNotBlank()) log("  ${it.trim()}") }
         return p.waitFor()
     }
 
     /**
      * Minimal tar reader: enough for npm tarballs and the Alpine minirootfs (ustar, longlink-free),
-     * including the symlinks a rootfs depends on. With [onlyEntry], hands just that entry to [handler].
+     * including the symlinks a rootfs depends on, and files executable as their mode says. With [onlyEntry],
+     * hands just that entry to [handler].
      */
     private fun extractTar(
         input: InputStream,
@@ -605,29 +606,26 @@ class Sandbox(private val ctx: Context) {
         onlyEntry: String? = null,
         handler: ((InputStream) -> Unit)? = null
     ) {
-        val header = ByteArray(512)
-        while (input.readFully(header) && header.any { it != 0.toByte() }) {
-            val name = String(header, 0, 100).trimEnd('\u0000', ' ')
-            if (name.isEmpty()) break
-            val size = String(header, 124, 12).trim { it <= ' ' }.ifEmpty { "0" }.toLong(8)
-            val type = header[156].toInt().toChar()
-            val linkName = String(header, 157, 100).trimEnd('\u0000', ' ')
+        val block = ByteArray(512)
+        while (input.readFully(block) && block.any { it != 0.toByte() }) {
+            val entry = TarHeader.parse(block)
+            if (entry.name.isEmpty()) break
+            val size = entry.size
             val padded = ((size + 511) / 512) * 512
             when {
                 onlyEntry != null -> {
-                    if (name == onlyEntry && handler != null) {
+                    if (entry.name == onlyEntry && handler != null) {
                         handler(LimitedStream(input, size))
                         input.skipExactly(padded - size)
                     } else input.skipExactly(padded)
                 }
                 else -> {
-                    val rel = name.removePrefix("./")
-                    val target = File(requireNotNull(into), rel)
-                    when (type) {
+                    val target = File(requireNotNull(into), entry.name.removePrefix("./"))
+                    when (entry.type) {
                         '5' -> { target.mkdirs(); input.skipExactly(padded) }
                         '2' -> {
                             target.parentFile?.mkdirs()
-                            runCatching { target.delete(); Os.symlink(linkName, target.absolutePath) }
+                            runCatching { target.delete(); Os.symlink(entry.link, target.absolutePath) }
                             input.skipExactly(padded)
                         }
                         '1' -> input.skipExactly(padded)
@@ -636,9 +634,7 @@ class Sandbox(private val ctx: Context) {
                             target.delete()   // never write through a symlink left at this path
                             target.outputStream().use { LimitedStream(input, size).copyTo(it, 1 shl 16) }
                             input.skipExactly(padded - size)
-                            if (rel.startsWith("bin/") || rel.startsWith("usr/bin/") ||
-                                rel.startsWith("sbin/") || rel.startsWith("lib/")
-                            ) target.setExecutable(true, false)
+                            if (entry.executable) target.setExecutable(true, false)
                         }
                     }
                 }
@@ -688,6 +684,11 @@ class Sandbox(private val ctx: Context) {
     }
 
     companion object {
+        /** proot and its loader, as the APK's native libraries (jniLibs), and where the sandbox sees them (helpers/shims/proot). */
+        internal const val PROOT = "libproot.so"
+        internal const val PROOT_LOADER = "libproot-loader.so"
+        internal const val APPLIB = "/usr/local/applib"
+
         /** Why Android's process limit exists, while it's on: what it is and does, and nothing on what to do about it. */
         internal const val LIMIT_BRIEF = "- Android caps the processes all apps start at 32, so runaway background work can't drain the battery; " +
             "everything here counts. Past it, Android ends the oldest and this app the newest commands first, so a command can end Killed (exit 137) by no fault of its own."
@@ -709,6 +710,10 @@ class Sandbox(private val ctx: Context) {
         fun kernelRelease(sysname: String, host: String, release: String, version: String, machine: String) =
             listOf(sysname, host, release, version, machine, "localdomain").joinToString("\\", "\\", "\\-1\\") { it.replace("\\", "") }
 
+        /** The Alpine branch for [release] (/etc/alpine-release): "3.24.1" is v3.24; anything else, the rolling edge. */
+        fun alpineBranch(release: String) =
+            Regex("""^(\d+)\.(\d+)""").find(release.trim())?.let { "v${it.groupValues[1]}.${it.groupValues[2]}" } ?: "edge"
+
         /** The sandbox's /etc/hosts, [existing] (if any) with [host] as the one name on 127.0.1.1: so it resolves, and a renamed phone's old name goes. */
         fun hosts(existing: String?, host: String): String {
             val kept = existing.orEmpty().ifBlank { "127.0.0.1 localhost\n::1 localhost ip6-localhost\n" }.lines()
@@ -725,6 +730,25 @@ class Sandbox(private val ctx: Context) {
     }
 }
 
+/** A tar header's fields, as [Sandbox]'s minimal reader needs them: ustar, no long names. */
+internal class TarHeader(val name: String, val size: Long, val mode: Int, val type: Char, val link: String) {
+    /** Any of the mode's x bits set. */
+    val executable get() = (mode and 0b001_001_001) != 0
+
+    companion object {
+        fun parse(block: ByteArray) = TarHeader(
+            name = text(block, 0, 100),
+            size = octal(block, 124, 12),
+            mode = octal(block, 100, 8).toInt(),
+            type = block[156].toInt().toChar(),
+            link = text(block, 157, 100),
+        )
+
+        private fun text(block: ByteArray, at: Int, length: Int) = String(block, at, length).substringBefore('\u0000')
+        private fun octal(block: ByteArray, at: Int, length: Int) = String(block, at, length).trim { it <= ' ' }.ifEmpty { "0" }.toLong(8)
+    }
+}
+
 /**
  * Reads a small file the sandbox can write, the way nothing in there can trick: not through a link,
  * not blocking on a pipe swapped in, and no more than [limit] bytes. Null if it isn't such a file.
@@ -732,15 +756,16 @@ class Sandbox(private val ctx: Context) {
 fun readSandboxFile(file: File, limit: Int = 1 shl 16): String? = runCatching {
     val fd = Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK, 0)
     try {
-        if (!OsConstants.S_ISREG(Os.fstat(fd).st_mode)) return null
-        val buf = ByteArray(limit + 1)
+        val stat = Os.fstat(fd)
+        if (!OsConstants.S_ISREG(stat.st_mode) || stat.st_size > limit) return null
+        val buf = ByteArray(stat.st_size.toInt())
         var total = 0
         while (total < buf.size) {
             val n = Os.read(fd, buf, total, buf.size - total)
             if (n <= 0) break
             total += n
         }
-        if (total > limit) null else String(buf, 0, total)
+        String(buf, 0, total)
     } finally {
         Os.close(fd)
     }

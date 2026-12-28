@@ -3,7 +3,7 @@ package app.airplanemodecode
 /**
  * What the app makes of `claude remote-control` stopping (⋮ → Settings → Remote Control): why, in the user's words, and
  * when to try again. Plain logic, apart from Android, so it's tested on the build machine (RemoteControlTest); the
- * running of it is MainActivity's ([MainActivity.ensureRemote]).
+ * running of it is RemoteSupervisor's ([RemoteSupervisor.ensure]).
  */
 internal object RemoteControl {
 
@@ -19,9 +19,9 @@ internal object RemoteControl {
         /** The user answered no to "Enable Remote Control?": the switch goes off, so there's nothing to say. */
         Declined(null, retries = false),
         /** The phone has no working internet: tried again once it has (and now and then, in case that goes unnoticed). */
-        Offline("Offline: starts again when the phone is back online", retries = true),
+        Offline("Offline. It starts again when the phone is online.", retries = true),
         /** Anything else: what it said is in its tab. */
-        Other("Stopped: tap to see why. Trying again soon", retries = true),
+        Other("Stopped. Tap to see why. It tries again soon.", retries = true),
     }
 
     // Claude Code's own words (2.1), lower-cased: enough of each to know it by.
@@ -32,6 +32,7 @@ internal object RemoteControl {
     )
     private val policy = listOf("disabled by your organization's policy", "turned off by your organization's policy")
     private const val ASKED = "enable remote control? (y/n)"
+    private val QUESTION = Regex("""\(y/n\)|\[y/N]""", RegexOption.IGNORE_CASE)
 
     /**
      * Why it stopped, from what was on its screen ([screen]), how it exited ([status]: 0 when it says no more) and
@@ -65,7 +66,7 @@ internal object RemoteControl {
     }
 
     /** Whether it's waiting on a question (whether to enable it, or trust the folder) in its last lines on [screen]. */
-    fun asking(screen: String) = Regex("""\(y/n\)|\[y/N]""", RegexOption.IGNORE_CASE).containsMatchIn(lastLines(screen, 3))
+    fun asking(screen: String) = QUESTION.containsMatchIn(lastLines(screen, 3))
 
     /**
      * Quick failures in a row, with one more ended [failure] after running [ranMs]: [before] + 1 if it got nowhere (stopped
@@ -87,7 +88,7 @@ internal object RemoteControl {
     fun notice(on: Boolean, up: Boolean, starting: Boolean, asking: Boolean, failure: Failure?, host: String, retryAt: String?): Pair<String, String?> =
         when {
             !on -> "Claude Code is running" to null
-            asking -> "Remote Control needs your answer" to "Tap, then ⋮ → Settings → Remote Control"
+            asking -> "Remote Control needs your answer" to "Open the app, then ⋮ → Settings → Remote Control"
             up -> "Remote Control is on" to "Shows as $host in the Claude app"
             starting || failure == null -> "Remote Control is starting" to null
             else -> "Remote Control stopped" to when (failure) {

@@ -6,9 +6,9 @@ import UIKit
 /// this is on and a session runs, the app asks for them: the coarsest accuracy, nothing kept or
 /// sent anywhere, and iOS shows its location indicator meanwhile. Off by default.
 ///
-/// Never indefinitely, as on Android: a forgotten session must not drain the battery. It lapses an
-/// hour after the last sign of use (a turn ending, a session starting, the app on screen), or four
-/// while a Claude turn runs (an interrupted turn may never say it ended); the next sign renews it.
+/// As on Android, it never lasts indefinitely: a forgotten session must not drain the battery. It
+/// lapses an hour after the last sign of use (a turn ending, a session starting, the app on screen),
+/// or four while a Claude turn runs (an interrupted turn may never say it ended); the next sign renews it.
 final class KeepAlive: NSObject, CLLocationManagerDelegate {
     static let shared = KeepAlive()
     private static let key = "keepAlive"
