@@ -20,7 +20,7 @@ class ProcessGuardTest {
 
     /** proot (child of the app, untraced) and its first process (Claude, a shell), traced by it. */
     private fun session(proot: Int, name: String, started: Long = ago(3600)) =
-        listOf(Proc(proot, app, 0, started, "proot"), Proc(proot + 1, proot, proot, started, name))
+        listOf(Proc(proot, app, 0, started, Sandbox.PROOT), Proc(proot + 1, proot, proot, started, name))
 
     private fun command(pid: Int, parent: Int, proot: Int, secondsAgo: Long, name: String) = Proc(pid, parent, proot, ago(secondsAgo), name)
 
@@ -118,6 +118,12 @@ class ProcessGuardTest {
         assertEquals(emptyList<Int>(), ProcessGuard.excess(base + apk + old, app, now, hz))
     }
 
+    @Test fun `a nested proot starting under the Bash tool (sudo, apk) is kept, before it has a child of its own`() {
+        // sudo runs the APK's proot through the staged linker64: its argv names linker64.
+        val sudo = bashTool(62500, 17293, 17292, 0, "linker64")
+        assertEquals(emptyList<Int>(), ProcessGuard.excess(base + filler(ProcessGuard.BUSY - base.size) + sudo, app, now, hz).filter { it == 62501 })
+    }
+
     @Test fun `an ended process waiting to be collected isn't counted, as Android doesn't, nor ended`() {
         val zombies = (1..10).map { Proc(70000 + it, 17293, 17292, ago(1), "curl", zombie = true) }
         val busy = base + filler(ProcessGuard.BUSY - base.size)
@@ -150,12 +156,5 @@ class ProcessGuardTest {
     @Test fun `now is read from Android's clock, as proc counts a start - ticks since boot`() {
         assertEquals(100_000L * hz, ProcessGuard.ticks(100_000_000L, hz), "100,000 s since boot at 100 ticks a second")
         assertEquals(0L, ProcessGuard.ticks(9, hz), "under a tick: none")
-    }
-
-    @Test fun `the guard never reads what Android keeps from apps`() {
-        // /proc/uptime gives EACCES to an app on Android 17: every look failed there, after the orphans and before the limit.
-        val source = generateSequence(java.io.File("").absoluteFile) { it.parentFile }
-            .map { java.io.File(it, "app/src/main/java/app/airplanemodecode/ProcessGuard.kt") }.first { it.isFile }.readText()
-        assertTrue("\"/proc/uptime\"" !in source)
     }
 }

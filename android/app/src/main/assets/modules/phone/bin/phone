@@ -9,11 +9,11 @@ phone start                     open the phone screen (a picture-in-picture wind
 phone stop                      close it, and the apps on it
 phone ui                        list the on-screen elements, numbered, with text and bounds
 phone shot [file]               screenshot (default /tmp/phone.png); prints the path
-phone setup                     open Android's Accessibility settings to allow ui and the element actions
+phone setup                     turn on phone screen access (Accessibility), for ui and the element actions
 phone apps [name]               the apps there are to open, by name and package
 phone info                      the phone, its phone screen in pixels, whether it's asleep, whether
-                                Accessibility is on
-Actions, which then list the screen they lead to (as phone ui does, when Accessibility is on):
+                                phone screen access is on
+Actions, which then list the screen they lead to (as phone ui does, with phone screen access on):
 phone open <app>                launch an app: its package (com.android.settings) or its name
 phone close <app>               close an app (package or name) and its screens
 phone link URL                  open a link, or an app's own URL scheme (not tel:, sms: or mms:)

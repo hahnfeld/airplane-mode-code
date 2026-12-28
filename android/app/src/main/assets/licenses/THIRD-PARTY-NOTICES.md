@@ -9,7 +9,7 @@ texts are in this directory, and corresponding source for each is at the link gi
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| proot (+ `loader`) | 5.1.107.96 — Termux package `proot_5.1.107.96_aarch64.deb` | GPL-2.0 (`GPL-2.0.txt`) | https://github.com/termux/proot/archive/refs/tags/v5.1.107.96.zip |
+| proot (+ its loader; in the APK as `libproot.so`, `libproot-loader.so`) | 5.1.107.96 — Termux package `proot_5.1.107.96_aarch64.deb` | GPL-2.0 (`GPL-2.0.txt`) | https://github.com/termux/proot/archive/refs/tags/v5.1.107.96.zip |
 | libtalloc (`libtalloc.so.2`) | talloc 2.5.0 — Termux package `libtalloc_2.5.0_aarch64.deb` (sha256 `556591f4…c58ad5a7`) | LGPL-3.0 (`LGPL-3.0.txt`, `GPL-3.0.txt`) | https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz — build recipe: https://github.com/termux/termux-packages/tree/master/packages/libtalloc |
 | libandroid-shmem | 0.7 — Termux package `libandroid-shmem_0.7_aarch64.deb` | BSD-3-Clause (`libandroid-shmem-LICENSE.txt`) | https://github.com/termux/libandroid-shmem/tree/v0.7 |
 | Termux terminal-view / terminal-emulator | 0.118.0 | Apache-2.0 (`Apache-2.0.txt`) | https://github.com/termux/termux-app/tree/v0.118.0 |

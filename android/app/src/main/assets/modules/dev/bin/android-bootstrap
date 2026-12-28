@@ -14,15 +14,16 @@ ALIBEXEC=/usr/local/androidlibexec      # the staged dynamic linker (app-staged)
 PREFIX=/data/data/com.termux/files/usr
 
 # By default the app stages only the few libs nested proot needs. Termux binaries need
-# the device's whole bionic set (~200 MB), which only the app can read: ask it, and wait.
+# the device's whole bionic set (~260 MB), which only the app can read: ask it, and wait. The app
+# writes why into stage-done if it couldn't.
 if [ ! -e "$ALIB/.full" ]; then
-  echo "asking the app to copy the device's Android libraries (~200 MB)..."
+  echo "asking the app to copy the device's Android libraries (~260 MB)..."
   mkdir -p /root/.app-requests
   rm -f /root/.app-requests/stage-done
   : > /root/.app-requests/stage-request
   n=0
   while [ ! -e /root/.app-requests/stage-done ] && [ $n -lt 300 ]; do sleep 1; n=$((n+1)); done
-  [ -e "$ALIB/.full" ] || { echo "! no answer from the app — open the app and run this again"; exit 1; }
+  [ -e "$ALIB/.full" ] || { why=$(cat /root/.app-requests/stage-done 2>/dev/null); echo "! ${why:-no answer from the app — open the app and run this again}"; exit 1; }
 fi
 [ -x "$ALIBEXEC/linker64" ] || { echo "! no linker64 staged — Android binaries can't run"; exit 1; }
 echo "linker + $(ls -1 "$ALIB" 2>/dev/null | wc -l) bionic libs staged"

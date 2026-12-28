@@ -40,6 +40,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
+import app.airplanemodecode.Fitted
 import app.airplanemodecode.MainActivity
 import app.airplanemodecode.R
 import java.io.ByteArrayOutputStream
@@ -81,7 +83,7 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         private set
     private var entered = false
     private var returned = false
-    private val died = IBinder.DeathRecipient { runOnUiThread { finish() } }
+    private val died = IBinder.DeathRecipient { runOnUiThread { close() } }
 
     @SuppressLint("ClickableViewAccessibility")   // the touches are the phone screen's, not a click here
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,12 +99,12 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         view.setOnTouchListener { v, event -> held && forward(v, event) }
         bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.rgb(0x22, 0x22, 0x22))
+            setBackgroundColor(getColor(R.color.phone_bar))
             val pad = (8 * resources.displayMetrics.density).toInt()
             setPadding(pad * 2, pad, pad, pad)
             addView(TextView(context).apply {
-                text = "Claude waits for you"
-                setTextColor(Color.LTGRAY)
+                text = "Claude is waiting for you"
+                setTextColor(getColor(R.color.label))
                 maxLines = 2
             }, LinearLayout.LayoutParams(0, -2, 1f))
             // The keyboard, for the phone screen's text fields: it opens by itself when the user taps into one (with phone
@@ -111,7 +113,7 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
             addView(input, LinearLayout.LayoutParams(1, 1))
             keyboardButton = ImageView(context).apply {
                 setImageResource(R.drawable.ic_keyboard)
-                setColorFilter(Color.LTGRAY)
+                setColorFilter(getColor(R.color.label))
                 scaleType = ImageView.ScaleType.CENTER
                 contentDescription = "Show keyboard"
                 isFocusable = false   // the keyboard's focus stays with the input, under it
@@ -132,18 +134,36 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
             setBackgroundColor(Color.BLACK)
             addView(view, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(bar, LinearLayout.LayoutParams(-1, -2))
-            addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Clear of the bars and the keyboard while it's full size (in PiP there are none): the bar's colour under the status
+        // bar, the letterbox's under the navigation bar.
+        Fitted.edgeToEdge(window)
+        setContentView(Fitted(this, getColor(R.color.phone_bar), Color.BLACK, ::keyboardOurs).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(bar, LinearLayout.LayoutParams(-1, -2))
+                addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+            })
         })
-        // The keyboard coming and going, however it does (the glyph, a field, Back): the glyph follows.
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
+        // The keyboard coming and going, however it does (the glyph, a field, Back): the glyph follows. The terminal's, up
+        // behind this window (it takes focus back for a moment as this one expands), is closed: it isn't the user's here.
         window.decorView.setOnApplyWindowInsetsListener { v, insets ->
-            keyboardLit(insets.isVisible(WindowInsets.Type.ime()))
+            val up = insets.isVisible(WindowInsets.Type.ime())
+            if (up && held && !keyboardOurs()) window.insetsController?.hide(WindowInsets.Type.ime())
+            keyboardLit(up && keyboardOurs())
             v.onApplyWindowInsets(insets)
         }
         current = this
     }
+
+    /**
+     * The keyboard's service for the phone's own screen, where this window is. Android ties this activity's own to the
+     * phone screen's display, which it shows (the keyboard there is hidden, ShellService), so the window's keyboard
+     * requests went there: the keyboard never came up for [input], and the terminal's stayed up unseen behind it.
+     */
+    override fun getSystemService(name: String): Any? =
+        if (name == INPUT_METHOD_SERVICE) applicationContext.getSystemService(name) else super.getSystemService(name)
 
     override fun onResume() {
         super.onResume()
@@ -168,6 +188,7 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
                 PhoneAccessibility.instance?.watchFields(displayId) { runOnUiThread { showKeyboard() } }
             } else {
                 hideKeyboard()   // small again: the keyboard is the user's screen's
+                MainActivity.terminalActivity?.phoneScreenSmall()
                 PhoneAccessibility.instance?.watchFields(displayId, null)
             }
         }
@@ -190,20 +211,26 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /** Back on Android 11 and 12; from 13 it comes to [back] by itself (registered in onCreate), and this isn't called. */
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        // Full size, Back is the phone screen's own; the bar's button, or leaving (Home, switching
-        // apps), shrinks it.
+    @SuppressLint("GestureBackNavigation")   // only Android 11 and 12 call it, with no callbacks to register there
+    override fun onBackPressed() = back()
+
+    /** Full size, Back is the phone screen's own; the bar's button, or leaving (Home, switching apps), shrinks it. */
+    private fun back() {
         runCatching { key(KeyEvent.KEYCODE_BACK) }
     }
 
-    private fun keyboardShown() = window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+    private fun keyboardShown() = window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true && keyboardOurs()
+
+    /** A keyboard that's up types here: into [input], not the terminal behind this window. */
+    private fun keyboardOurs() = ::input.isInitialized && getSystemService(InputMethodManager::class.java).isActive(input)
 
     /** The keyboard, shown for the phone screen, or hidden if it's up: the bar's glyph. Shown with no field to type into, it says so. */
     private fun toggleKeyboard() {
         if (keyboardShown()) return hideKeyboard()
         showKeyboard()
-        noField()
+        later(::noField)   // off the main thread: finding the focused field can take a call for each element
     }
 
     /** The user's keyboard, for the phone screen, while they hold it: from the glyph, or a tap into a text field there. */
@@ -220,12 +247,12 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         val a11y = PhoneAccessibility.instance ?: return   // without phone screen access there's no knowing: say nothing
         if (warned || a11y.focusedField(displayId) != null) return
         warned = true
-        runOnUiThread { Toast.makeText(this, "Tap a text field on the phone screen first", Toast.LENGTH_SHORT).show() }
+        runOnUiThread { Toast.makeText(this, NO_FIELD, Toast.LENGTH_SHORT).show() }
     }
 
     /** The glyph lit (and named for TalkBack) while the keyboard is up. */
     private fun keyboardLit(up: Boolean) {
-        keyboardButton.setColorFilter(if (up) Color.WHITE else Color.LTGRAY)
+        keyboardButton.setColorFilter(if (up) Color.WHITE else getColor(R.color.label))
         keyboardButton.contentDescription = if (up) "Hide keyboard" else "Show keyboard"
     }
 
@@ -250,8 +277,8 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         }.exceptionOrNull() ?: return@later
         val why = when {
             failed.message == NO_SYMBOLS -> NO_SYMBOLS
-            failed.message?.startsWith("only keyboard characters") == true -> "Only keyboard characters can go into a password"
-            else -> "Tap a text field on the phone screen first"
+            failed.message == PhoneAccessibility.NOT_IN_PASSWORD -> "Only keyboard characters can go into a password"
+            else -> NO_FIELD
         }
         runOnUiThread { Toast.makeText(this, why, Toast.LENGTH_SHORT).show() }
     }
@@ -307,22 +334,24 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         if (entered && !isInPictureInPictureMode && getSystemService(PowerManager::class.java).isInteractive) close()
     }
 
-    /** Closes the window, the display and the apps on it. */
+    /** Closes the window, the display and the apps on it; the terminal's keyboard back, if it was held. */
     fun close() {
+        val wasHeld = held
         release()
         finish()
+        if (wasHeld) MainActivity.terminalActivity?.phoneScreenSmall()
     }
 
     override fun onDestroy() {
-        if (held) PhoneAccessibility.instance?.watchFields(displayId, null)
         typing.shutdown()
         release()
         super.onDestroy()
     }
 
-    /** Closes the display (and the apps on it). Safe to call twice. */
+    /** Closes the display (and the apps on it), and stops watching its text fields. Safe to call twice. */
     private fun release() {
         if (current === this) current = null
+        PhoneAccessibility.instance?.watchFields(displayId, null)
         held = false   // nothing left to wait for
         val shell = shell ?: return
         this.shell = null
@@ -359,7 +388,7 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
         touch(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x2, y2)
     }
 
-    /** Presses a key, a KeyEvent code ([keyCode] finds one by name). */
+    /** Presses a key, a KeyEvent code ([PhoneCommands.keyCode] finds one by name). */
     fun key(code: Int) {
         val now = SystemClock.uptimeMillis()
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
@@ -425,38 +454,12 @@ class PhoneScreenActivity : Activity(), SurfaceHolder.Callback {
             private set
         /** Why the last start failed, for the bridge to report. */
         @Volatile var failure: String? = null
-        private const val NO_SYMBOLS = "Emoji and other symbols need phone screen access: turn it on in Phone Use's checklist"
+        private const val NO_SYMBOLS = "To type emoji and symbols, turn on phone screen access in ⋮ → Settings → Phone Use"
+        private const val NO_FIELD = "Tap a text field on the phone screen first"
         /** Set when `phone start` comes from the terminal on screen, to give it the focus back. */
         const val EXTRA_FROM_TERMINAL = "from-terminal"
         /** Set for a landscape phone screen (`phone start landscape`), for apps that only run that way. */
         const val EXTRA_LANDSCAPE = "landscape"
-
-        /**
-         * A key by name: `back`, `enter`, `KEYCODE_TAB` (the prefix and case are optional), or a number.
-         * Only keys an app handles: Android acts on power, volume, media and the like phone-wide,
-         * whichever display they're sent to.
-         */
-        fun keyCode(name: String): Int {
-            // A digit is that key, not the key code it would parse as.
-            val code = name.singleOrNull()?.digitToIntOrNull()?.let { KeyEvent.KEYCODE_0 + it }
-                ?: KeyEvent.keyCodeFromString(name.uppercase())
-            require(code != KeyEvent.KEYCODE_UNKNOWN) {
-                "phone key takes back, enter, tab, del, space, a letter or digit, or another key by its KEYCODE_ name; see: phone help"
-            }
-            require(code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 || code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ||
-                code in APP_KEYS) { "phone key only sends keys an app handles, not '$name'" }
-            return code
-        }
-
-        private val APP_KEYS = setOf(
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_TAB,
-            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL, KeyEvent.KEYCODE_ESCAPE,
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END,
-            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SEARCH,
-            KeyEvent.KEYCODE_COMMA, KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_EQUALS,
-            KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_APOSTROPHE, KeyEvent.KEYCODE_AT,
-        )
 
         /** A [size] scaled to fit [across] by [down], keeping its shape: as large as fits. */
         fun within(size: Pair<Int, Int>, across: Int, down: Int): Pair<Int, Int> {

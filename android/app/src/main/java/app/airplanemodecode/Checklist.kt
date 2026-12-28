@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import app.airplanemodecode.module.Module
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -33,7 +34,9 @@ import kotlin.concurrent.thread
  * only the user can do ([button], which [act]s: opens Settings, a prompt, a page). [optional] rows can
  * be skipped. Words are few: a short [title], at most one short line on it ([detail]), and what to do
  * if it's stuck ([help]), shown only once it has failed, or its button was tapped and it still isn't
- * done. The iOS app's Step is the same.
+ * done. The iOS app's Step is the same. A user's row can also have a [blocker]: something to do first, read
+ * afresh each time the list is drawn, which then speaks in place of [detail]. A work row's [progress] turns the
+ * lines its work prints into the words its row shows (all of them stay under Details).
  */
 class Step private constructor(
     val title: String,
@@ -45,15 +48,23 @@ class Step private constructor(
     val button: String?,
     val act: ((Activity) -> Unit)?,
     val optional: Boolean,
+    val blocker: () -> Blocker?,
+    val progress: ((String) -> String?)?,
 ) {
     companion object {
-        fun work(title: String, detail: String? = null, help: String? = null, download: Boolean = false, done: () -> Boolean,
-                 work: (log: (String) -> Unit) -> Unit) = Step(title, detail, help, done, work, download, null, null, false)
+        /** [progress]: what the row shows for a line of output, or null to keep what it shows; none, the line itself. */
+        fun work(title: String, detail: String? = null, help: String? = null, download: Boolean = false, progress: ((String) -> String?)? = null,
+                 done: () -> Boolean, work: (log: (String) -> Unit) -> Unit) =
+            Step(title, detail, help, done, work, download, null, null, false, { null }, progress)
 
         fun ask(title: String, button: String, detail: String? = null, help: String? = null, optional: Boolean = false,
-                done: () -> Boolean, act: (Activity) -> Unit) = Step(title, detail, help, done, null, false, button, act, optional)
+                blocker: () -> Blocker? = { null }, done: () -> Boolean, act: (Activity) -> Unit) =
+            Step(title, detail, help, done, null, false, button, act, optional, blocker, null)
     }
 }
+
+/** What has to happen before a row's own step can work ([Step.blocker]): a [line] that says so, and a [button] that helps, if any. */
+class Blocker(val line: String, val button: String? = null, val act: ((Activity) -> Unit)? = null)
 
 /**
  * What a module connects, drawn over its checklist: [nodes] (glyphs) in a row, each joined to the next
@@ -69,7 +80,7 @@ class Diagram(val nodes: List<Int>, val links: List<Int>) {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS   // the rows say it in words
         nodes.forEachIndexed { i, glyph ->
             val lit = i == 0 || done[links[i - 1]]
-            val ink = if (lit) Checklist.ORANGE else Checklist.DIM
+            val ink = activity.getColor(if (lit) R.color.accent else R.color.dim)
             if (i > 0) addView(View(activity).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.LINE
@@ -106,7 +117,7 @@ class Checklist(
     /** A row that failed before the list was shown (a start), and why: it opens crossed, with Retry. */
     private var failed: Pair<Step, String>? = null,
     private val log: (String) -> Unit,
-    /** Whether something else (a start, a delete) is changing the sandbox: no work may start meanwhile. */
+    /** Whether something else (Claude starting, another list's step) is changing the sandbox: no work may start meanwhile. */
     private val paused: () -> Boolean,
     private val finished: () -> Unit,
 ) {
@@ -142,19 +153,22 @@ class Checklist(
         val work = next.work
         if (work != null && failed == null && (!next.download || agreed)) {
             running = next
+            runningSteps.incrementAndGet()
             lastLine = null
             val output = { line: String ->
                 log(line)
-                if (line.isNotBlank()) { lastLine = line.trim(); redraw() }
+                val shown = if (line.isBlank()) null else next.progress?.invoke(line.trim()) ?: line.trim().takeIf { next.progress == null }
+                if (shown != null && shown != lastLine) { lastLine = shown; redraw() }
             }
             thread {
-                val error = runCatching { work(output); check(next.done()) { "It didn't finish. Details says why." } }.exceptionOrNull()
+                val error = runCatching { work(output); check(next.done()) { "It didn't finish. Open Details to see why." } }.exceptionOrNull()
                 if (error != null) {
                     Log.e("app", "${next.title} failed", error)
                     log("${next.title}: failed: ${error.message ?: error}")   // whole, under Details; the row shows the start of it
                 }
                 main.post {
                     running = null
+                    runningSteps.decrementAndGet()
                     failed = error?.let { next to (it.message ?: it.toString()) }
                     advance()
                 }
@@ -176,6 +190,10 @@ class Checklist(
      */
     fun render(activity: Activity, into: LinearLayout, sp: (Float) -> Int) {
         into.removeAllViews()
+        val accent = activity.getColor(R.color.accent)
+        val soft = activity.getColor(R.color.soft)
+        val muted = activity.getColor(R.color.muted)
+        val red = activity.getColor(R.color.failed)
         val done = steps.map { it.done() }
         diagram?.let { into.addView(it.view(activity, done)) }
         val next = next(done)
@@ -189,10 +207,10 @@ class Checklist(
             val current = step === next
             val error = failed?.takeIf { it.first === step && current }?.second
             // Running, or about to run by itself (between one step and the next): a spinner.
-            val working = step === running || current && error == null && step.work != null && (!step.download || agreed)
+            val working = step === running || (current && error == null && step.work != null && (!step.download || agreed))
             val row = LinearLayout(activity).apply { setPadding(0, sp(10f), 0, sp(10f)) }
             row.addView(if (working) ProgressBar(activity, null, android.R.attr.progressBarStyleSmall).apply {
-                indeterminateTintList = ColorStateList.valueOf(ORANGE)
+                indeterminateTintList = ColorStateList.valueOf(accent)
                 contentDescription = "Working"
             } else Mark(activity, when {
                 done[i] -> Mark.DONE
@@ -202,39 +220,53 @@ class Checklist(
                 else -> Mark.LATER
             }), LinearLayout.LayoutParams(sp(20f), sp(20f)).apply { topMargin = sp(1f); marginEnd = sp(16f) })
             val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            column.addView(text(step.title, 16f, if (current) Color.WHITE else MUTED, 0f))
+            column.addView(text(step.title, 16f, if (current) Color.WHITE else muted, 0f))
+            // Something to do first, said in place of its line: read now, as everything here is.
+            val block = if (current && error == null && running == null && step.act != null) step.blocker() else null
             if (current) {
-                val line = if (error != null) null else if (working) lastLine ?: step.detail else step.detail
-                if (line != null) column.addView(text(line, 14f, SOFT).apply {
+                val line = if (error != null) null else if (working) lastLine ?: step.detail else block?.line ?: step.detail
+                if (line != null) column.addView(text(line, 14f, if (block != null) accent else soft).apply {
                     // A running step's output is one line, whatever it prints; a notice's address is a link.
                     if (working) { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-                    else if (LINK in line) { text = linked(line); setLinkTextColor(SOFT); movementMethod = LinkMovementMethod.getInstance() }
+                    else if (LINK in line) { text = linked(line); setLinkTextColor(soft); movementMethod = LinkMovementMethod.getInstance() }
                 })
-                if (error != null) column.addView(text(error, 14f, RED).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
-                if (step.help != null && (error != null || step in tapped)) column.addView(text(step.help, 14f, MUTED, 4f).apply {
+                if (error != null) column.addView(text(error, 14f, red).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
+                if (step.help != null && (error != null || step in tapped)) column.addView(text(step.help, 14f, muted, 4f).apply {
                     // Help can link too (a page to get something from by hand), as a row's line does: it's what shows when a row fails.
-                    if (LINK in step.help) { text = linked(step.help); setLinkTextColor(SOFT); movementMethod = LinkMovementMethod.getInstance() }
+                    if (LINK in step.help) { text = linked(step.help); setLinkTextColor(soft); movementMethod = LinkMovementMethod.getInstance() }
                 })
             }
             if (current && running == null) {
                 val buttons = LinearLayout(activity).apply { setPadding(0, sp(12f), 0, sp(4f)) }
-                fun button(label: String, main: Boolean, onClick: () -> Unit) = buttons.addView(Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
+                // A second line, for the row's own button when something to do first leads: side by side, two long labels
+                // don't fit a phone's width.
+                val then = LinearLayout(activity)
+                fun button(label: String, main: Boolean, into: LinearLayout = buttons, onClick: () -> Unit) = into.addView(Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
                     text = label
                     isAllCaps = false
+                    maxLines = 1
                     textSize = 15f
                     minHeight = 0
                     minimumHeight = 0
                     setPadding(sp(20f), 0, sp(20f), 0)
                     if (main) {
-                        setTextColor(INK)
+                        setTextColor(activity.getColor(R.color.ground))
                         background = RippleDrawable(ColorStateList.valueOf(Color.WHITE),
-                            GradientDrawable().apply { setColor(ORANGE); cornerRadius = sp(20f).toFloat() }, null)
-                    } else setTextColor(MUTED)
+                            GradientDrawable().apply { setColor(accent); cornerRadius = sp(20f).toFloat() }, null)
+                    } else setTextColor(muted)
                     setOnClickListener { onClick(); advance() }
                 }, LinearLayout.LayoutParams(-2, sp(40f)).apply { marginEnd = sp(8f) })
                 when {
                     error != null -> button("Retry", true) { failed = null }
                     step.download && !agreed -> button("Download", true) { agreed = true }
+                    // The thing to do first leads; the row's own button stays, in case it's done some other way.
+                    block?.act != null -> {
+                        button(block.button!!, true) { runCatching { block.act.invoke(activity) } }
+                        button(step.button!!, false, then) {
+                            tapped += step
+                            runCatching { step.act!!.invoke(activity) }.onFailure { failed = step to (it.message ?: it.toString()) }
+                        }
+                    }
                     step.act != null -> button(step.button!!, true) {
                         tapped += step
                         runCatching { step.act.invoke(activity) }.onFailure { failed = step to (it.message ?: it.toString()) }
@@ -242,13 +274,14 @@ class Checklist(
                 }
                 if (step.optional) button("Skip", false) { skipped += step }
                 if (buttons.childCount > 0) column.addView(buttons)
+                if (then.childCount > 0) column.addView(then)
             }
             row.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
             into.addView(row)
         }
         // What's on now, then a hint a line.
         if (complete && summary != null) summary.lines().forEachIndexed { i, line ->
-            into.addView(if (i == 0) text(line, 16f, Color.WHITE, 20f) else text(line, 14f, SOFT, 8f))
+            into.addView(if (i == 0) text(line, 16f, Color.WHITE, 20f) else text(line, 14f, soft, 8f))
         }
     }
 
@@ -260,11 +293,11 @@ class Checklist(
             strokeWidth = 2 * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = when (kind) { DONE -> MUTED; FAILED -> RED; NOW -> ORANGE; else -> DIM }
+            color = activity.getColor(when (kind) { DONE -> R.color.muted; FAILED -> R.color.failed; NOW -> R.color.accent; else -> R.color.dim })
         }
         private val tick = Path()
 
-        init { contentDescription = listOf("Done", "Failed", "Skipped", "Your turn", "To come")[kind] }
+        init { contentDescription = listOf("Done", "Failed", "Skipped", "Your turn", "Not started")[kind] }
 
         override fun onDraw(canvas: Canvas) {
             val s = 12 * density
@@ -289,16 +322,12 @@ class Checklist(
     }
 
     companion object {
-        val ORANGE: Int = Color.rgb(0xE0, 0x7A, 0x3A)
-        /** Lines that matter but aren't a title: what to do, how it's going. */
-        val SOFT: Int = Color.rgb(0xB8, 0xB1, 0xA6)
-        /** What's done or to come, hints, the log: there, but quiet. */
-        val MUTED: Int = Color.rgb(0x8F, 0x88, 0x7D)
-        /** What isn't there yet: a link not made, a step to come. */
-        val DIM: Int = Color.rgb(0x6F, 0x69, 0x5F)
-        private val RED = Color.rgb(0xE5, 0x6B, 0x5E)
-        /** The background, as the text on an orange button. */
-        private val INK = Color.rgb(0x15, 0x13, 0x0F)
+        /** Steps running, of every list, shown or not ([anyRunning]). */
+        private val runningSteps = AtomicInteger()
+
+        /** A step of some checklist is running, even one no longer shown (left for the terminal): it's changing the sandbox. */
+        val anyRunning get() = runningSteps.get() > 0
+
         /** A link in a step's line, written [words](https://…): the words show, and open the address. */
         private val LINK = Regex("\\[(.+?)]\\((https://\\S+?)\\)")
 

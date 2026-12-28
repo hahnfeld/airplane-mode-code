@@ -14,10 +14,14 @@ const SETUP_CSS = `body { width: ${W}px !important; height: auto !important; }
   async function shoot(url, css, out) {
     await page.goto(url);
     if (css) await page.addStyleTag({ content: css });
-    const box = await page.evaluate(() => { const r = document.body.getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(r.width), height: Math.ceil(r.height) }; });
-    await page.setViewportSize({ width: Math.max(box.width, W), height: box.height });
-    await page.screenshot({ path: path.join(OUT, out), clip: box });
-    await page.setViewportSize({ width: W, height: 400 });
+    const box = await page.evaluate(() => { const r = document.body.getBoundingClientRect(); return { width: Math.ceil(r.width), height: Math.ceil(r.height) }; });
+    // A window of its own, made the content's size, taken whole: Chrome draws a page in tiles when a window is resized
+    // under it, or a clip is larger than the window.
+    const shot = await browser.newPage({ viewport: { width: Math.max(box.width, W), height: box.height }, deviceScaleFactor: 2 });
+    await shot.goto(url);
+    if (css) await shot.addStyleTag({ content: css });
+    await shot.screenshot({ path: path.join(OUT, out) });
+    await shot.close();
   }
   const here = 'file://' + __dirname + '/';
   await shoot(here + 'settings4.html?screen=main&state=ready', SETTINGS_CSS, 'settings.png');

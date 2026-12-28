@@ -30,9 +30,11 @@ The MIT license above applies to this repository's own source, except:
                                      unmodified
   android/gradlew, gradlew.bat,      Apache-2.0, the Gradle wrapper
   android/gradle/wrapper/*.jar       (https://gradle.org)
-  android/app/src/main/assets/proot, third-party binaries under their own
-  loader, libtalloc.so.2,            licenses (GPL-2.0, LGPL-3.0, BSD-3-Clause
-  libandroid-shmem.so, rootfs.tgz    and the Alpine package licenses)
+  android/app/src/main/jniLibs/       third-party binaries under their own
+  (libproot.so, libproot-loader.so), licenses (GPL-2.0, LGPL-3.0, BSD-3-Clause
+  android/app/src/main/assets/        and the Alpine package licenses)
+  (libtalloc.so.2, libandroid-shmem.so,
+  rootfs.tgz)
 
 Versions, licenses, source links and full license texts for everything bundled
 in the APK are in android/app/src/main/assets/licenses/ (THIRD-PARTY-NOTICES.md),

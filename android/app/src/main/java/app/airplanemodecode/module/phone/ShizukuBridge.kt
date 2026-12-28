@@ -22,7 +22,6 @@ import android.util.Log
 import android.widget.Toast
 import app.airplanemodecode.MainActivity
 import app.airplanemodecode.module.Modules
-import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuProvider
@@ -32,6 +31,7 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -48,26 +48,30 @@ import kotlin.concurrent.thread
  * Protocol: the client sends one JSON line {"cmd", "interactive"} with its stdout and stderr fds
  * attached (SCM_RIGHTS), then frames — 'D' + length + stdin bytes, 'E' (stdin ended), 'K' (killed).
  * The reply is one line: "exit N" or "error <message>". A {"phone": [op, args…]} line instead asks
- * for a phone screen operation (`phone` in the sandbox), which the app handles itself.
+ * for a phone screen operation (`phone` in the sandbox), which the app does itself ([PhoneCommands]).
  *
  * The service gets pipes, never the client's own fds: SELinux won't let the shell domain touch the
  * app's terminal (a /dev/pts device), so this process copies the output across.
  */
-object ShizukuBridge {
+internal object ShizukuBridge {
     private const val TAG = "rish"
-    private const val REQUEST = 7
-    private const val NO_FOCUS = "(no text field had focus, so the text may have gone nowhere: click the field first)\n"
-    private const val NO_ACCESSIBILITY = "Claude can't read the phone screen: \"Airplane Mode Code phone screen\" is off in " +
-        "Android's Accessibility settings. The user has been told how to turn it on (phone setup opens the page). " +
-        "Until then use phone shot and phone tap."
+    /** Shizuku's permission request code: any number, to know its answer by. */
+    private const val PERMISSION_REQUEST = 7
+    /** How long Android gets to turn phone screen access on, once it's asked. */
+    private const val TURN_ON_WAIT_MS = 3_000L
+    /** How long the user gets to answer Shizuku's permission dialog, and Shizuku to start [ShellService]. */
+    private const val PERMISSION_WAIT_S = 60L
+    private const val BIND_WAIT_S = 20L
+    /** The most one stdin frame from rish may carry. */
+    private const val MAX_FRAME = 1 shl 20
+    /** A toast says the same thing once a minute at most ([say]). */
+    private const val SAY_EVERY_MS = 60_000L
 
     @Volatile private var server: LocalServerSocket? = null
     private var listening: LocalSocket? = null   // the bound socket [server] listens on
     @Volatile private var service: IShellService? = null
-    private var connection: ServiceConnection? = null
     private val binding = Any()   // one connect() at a time (not this object's lock: start/stop run on main)
     private val main = Handler(Looper.getMainLooper())
-    @Volatile private var reminded = 0L
 
     /**
      * The Shizuku app on the phone: Shizuku-Next (the one Phone Use gets, [ShizukuInstall]), Shizuku itself, or another
@@ -99,7 +103,7 @@ object ShizukuBridge {
     }
 
     /** [pkg]'s screen to open: its launcher entry, or any main screen it has (a Shizuku with no icon); null if it has none. */
-    private fun screen(ctx: Context, pkg: String): Intent? = ctx.packageManager.getLaunchIntentForPackage(pkg)
+    private fun launcher(ctx: Context, pkg: String): Intent? = ctx.packageManager.getLaunchIntentForPackage(pkg)
         ?: ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).setPackage(pkg), 0)
             .firstOrNull()?.activityInfo?.let { Intent(Intent.ACTION_MAIN).setClassName(pkg, it.name) }
 
@@ -130,7 +134,7 @@ object ShizukuBridge {
      * The Shizuku app as Phone Use's checklist sees it. Also tidies away a download once a Shizuku is installed (it's
      * asked whenever the list or Settings looks: Module.isReady too), so none is left behind however it got there.
      */
-    internal fun state(ctx: Context): ShizukuState {
+    fun state(ctx: Context): ShizukuState {
         val installed = isInstalled(ctx)
         if (installed) ShizukuInstall.tidy(ctx)
         return ShizukuState(
@@ -147,7 +151,7 @@ object ShizukuBridge {
     fun open(ctx: Context) {
         val owner = manager(ctx)
         if (owner == null && isSui()) return
-        val intent = if (owner == null) Intent(Intent.ACTION_VIEW, Uri.parse(ShizukuNext.RELEASES)) else screen(ctx, owner)
+        val intent = if (owner == null) Intent(Intent.ACTION_VIEW, Uri.parse(ShizukuNext.RELEASES)) else launcher(ctx, owner)
         if (intent == null) {
             // One with no screen of its own (a companion that stands in for another app): the user knows which app runs it.
             main.post { Toast.makeText(ctx, "Open the app that runs your Shizuku, then come back", Toast.LENGTH_LONG).show() }
@@ -161,16 +165,16 @@ object ShizukuBridge {
      * this app's own restricted settings allowed, as the user's "Allow restricted settings" does (from Android 14,
      * Android won't run a sideloaded app's accessibility service while they're blocked, however it was turned on), then
      * its own accessibility service added to those already on. Spares the user Android's Accessibility settings and its
-     * "Restricted setting" block. Off the main thread; throws if it didn't take, and the row then opens those settings.
+     * "Restricted setting" block. Off the main thread; throws if it didn't take, and the checklist's row (or `phone setup`) then opens those settings.
      */
     fun enablePhoneScreen(ctx: Context) {
-        if (Build.VERSION.SDK_INT >= 33) runCatching { sh(ctx, "cmd appops set ${ctx.packageName} ACCESS_RESTRICTED_SETTINGS allow", mustSucceed = true) }
+        if (Build.VERSION.SDK_INT >= 33) runCatching { shell(ctx, "cmd appops set ${ctx.packageName} ACCESS_RESTRICTED_SETTINGS allow") }
         val component = ComponentName(ctx, PhoneAccessibility::class.java).flattenToString()
-        val list = ShizukuNext.withService(sh(ctx, "settings get secure enabled_accessibility_services", mustSucceed = true), component)
-        if (list != null) sh(ctx, "settings put secure enabled_accessibility_services '$list'", mustSucceed = true)
-        sh(ctx, "settings put secure accessibility_enabled 1", mustSucceed = true)
+        val list = PhoneCommands.withService(shell(ctx, "settings get secure enabled_accessibility_services"), component)
+        if (list != null) shell(ctx, "settings put secure enabled_accessibility_services '$list'")
+        shell(ctx, "settings put secure accessibility_enabled 1")
         // Android binds it a moment later, or not at all (a phone that keeps it blocked): either way, known here.
-        check(until(3_000) { PhoneAccessibility.instance != null }) { "Android didn't turn it on" }
+        check(until(TURN_ON_WAIT_MS) { PhoneAccessibility.instance != null }) { "Android didn't turn it on" }
     }
 
     /** Looks at the checklist again as soon as Shizuku's connection arrives (Shizuku sends it to this app's running process when it starts). */
@@ -187,7 +191,7 @@ object ShizukuBridge {
     fun requestPermission(onResult: (Boolean) -> Unit): Shizuku.OnRequestPermissionResultListener {
         val listener = object : Shizuku.OnRequestPermissionResultListener {
             override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
-                if (requestCode != REQUEST) return
+                if (requestCode != PERMISSION_REQUEST) return
                 Shizuku.removeRequestPermissionResultListener(this)
                 unanswered = false
                 onResult(grantResult == PackageManager.PERMISSION_GRANTED)
@@ -195,7 +199,7 @@ object ShizukuBridge {
         }
         Shizuku.addRequestPermissionResultListener(listener)
         unanswered = true
-        Shizuku.requestPermission(REQUEST)
+        Shizuku.requestPermission(PERMISSION_REQUEST)
         return listener
     }
 
@@ -246,8 +250,8 @@ object ShizukuBridge {
         // must not leave a service behind.
         Shizuku.removeBinderReceivedListener(arrived)
         Shizuku.removeBinderDeadListener(gone)
-        connection?.let { conn -> runCatching { Shizuku.unbindUserService(serviceArgs(ctx), conn, true) } }
-        connection = null
+        if (bindAsked) runCatching { Shizuku.unbindUserService(serviceArgs(ctx), connection, true) }
+        bindAsked = false
         service = null
     }
 
@@ -277,7 +281,7 @@ object ShizukuBridge {
 
         if (fds == null || fds.size < 2) return reply("error rish sent no output streams")
         header.optJSONArray("phone")?.let { op ->
-            return reply(try { phone(ctx, op, FileOutputStream(fds[0])); "exit 0" } catch (e: Exception) { "error ${why(e)}" })
+            return reply(try { PhoneCommands.run(ctx, op, FileOutputStream(fds[0])); "exit 0" } catch (e: Exception) { "error ${why(e)}" })
         }
 
         val shell = try { connect(ctx) } catch (e: Exception) { return reply("error ${why(e)}") }
@@ -303,7 +307,7 @@ object ShizukuBridge {
                 while (running) {
                     // Every frame is a type byte, a 4-byte length (0 for E and K), then that many bytes.
                     val kind = input.readByte().toInt().toChar()
-                    val data = ByteArray(input.readInt().also { require(it in 0..(1 shl 20)) }).also { input.readFully(it) }
+                    val data = ByteArray(input.readInt().also { require(it in 0..MAX_FRAME) }).also { input.readFully(it) }
                     when (kind) {
                         'D' -> sink.write(data)
                         'E' -> { runCatching { stdin[1].close() }; running = false }
@@ -326,226 +330,14 @@ object ShizukuBridge {
         reply(if (code == null) "error lost the Shizuku service" else "exit $code")
     }
 
-    /**
-     * A phone screen operation: `phone start|stop|shot|setup|ui|apps|info`, or an action, which then
-     * prints the screen it leads to: `click|type|scroll|hold|find|read` through [PhoneAccessibility],
-     * `tap|swipe|key|text|doubletap` as input events, `open|close|link` through the shell. Output goes
-     * to [out], the client's stdout. Arguments are checked before anything waits.
-     */
-    private fun phone(ctx: Context, op: JSONArray, out: FileOutputStream) {
-        fun arg(i: Int) = op.optString(i).ifEmpty { error("missing an argument; see: phone help") }
-        fun number(i: Int) = arg(i).toFloatOrNull() ?: error("'${arg(i)}' isn't a number; see: phone help")
-        fun live() = PhoneScreenActivity.current?.takeIf { it.displayId >= 0 }
-        fun screen() = (live() ?: error("the phone screen isn't open. Run: phone start"))
-            .also { check(!it.stopped) { "the phone is asleep; the phone screen resumes when its screen is back on" } }
-        fun a11y() = PhoneAccessibility.instance ?: run { remind(ctx); error(NO_ACCESSIBILITY) }
-        fun print(text: String) { out.write(text.toByteArray()); out.flush() }
-        /** A point given in display pixels, refused off the phone screen, where a touch would go nowhere. */
-        fun point(i: Int): Pair<Float, Float> {
-            val x = number(i); val y = number(i + 1)
-            val spec = screen().spec
-            check(x >= 0 && y >= 0 && x < spec.width && y < spec.height) { "$x,$y is off the phone screen (${spec.width}x${spec.height})" }
-            return x to y
-        }
-        /** Does [action] on the phone screen, then prints the screen it leads to, if Claude can read it. */
-        fun act(quiet: Long = 300, longest: Long = 2000, action: (PhoneScreenActivity) -> Unit) {
-            val screen = screen()
-            val a11y = PhoneAccessibility.instance
-            try {
-                if (screen.held) {
-                    // The user has taken the phone screen over: wait for it back, then let Claude decide again.
-                    check(until(90_000) { !screen.held }) { "the user is using the phone screen (it's full size); try again later" }
-                    error("the user used the phone screen and has given it back; nothing was done. It may have changed")
-                }
-                if (a11y == null) action(screen) else print(a11y.after(screen.displayId, quiet, longest) { action(screen) })
-            } catch (e: Exception) {
-                // Refused, failed or held: show the screen as it is now, to pick again from.
-                if (a11y != null) live()?.let { runCatching { print(a11y.ui(it.displayId)) } }
-                throw e
-            }
-        }
-        when (op.optString(0)) {
-            "start" -> {
-                val landscape = when (op.optString(1)) {
-                    "", "portrait" -> false
-                    "landscape" -> true
-                    else -> error("phone start [portrait|landscape]")
-                }
-                // A different shape is a new display: the old one closes, with its apps.
-                PhoneScreenActivity.current?.takeIf { it.spec.landscape != landscape }?.let { old ->
-                    val id = old.displayId
-                    main.post(old::close)
-                    // Its apps are gone before the new display opens, so none moves across.
-                    if (id >= 0) runCatching { connect(ctx).releaseDisplay(id) }
-                    until(5_000) { PhoneScreenActivity.current == null }
-                    print("closed the ${if (landscape) "portrait" else "landscape"} phone screen and its apps\n")
-                }
-                val screen = live() ?: run {
-                    connect(ctx)
-                    PhoneScreenActivity.failure = null
-                    ctx.startActivity(Intent(ctx, PhoneScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        .putExtra(PhoneScreenActivity.EXTRA_FROM_TERMINAL, MainActivity.visible)
-                        .putExtra(PhoneScreenActivity.EXTRA_LANDSCAPE, landscape))
-                    until(10_000) { PhoneScreenActivity.failure?.let { error(it) }; live() != null }
-                    live() ?: error("Android didn't open the phone screen. Come back to the app and try again.")
-                }
-                print("phone screen open: display ${screen.displayId}, ${screen.spec.width}x${screen.spec.height}\n")
-                if (PhoneAccessibility.instance == null) { remind(ctx); print("Note: $NO_ACCESSIBILITY\n") }
-            }
-            "stop" -> PhoneScreenActivity.current?.let { main.post(it::close); print("closed the phone screen and its apps\n") }
-                ?: print("the phone screen wasn't open\n")
-            "shot" -> out.write(screen().shot())
-            "setup" -> {
-                PhoneAccessibility.openSettings(ctx)
-                print("Opened Accessibility settings on the phone. Turn on \"Airplane Mode Code phone screen\". If " +
-                    "Android says it's a restricted setting: App info → ⋮ → Allow restricted settings, then try again.\n")
-            }
-            "ui" -> { val id = screen().displayId; print(a11y().ui(id)) }
-            "apps" -> print(apps(ctx, op.optString(1)).joinToString("") { (label, pkg) -> "$label ($pkg)\n" }.ifEmpty { "(none found)\n" })
-            "info" -> {
-                val screen = live()
-                print("${Build.MANUFACTURER} ${Build.MODEL}: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
-                    (screen?.spec?.let { "phone screen: ${it.width}x${it.height} pixels, ${it.dpi} dpi${if (it.landscape) ", landscape" else ""}\n" }
-                        ?: "phone screen: not open (phone start opens it)\n") +
-                    (screen?.let { if (it.stopped) "asleep: phone control stops working until the phone's screen is back on\n"
-                        else "awake: phone control works\n" } ?: "") +
-                    "Accessibility: ${if (PhoneAccessibility.instance != null) "on" else "off (phone setup)"}\n")
-            }
-            "click" -> { val n = number(1).toInt(); val named = arg(2); act { s -> a11y().click(n, named) { x, y -> s.tap(x, y) } } }
-            "type" -> {
-                val n = number(1).toInt(); val named = arg(2)
-                val text = if (op.length() > 3) op.optString(3) else error("missing the text to put in it ('' empties it); see: phone help")
-                act { a11y().type(n, named, text) }
-            }
-            "scroll" -> { val n = number(1).toInt(); val direction = arg(2); act { a11y().scroll(n, direction) } }
-            "hold" -> {
-                val n = number(1).toInt(); val named = arg(2)
-                act { s -> a11y().hold(n, named) { x, y -> s.swipe(x, y, x, y, 800) } }
-            }
-            "doubletap" -> {
-                val n = number(1).toInt(); val named = arg(2)
-                act { s -> val (x, y) = a11y().center(n, named); s.tap(x, y); Thread.sleep(80); s.tap(x, y) }
-            }
-            "read" -> {
-                val words = (1 until op.length()).map(op::optString)
-                val fresh = "fresh" in words
-                val pages = words.firstOrNull { it != "fresh" }?.let { (it.toIntOrNull() ?: error("'$it' isn't a number; see: phone help")).coerceIn(1, 9) } ?: 4
-                act { print(a11y().read(it.displayId, pages, fresh)) }
-            }
-            "find" -> {
-                val text = arg(1)
-                act { a11y().find(it.displayId, text) }
-                a11y().match(text)?.let { print("found: element $it\n") }
-            }
-            "tap" -> { val (x, y) = point(1); act { it.tap(x, y) } }
-            "swipe" -> {
-                val (x1, y1) = point(1); val (x2, y2) = point(3)
-                val ms = if (op.length() > 5) number(5).toLong().coerceIn(0, 5000) else 300
-                act { it.swipe(x1, y1, x2, y2, ms) }
-            }
-            "key" -> { val code = PhoneScreenActivity.keyCode(arg(1)); act { it.key(code) } }
-            "text" -> {
-                val text = arg(1)
-                var unfocused = false
-                act { s ->
-                    val a11y = PhoneAccessibility.instance
-                    unfocused = a11y != null && a11y.focusedField(s.displayId) == null
-                    // Characters no key types (emoji, other scripts) go straight into the focused field.
-                    if (!s.text(text)) (a11y ?: error("phone text types keyboard characters only, without Accessibility on " +
-                        "(phone setup); use phone type N 'name' 'text'")).insert(s.displayId, text)
-                }
-                if (unfocused) print(NO_FOCUS)
-            }
-            "open" -> {
-                val pkg = packageFor(ctx, arg(1))
-                check(pkg != ctx.packageName) { "that's Airplane Mode Code itself, which stays on the user's screen" }
-                act(quiet = 600, longest = 5000) { open(ctx, it.displayId, pkg) }
-            }
-            "close" -> { val pkg = packageFor(ctx, arg(1)); act { close(ctx, it.displayId, pkg) } }
-            "link" -> {
-                val url = arg(1)
-                val scheme = SCHEME.find(url)?.groupValues?.get(1)?.lowercase() ?: error("'$url' isn't a URL (it needs a scheme, like https:)")
-                check(scheme !in BLOCKED_SCHEMES) { "phone link doesn't open $scheme: links (calls, texts); ask the user to do that, or go through the app" }
-                // It goes into a shell command, in single quotes.
-                check(url.none { it == '\'' || it == '\\' || it.isWhitespace() || it.isISOControl() }) { "encode spaces and quotes in the URL (%20, %27)" }
-                act(quiet = 600, longest = 5000) { s ->
-                    val output = sh(ctx, "am start --display ${s.displayId} -a android.intent.action.VIEW -d '$url'")
-                    check(output.lines().none { it.startsWith("Error") }) { output.trim() }
-                }
-            }
-            else -> error("unknown phone command '${op.optString(0)}'; see: phone help")
-        }
-    }
-
     /** The socket `rish` connects to: the sandbox's /usr/local/libexec/rish.sock, which nothing there cleans up. */
     private fun socketFile(ctx: Context) = File(ctx.filesDir, "libexec/rish.sock")
 
-    private val COMPONENT = Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+")
-    private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
-    private val BLOCKED_SCHEMES = setOf("tel", "sms", "smsto", "mms", "mmsto", "voicemail")
-    private val ROOT_TASK = Regex("^[A-Za-z]* id=([0-9]+) .* displayId=([0-9]+) ")
-    private val TASK = Regex("taskId=[0-9]+: ([A-Za-z0-9_.]+)/")
-
     /** A failure for the client to show. Shizuku dying mid-call has no message of its own. */
-    private fun why(e: Exception) = if (e is RemoteException) "lost the Shizuku service" else e.message ?: e.toString()
-
-    /** Polls [done] until it's true or [ms] pass; returns whether it came true. */
-    private fun until(ms: Long, done: () -> Boolean): Boolean {
-        val end = SystemClock.uptimeMillis() + ms
-        while (!done()) {
-            if (SystemClock.uptimeMillis() > end) return false
-            Thread.sleep(100)
-        }
-        return true
-    }
-
-    /**
-     * Launches [pkg]'s app on the phone screen. Only the shell may start activities there. Any
-     * package is visible to this app because it targets SDK 28, before package visibility filtering.
-     */
-    private fun open(ctx: Context, displayId: Int, pkg: String) {
-        // The component goes into a shell command, and an app's manifest names its own activities.
-        val component = ctx.packageManager.getLaunchIntentForPackage(pkg)?.component?.flattenToShortString()
-            ?.takeIf(COMPONENT::matches)
-            ?: error("no app to open for '$pkg' (phone apps lists them)")
-        val output = sh(ctx, "am start --display $displayId -n '$component'")
-        check(output.lines().none { it.startsWith("Error") }) { output.trim() }
-    }
-
-    /** The apps with a launcher icon, as (name, package), sorted by name; those whose either contains [name]. */
-    private fun apps(ctx: Context, name: String = ""): List<Pair<String, String>> {
-        val pm = ctx.packageManager
-        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.loadLabel(pm).toString().filterNot(Char::isISOControl) to it.activityInfo.packageName }
-            .filter { (label, pkg) -> label.contains(name, true) || pkg.contains(name, true) }
-            .distinct()
-            .sortedBy { it.first.lowercase() }
-    }
-
-    /** An app's package, from the package itself or the app's name: exactly, else a part only one app's name has. */
-    private fun packageFor(ctx: Context, target: String): String {
-        if (ctx.packageManager.getLaunchIntentForPackage(target) != null) return target
-        val apps = apps(ctx)
-        val near = apps.filter { it.first.contains(target.trim(), true) }
-        return (apps.firstOrNull { it.first.equals(target.trim(), true) } ?: near.singleOrNull())?.second
-            ?: error(if (near.isEmpty()) "no app is named '$target' (phone apps lists them)"
-                else "several apps' names have '$target' in them: ${near.take(5).joinToString { "${it.first} (${it.second})" }}; name one exactly")
-    }
-
-    /** Closes [pkg] on the phone screen: removes its tasks there, as swiping it away in Recents does. */
-    private fun close(ctx: Context, displayId: Int, pkg: String) {
-        var root: String? = null   // the root task being listed, if it's on the phone screen
-        val ids = sh(ctx, "am stack list").lines().mapNotNull { line ->
-            val task = ROOT_TASK.find(line)
-            if (task != null) { root = task.groupValues[1].takeIf { task.groupValues[2] == "$displayId" }; null }
-            else root?.takeIf { TASK.find(line)?.groupValues?.get(1) == pkg }
-        }.distinct()
-        check(ids.isNotEmpty()) { "$pkg isn't open on the phone screen" }
-        ids.forEach { sh(ctx, "am stack remove $it") }
-    }
+    fun why(e: Throwable) = if (e is RemoteException) "lost the Shizuku service" else e.message ?: e.toString()
 
     /** Runs [command] as the shell user; returns its output, stdout and stderr together. [mustSucceed]: throws unless it exits 0. */
-    private fun sh(ctx: Context, command: String, mustSucceed: Boolean = false): String {
+    fun sh(ctx: Context, command: String, mustSucceed: Boolean = false): String {
         val shell = connect(ctx)
         val (read, write) = ParcelFileDescriptor.createPipe()
         return ParcelFileDescriptor.AutoCloseInputStream(read).use { output ->
@@ -554,7 +346,7 @@ object ShizukuBridge {
             }
             val text = String(output.readBytes())
             val code = shell.waitFor(id)
-            if (mustSucceed) ShizukuNext.ran(code, text)
+            if (mustSucceed) PhoneCommands.ran(code, text)
             text
         }
     }
@@ -562,14 +354,15 @@ object ShizukuBridge {
     /** [command] in Shizuku's adb shell, for the app's own use; off the main thread. Throws if it fails, saying what it printed. */
     fun shell(ctx: Context, command: String) = sh(ctx, command, mustSucceed = true)
 
-    /** Tells the user, on the phone, what to turn on for Claude to read the phone screen; once a minute at most. */
-    private fun remind(ctx: Context) = say(ctx, "Turn on Settings → Accessibility → Airplane Mode Code phone screen")
+    /** When each toast was last shown ([say]). */
+    private val said = ConcurrentHashMap<String, Long>()
 
-    /** A toast for the user (two lines at most), once a minute at most: Claude may ask again and again meanwhile. */
-    private fun say(ctx: Context, text: String) {
-        val now = System.currentTimeMillis()
-        if (now - reminded < 60_000) return
-        reminded = now
+    /** A toast for the user (two lines at most); the same one once a minute at most: Claude may ask again and again meanwhile. */
+    fun say(ctx: Context, text: String) {
+        val now = SystemClock.uptimeMillis()
+        val last = said[text]
+        if (last != null && now - last < SAY_EVERY_MS) return
+        said[text] = now
         main.post { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
     }
 
@@ -577,14 +370,14 @@ object ShizukuBridge {
     fun connected(): IShellService? = service?.takeIf { it.asBinder().isBinderAlive }
 
     /** The bound [ShellService], binding it (and asking for Shizuku permission) if needed. */
-    private fun connect(ctx: Context): IShellService {
+    fun connect(ctx: Context): IShellService {
         synchronized(binding) {
             check(server != null) { "Phone Use is off. Turn it on: ⋮ → Settings → Phone Use" }
             // Shizuku sends its connection to this app's process when it starts (once per process): one that
             // started before this process may need the app reopened to be seen.
             if (!isRunning()) {
                 // After a restart of the phone, most likely: the user is told on the phone too, not only Claude.
-                say(ctx, "Phone Use is waiting for ${name(ctx)}. Start it again, on Wi-Fi.")
+                say(ctx, "Phone Use needs ${name(ctx)}. Start it again in ${name(ctx)}, on Wi-Fi.")
                 error("${name(ctx)} isn't running. Start it again in ${name(ctx)} (it stops when the phone restarts, unless its " +
                     "Start on boot is on). If it's already running, quit Airplane Mode Code (⋮ → Quit) and open it again.")
             }
@@ -592,29 +385,37 @@ object ShizukuBridge {
                 val answered = CountDownLatch(1)
                 var granted = false
                 val listener = requestPermission { granted = it; answered.countDown() }
-                if (!answered.await(60, TimeUnit.SECONDS)) Shizuku.removeRequestPermissionResultListener(listener)
+                if (!answered.await(PERMISSION_WAIT_S, TimeUnit.SECONDS)) Shizuku.removeRequestPermissionResultListener(listener)
                 if (!granted) error("Shizuku permission wasn't granted. Allow Airplane Mode Code in ${name(ctx)}.")
             }
             connected()?.let { return it }
 
-            val bound = CountDownLatch(1)
-            val conn = object : ServiceConnection {
-                override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                    if (binder != null && binder.pingBinder()) service = IShellService.Stub.asInterface(binder)
-                    bound.countDown()
-                }
-                override fun onServiceDisconnected(name: ComponentName?) { service = null }
-            }
-            connection = conn
+            val latch = CountDownLatch(1).also { bound = it }
             main.post {
                 // On main, where stop() runs: support turned off since the check above binds nothing.
-                if (server == null) bound.countDown()
-                else runCatching { Shizuku.bindUserService(serviceArgs(ctx), conn) }.onFailure { bound.countDown() }
+                if (server == null) latch.countDown()
+                else runCatching { bindAsked = true; Shizuku.bindUserService(serviceArgs(ctx), connection) }.onFailure { latch.countDown() }
             }
-            bound.await(20, TimeUnit.SECONDS)
+            latch.await(BIND_WAIT_S, TimeUnit.SECONDS)
             return service ?: error("couldn't start the Shizuku service")
         }
     }
+
+    /**
+     * The one connection to [ShellService], however often it's bound (Shizuku restarted, say): Shizuku keeps each
+     * connection it's given, so a new one each time would pile up, and [stop] would unbind only the last.
+     */
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            if (binder != null && binder.pingBinder()) service = IShellService.Stub.asInterface(binder)
+            bound?.countDown()
+        }
+        override fun onServiceDisconnected(name: ComponentName?) { service = null }
+    }
+    /** Counted down when the [connect] under way gets its service. */
+    @Volatile private var bound: CountDownLatch? = null
+    /** Whether [connection] has been bound since the last [stop] (both on main). */
+    private var bindAsked = false
 
     private fun serviceArgs(ctx: Context): Shizuku.UserServiceArgs {
         val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt() }

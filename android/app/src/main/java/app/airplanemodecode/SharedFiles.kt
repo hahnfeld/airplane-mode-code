@@ -59,10 +59,15 @@ class SharedFiles : ContentProvider() {
          */
         fun shareable(ctx: Context, file: File): File? {
             val real = runCatching { file.canonicalFile }.getOrNull() ?: return null
-            val root = listOf(ctx.filesDir, Environment.getExternalStorageDirectory()).map { it.canonicalFile }
-                .find { real.startsWith(it) } ?: return null
+            val roots = listOf(ctx.filesDir, Environment.getExternalStorageDirectory()).map { it.canonicalFile }
+            return real.takeIf { shareable(it, roots) && it.isFile }
+        }
+
+        /** The rule [shareable] applies to [real] (a canonical path): under one of [roots], nothing hidden below it, not an APK. */
+        internal fun shareable(real: File, roots: List<File>): Boolean {
+            val root = roots.find { real.startsWith(it) } ?: return false
             val hidden = real.relativeTo(root).path.split('/').any { it.startsWith(".") }
-            return real.takeIf { it.isFile && !hidden && !it.name.endsWith(".apk", ignoreCase = true) }
+            return !hidden && !real.name.endsWith(".apk", ignoreCase = true)
         }
 
         /** By extension; otherwise plain text unless its start looks binary, so text editors still offer. */

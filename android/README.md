@@ -43,8 +43,8 @@ is much smaller than Claude.
   also get a row of the keys that phone keyboards lack, voice typing, autocorrect, and a
   notification when Claude needs you.
 - **It is built on Cinder.** [Cinder](https://huggingface.co/SmallAICreator/cinder) by
-  SmallAICreator worked out how to run Claude Code on Alpine Linux on a phone. It solved the hard
-  parts: a proot + Alpine sandbox, the musl binary, the targetSdk 28 trick, and the nested-proot
+  SmallAICreator showed how to run Claude Code on Alpine Linux on a phone. It solved the hard
+  parts: a proot + Alpine sandbox, the musl binary, running programs on Android, and the nested-proot
   fake root for `apk`. It also had a full chat screen of its own. This app is a fork of Cinder and
   keeps its sandbox and its history (the first 24 commits are Cinder's). In place of Cinder's chat
   screen, it shows Claude Code's own terminal screen.
@@ -68,9 +68,12 @@ rest are screenshots.*
 On the home screen the app is called "Air Mode Code", because the full name does not fit there.
 Everywhere else it is "Airplane Mode Code".
 
-The app is not on Google Play. It targets an older Android version on purpose
-([why](#2-targetsdk--28-deliberately)), and Google Play does not accept that. Two Android rules can
-affect a sideloaded app:
+> **Updating from 2.11 or earlier?** Android no longer gives Claude your files by itself. Turn on
+> ⋮ → Settings → **Phone files** once. On Android 17, turn on **Local network** too if Claude
+> should reach other devices on your Wi-Fi.
+
+The app is not on Google Play. It targets Android 17 (API 37), but Google Play's rules for apps that
+download and run code would not allow it. Two Android rules can affect a sideloaded app:
 
 - **Developer verification.** Since September 2026, certified phones in Brazil, Indonesia, Singapore
   and Thailand install apps only from developers registered with Google, and that includes
@@ -85,23 +88,31 @@ affect a sideloaded app:
 Do this on Wi-Fi before you travel. Claude Code is about 200 MB to download, and you have to be
 online to sign in.
 
-Allow access to your files, and allow notifications if you want alerts from Claude. Setup then runs
-as a checklist:
+Setup runs as a checklist:
 
-1. **Unpack Alpine Linux.**
-2. **Get Claude Code.** The app tells you that Claude Code is Anthropic's software, not part of
-   Airplane Mode Code, and links to Anthropic's terms. Then it waits for you to tap **Download**
-   (about 200 MB from npm).
-3. **Install the base tools**: bash, git, Python, Node.js and other common tools.
+1. **Get alerts from Claude**: Android asks whether the app may send notifications, for when Claude
+   needs you or when a long task is done. You can tap **Skip**.
+2. **Let Claude use this phone's files**: opens Android's All files access page. You can tap
+   **Skip**, and turn it on later in ⋮ → Settings → Phone files.
+3. **Unpack Alpine Linux.**
+4. **Get Claude Code.** The row says that Claude Code is made by Anthropic and is not part of this
+   app, and links to Anthropic's terms. If you tap **Download** (about 200 MB from npm), you accept
+   those terms.
+5. **Install the base tools**: bash, git, Python, Node.js and other common tools.
 
-<img src="../docs/images/checklist-first-run.png" width="320" alt="Illustration of the first-run checklist: Unpack Alpine Linux and Get Claude Code are ticked, and Install the base tools is in progress. A drawing of a phone, a terminal, a download and a package lights up from left to right.">
+<img src="../docs/images/checklist-first-run.png" width="320" alt="Illustration of the first-run checklist: Get alerts from Claude, Let Claude use this phone's files, Unpack Alpine Linux and Get Claude Code are ticked, and Install the base tools is in progress. A drawing of a phone, a terminal, a download and a package lights up from left to right.">
 
 If setup stops or fails, it continues from the first row without a tick. When it is done, Claude
 Code starts. Type `/login`, and finish signing in when the phone's browser opens.
 
+Until you first open Settings, a tip sits above the key row: "Try the add-ons.
+Claude can use apps, build apps and work offline. Tap ⋮, then Settings." Tap the tip to open
+Settings at Add-ons, or tap ✕ to close it. After you open Settings once, from anywhere, the tip does
+not come back. It takes its own space, so it never covers the terminal.
+
 The app uses the same kind of checklist when you turn an add-on on or off, and when Claude cannot
-start. In that last case the list shows **Start Claude** with a cross, a **Retry** button, and
-**Clean reinstall** at the bottom. Clean reinstall uses the setup list, with
+start. In that last case the list shows **Start Claude** with a cross, a **Retry** button, the help
+"Make sure the phone has free space, then tap Retry.", and **Clean reinstall** at the bottom. Clean reinstall uses the setup list, with
 **Clear the old setup** as its first row.
 
 If you want the [Offline Model](#offline-model) while you travel, turn it on now as well. It needs
@@ -142,6 +153,8 @@ The same screen before and after a pinch.
   - the four arrow keys;
   - a microphone key for voice typing, through the phone's own speech recognition;
   - ⋮, the menu.
+
+  With the keyboard down, only esc, the microphone and ⋮ show. Tap the terminal for the keyboard and the other keys.
 - **Autocorrect** works on what you type to Claude. It is on by default (⋮ → Settings →
   Autocorrect). A terminal receives each key on its own, so the keyboard cannot correct words.
   Instead, Airplane Mode Code asks Android's spell checker about each word when you finish it, and
@@ -157,8 +170,8 @@ phone's fonts lack, such as Claude Code's ⏵⏵ mode marker.
 
 ### Phone files and links
 
-- Allow file access once, and the phone's shared storage is at `/sdcard` inside the sandbox. Ask
-  Claude to save files to `/sdcard/Download`.
+- Turn on ⋮ → Settings → **Phone files** (Android's All files access), and the phone's shared
+  storage is at `/sdcard` inside the sandbox. Ask Claude to save files to `/sdcard/Download`.
 - `/login` opens the phone's default browser. It goes through a small `xdg-open` helper that opens
   only https links.
 - `xdg-open <file>` sends a file from the sandbox or `/sdcard` to an app that you choose, and web
@@ -174,8 +187,9 @@ app holds it with a foreground service and a wake lock. To stop it, use the noti
 While the app is not on screen, the phone notifies you when Claude Code needs you (a permission
 request or a question) and when a turn of a minute or more is finished. These notifications come
 through Claude Code hooks, passed with `--settings` (`app-settings.json`, which sends each event
-to the app through `app-notify`). Your own Claude settings do not change. On Android 13 and later,
-Android asks whether it may show notifications the first time Airplane Mode Code starts.
+to the app through `app-notify`). Your own Claude settings do not change. Setup's first row asks for
+notifications; to turn them on later, open Android's Settings → Apps → Airplane Mode Code →
+Notifications.
 
 ### The ⋮ menu
 
@@ -194,14 +208,24 @@ During setup the menu has only Quit and Clean reinstall.
 Settings is a list like Android's own Settings, with a line icon on each main row. Back goes back
 one screen.
 
-<img src="../docs/images/settings.png" width="320" alt="Illustration of the Settings screen. General: Autocorrect, on; Remote Control, on, showing the phone's name as it appears in the Claude app. Add-ons: Phone Use, on; App Development, off; Offline Model, on. Reset: Clean reinstall. Then the app's name and version.">
+<img src="../docs/images/settings.png" width="320" alt="Illustration of the Settings screen. General: Autocorrect, on, which fixes spelling as you type to Claude; Remote Control, on, showing the phone's name as it appears in the Claude app; Phone files, on; Local network, off. Add-ons: Phone Use, on; App Development, off, which uses about 700 MB; Offline Model, on. Reset: Clean reinstall. Then the app's name and version.">
 
-- **Autocorrect** turns autocorrect on or off.
+- **Autocorrect** fixes spelling mistakes in what you type to Claude. Its switch turns it on or off.
 - **Remote Control** lets you use the phone from the Claude app. See [Remote Control](#remote-control).
+- **Phone files** lets Claude use the phone's shared storage at `/sdcard` (Android's All files
+  access).
+- **Local network** (Android 17 and later) lets Claude reach other devices on your Wi-Fi: ssh to a
+  computer at home, a printer, a local server. Android asks about "nearby devices". The internet
+  works without it.
+
+  These two open Android's own page or prompt. Claude sees a change after it restarts, and the app
+  offers to restart it. Turning either off makes Android close the app, so the app asks first.
 - **Keep Android from stopping Claude** (Android 12L and later) turns off Android's limit on the
   processes apps start. See [Android's process limit](#androids-process-limit).
-- **Add-ons** has a switch for each add-on. Offline Model has options, so its row opens a screen of
-  its own.
+- **Add-ons** has a switch for each add-on. App Development's row says how much space it uses.
+  Phone Use asks first, in a short dialog, before its checklist. Offline Model has options, so its
+  row opens a screen of its own. On a phone without Google's AICore app, the Offline Model row says
+  **Not available on this phone** and its switch stays off; tap the row to see why.
 - **Clean reinstall** asks you to confirm, then builds the sandbox again from the start. It keeps
   your login and your files in `/workspace`, and it installs the latest Claude Code. If it deletes an
   add-on's downloads, that add-on is turned off.
@@ -209,7 +233,7 @@ one screen.
   on, and links to it. It also lists Claude Code and the open-source parts with their licenses,
   and it has all the notices in full.
 
-<img src="../docs/images/settings-credits.png" width="320" alt="Illustration of the Credits screen. Built on: Cinder, by SmallAICreator; Claude Code, Anthropic's software, not part of this app. Included: proot, Alpine Linux, Termux terminal view, Noto Sans Symbols 2, Shizuku API, Google ML Kit (not open source), and All notices and licenses.">
+<img src="../docs/images/settings-credits.png" width="320" alt="Illustration of the Credits screen. Built on: Cinder, by SmallAICreator; Claude Code, made by Anthropic, not part of this app. Included: proot, Alpine Linux, Termux terminal view, Noto Sans Symbols 2, Shizuku API, Google ML Kit (not open source), and All notices and licenses.">
 
 ### Remote Control
 
@@ -238,7 +262,7 @@ answers for you: it only reads, in Claude Code's own config, whether you have.
   - "Log in with a Claude plan": type `/login` in the Claude tab, with an account that has a Claude
     plan. Opening Settings again tries again. Remote Control does not work with an API key.
   - "Turned off by your organization": your Team or Enterprise admin has to allow it.
-  - "Offline": it starts again by itself once the phone is back online.
+  - "Offline": it starts again by itself when the phone is online.
   - "Stopped": something else. It tries again by itself, waiting longer each time, up to half an
     hour. If it stops within a minute twice in a row, the app moves Claude Code's record of its last
     registration aside (`bridge-pointer.json`, kept as `bridge-pointer.json.stale`), so the next try
@@ -302,8 +326,8 @@ bootloader and no changes to the phone's system.
 
 ### Trust model
 
-When you allow file access, Claude Code and everything it runs can read and change all files under
-`/sdcard`, and they can use the network. The app needs this to be useful, so read Claude Code's
+With Phone files on, Claude Code and everything it runs can read and change all files under
+`/sdcard`. They can use the internet, and with Local network on, other devices on your Wi-Fi. The app needs this to be useful, so read Claude Code's
 permission prompts with care. With Phone Use on, Claude Code also has adb-shell power
 ([see below](#be-deliberate-about-turning-it-on)).
 
@@ -331,9 +355,11 @@ The app shows the add-on's checklist. A small drawing at the top shows what the 
 and it lights up as each part is done. Below it is one short row for each thing that Airplane Mode
 Code installs and for each thing that only you can allow. Each row gets a tick when it is done.
 
-<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Download Shizuku-Next, Install Shizuku-Next, Start Shizuku-Next and Allow this app in Shizuku-Next are ticked. The current row, Turn on phone screen access, has a Turn on button and help for when it stays off. Keep working after a restart is next. Turn off and Later are at the bottom.">
+<img src="../docs/images/checklist-phone-use.png" width="320" alt="Illustration of the checklist for turning on Phone Use. The drawing shows a terminal, a key and a phone; the terminal and key are lit. Download Shizuku-Next, Install Shizuku-Next, Start Shizuku-Next and Allow this app in Shizuku-Next are ticked. The current row, Turn on phone screen access, has a Turn on button and help for when it stays off. Keep working after a phone restart is next. Turn off and Later are at the bottom.">
 
-- Only the current row has a line of text and a button, such as **Open Settings** or **Allow**.
+- Only the current row has a line of text and a button, such as **Install** or **Allow**. If
+  something must happen first (Developer options or Wi-Fi, for Phone Use), the row says so in
+  orange and its first button helps with that.
 - Help for a stuck row appears only after the row fails, or after you tapped the button and the
   step is still not done.
 - When you come back to the app, the list checks each row again. **Details**, under the list, shows
@@ -343,12 +369,17 @@ Code installs and for each thing that only you can allow. Each row gets a tick w
   that are already done get a tick at once.
 - The add-on's switch in Settings turns on when the whole list is done. Until then its row says
   **Finish setup**, and you can tap the row to see the list again.
-- **Done** asks whether to restart Claude, because Claude learns about add-ons when it starts.
+- When the whole list is done, the heading says the add-on is on, and a few lines say what Claude
+  can do now and how to try it. The buttons are **Restart Claude** and **Later**. Claude learns
+  about add-ons when it starts, so **Restart Claude** restarts it (and Remote Control, if it's on).
+  **Later**, or Back, goes back to the terminal.
 
 ### Turning an add-on off
 
-The app asks whether to restart Claude, and whether to delete the add-on's downloads. If you have
-it delete them, a list called **Turning off …** shows that as one row, with a tick when it is done.
+The app asks first. For an add-on with downloads, it also asks whether to delete them: **Turn off,
+keep files** or **Turn off, delete files**. If you delete them, a list called **Turning off …**
+shows **Delete its files** as one row, with a tick when it is done. Then the app asks whether to
+restart Claude.
 ⋮ → Settings → Clean reinstall deletes the downloads of every add-on and turns them all off.
 
 ### Phone Use
@@ -414,7 +445,11 @@ need root.
 
 #### Setting it up
 
-1. In Airplane Mode Code, go to ⋮ → **Settings** → **Phone Use**. The checklist's rows:
+1. In Airplane Mode Code, go to ⋮ → **Settings** → **Phone Use**. A short dialog says first what
+   Claude can do with Phone Use (use apps on its own phone screen, including apps you are signed in
+   to; change settings; install and remove apps; read notifications) and what setup takes (the
+   free app Shizuku-Next and Wireless debugging, on Wi-Fi, about 5 minutes). Tap **Turn on**. The
+   checklist's rows:
    - **Download Shizuku-Next**: tap **Download**. The app downloads it (about 8 MB) from
      [its GitHub releases](https://github.com/rushiranpise/Shizuku-Next/releases/latest) and checks
      that it really is Shizuku-Next: its package, and its developer's signing certificate. If it
@@ -423,18 +458,21 @@ need root.
    - **Install Shizuku-Next**: tap **Install**. The first time, Android asks whether Airplane Mode
      Code may install apps: allow it, then go back. Then Android asks you to install Shizuku-Next.
      If Play Protect asks, tap **More details**, then **Install anyway**.
-   - **Start Shizuku-Next** opens it. Tap **Start via Wireless debugging** and do what it says: it
-     shows how to turn on Developer options and Wireless debugging, and you type the pairing code
-     into its notification. It needs Wi-Fi.
-   - **Allow this app in Shizuku-Next** shows its permission prompt. Tap **Always allow**: *Allow
-     once* lasts only until Airplane Mode Code restarts.
+   - **Start Shizuku-Next**: before it sends you there, the row checks two things. If Developer
+     options are off, it says "First turn on Developer options. In About phone, tap Build number 7
+     times. Then come back.", with an **Open About phone** button. If the phone is not on Wi-Fi, it
+     says "Connect to Wi-Fi first. Wireless debugging needs it.", with **Open Wi-Fi**. Then tap
+     **Open Shizuku-Next**, tap **Start via Wireless debugging** and follow its steps: you type a
+     pairing code into its notification.
+   - **Allow this app in Shizuku-Next** shows its permission prompt. Tap **Always allow**. *Allow
+     once* ends when Airplane Mode Code restarts.
    - **Turn on phone screen access**: tap **Turn on**. With Shizuku's rights, the app does what you
      would otherwise do in Android's settings, for itself only: it allows its own restricted settings
      (`cmd appops set … ACCESS_RESTRICTED_SETTINGS allow`, as App info → ⋮ → Allow restricted
      settings does) and turns its own accessibility service on (`settings put secure
      enabled_accessibility_services`, keeping the ones you have on). If Android doesn't turn it on,
      the row opens Accessibility settings instead (see below).
-   - **Keep working after a restart** (optional) opens Shizuku-Next, where you turn on Settings →
+   - **Keep working after a phone restart** (optional) opens Shizuku-Next, where you turn on Settings →
      **Start on boot**. Then it starts by itself after a restart of the phone, once the phone is on
      Wi-Fi. You can skip it.
    With a Shizuku already on the phone, the first two rows are ticked, and the rows use its name.
@@ -525,10 +563,11 @@ sandbox   rish            exits with the command's exit status
 
 #### The phone screen: Claude drives apps in a picture-in-picture window
 
-<img src="../docs/images/phone-use.png" width="280" alt="Screenshot. Claude Code was asked whether wireless debugging is on. A small floating window in the corner shows the phone's Developer options, which Claude is using."> <img src="../docs/images/phone-use-open.png" width="280" alt="Screenshot of the same window opened to full size. A bar at the top says: Claude waits while you use the phone screen, with a button, Hand back to Claude.">
+<img src="../docs/images/phone-use.png" width="280" alt="Screenshot. Claude Code was asked whether wireless debugging is on. A small floating window in the corner shows the phone's Developer options, which Claude is using."> <img src="../docs/images/phone-use-open.png" width="280" alt="Screenshot of the same window opened to full size. A bar at the top says Claude waits while you use the phone screen, with a button, Hand back to Claude. Under it is the phone's Developer options page.">
 
 In the first picture, Claude uses the phone's settings in the floating window. In the second, the
-same window is open so that you can take over.
+same window is open so that you can take over. (That screenshot is from an earlier version. The
+bar now says "Claude is waiting for you", and it has a keyboard button.)
 
 Claude uses apps for you on a **separate virtual screen**. It appears in a small window that floats
 over everything, like a video. The apps that Claude opens run there and not on your screen, so you
@@ -612,8 +651,6 @@ Limits:
   controls.
 - While the phone is asleep, the apps on the phone screen pause too, and Claude is told. They
   continue when you turn the screen on again.
-- When you take control you can tap, scroll and go Back. No keyboard appears for text fields,
-  because it would type into the app on your own screen. Ask Claude to type instead.
 
 #### Be deliberate about turning it on
 
@@ -637,10 +674,13 @@ the sandbox can undo is in the Shizuku app: remove Airplane Mode Code's permissi
 ### App Development
 
 App Development lets Claude build Android apps on the phone that are ready to install. It can also
-take existing APKs apart (decompile them). To turn it on, go to ⋮ → **Settings** →
-**App Development** and tap **Download**. The checklist has three rows: the phone's libraries, the
-build tools, and apktool and jadx. It downloads about 450 MB of tools and copies about 260 MB of
-the phone's own libraries. This takes a few minutes, so use Wi-Fi.
+take existing APKs apart (decompile them). Its row in Settings says it uses about 700 MB. To turn it
+on, go to ⋮ → **Settings** → **App Development**. The checklist has three rows: **Copy the phone's
+libraries**, **Install the build tools**, and **Install apktool and jadx**. Nothing starts until
+you tap **Download** on the first row. Then it copies about 260 MB of the phone's own libraries and
+downloads about 450 MB of tools. This takes a few minutes, so use Wi-Fi and keep the app open.
+Each row shows what it is doing in plain words, such as "Installing Java…" or "Getting jadx…".
+The install scripts' full output is under **Details**.
 
 - **The build pipeline** (`android-sdk-install`) is Alpine's OpenJDK 17 (`javac`, `keytool`),
   Termux's aarch64 `aapt2`, the `d8` and `apksigner` jars, and Google's `android.jar`. Together
@@ -699,10 +739,13 @@ On those phones you need the **AICore Developer Preview** models. Go to Settings
 Developer options → AICore Settings → Enable AICore Developer Preview, then download a model in the
 AICore app. `offline status` lists each model with its limit.
 
-To turn it on, go to ⋮ → **Settings** → **Offline Model**. The checklist finds a model through
-AICore and ticks the row when a model with room for Claude Code is ready. Usually a model is on
-the phone already. If the phone's model is too small, the checklist says so and tells you what to
-do.
+To turn it on, go to ⋮ → **Settings** → **Offline Model**. If the phone has no AICore app, the row
+says **Not available on this phone** instead, and it can't be turned on. The checklist has two
+rows. **Find Gemini Nano** asks AICore for a model. If there is none, the row says "AICore has no
+model for this app on this phone." and what the phone needs. **Get a model ready** ticks when a
+model with room for Claude Code is ready. Usually a model is on the phone already. If not, tap
+**Download**, and AICore downloads one (a few GB, so use Wi-Fi). If the phone's model is too small,
+the row says so and tells you how to get more models.
 
 A model that AICore lists as "not downloaded" has to be requested once, even if the phone has it.
 The add-on does this by itself. If it turns out to be a real download of a few GB, you start it:
@@ -712,9 +755,10 @@ under the terminal.
 
 While the add-on is on, the Claude tab checks the connection each time Claude starts. With no
 working internet connection, Claude starts on the phone's model and says so. With a connection, it
-starts as usual on your Claude account. ⋮ → **Settings** → **Offline Model** has one choice:
+starts as usual on your Claude account. ⋮ → **Settings** → **Offline Model** has one choice, under
+the heading **Use the phone's model**. Models to get are under **More models**.
 
-<img src="../docs/images/settings-offline-model.png" width="320" alt="Illustration of the Offline Model settings screen: When offline is selected, Always is not. Below them, a row to get a model that is not downloaded yet.">
+<img src="../docs/images/settings-offline-model.png" width="320" alt="Illustration of the Offline Model settings screen. Under the heading Use the phone's model, When offline is selected and Always is not. Under the heading More models, a row to get a model that is not downloaded yet.">
 
 | ⋮ → Settings → Offline Model | The Claude tab runs on the phone's model |
 |---|---|
@@ -912,7 +956,7 @@ AICore    Gemini Nano          on the phone's AI chip; text back as it's written
   port. That is why every request must carry a token. The token is new each time the bridge starts,
   and it is in a file that only Airplane Mode Code's own uid can read. The bridge reads nothing after
   a request's headers until it has seen the token.
-- **Making it fit** (`Wire.kt`). `claude-offline` starts Claude Code with six tools. The bridge cuts
+- **Making it fit** (`Fitting.kt`). `claude-offline` starts Claude Code with six tools. The bridge cuts
   each tool's description to its first lines and keeps only the arguments that are useful on a
   phone. Claude Code's Grep, for example, takes fifteen arguments, and its Bash can run in the
   background or outside the sandbox. The model would read all of that on every turn. The
@@ -1122,7 +1166,8 @@ screen and the 32-bit proot loader.
 - A bundled symbol font for characters that the system fonts lack.
 - First-run setup that cannot run twice at the same time and continues after an interruption. It
   shows download and install progress, and installs bash, git, ripgrep, Python, Node.js and common
-  tools.
+  tools. Until Settings is first opened, a tip card over the key row says where the add-ons are
+  (`AddOnsTip`, `MainActivity.tipCard`).
 - Sandbox helper scripts are real files in `assets/helpers/`, not Kotlin strings.
 - `apk` reports real failures (exit codes) and streams its output. The edge and testing
   repositories are opt-in.
@@ -1151,11 +1196,16 @@ is *dynamic*: its interpreter is `/lib/ld-musl-aarch64.so.1`. Android has no loa
 path, and it does not let you create one without root. So the app uses proot with an Alpine rootfs.
 Because the build uses *musl*, that rootfs is a 4 MB tarball instead of a 400 MB Debian.
 
-### 2. `targetSdk = 28`, deliberately
+### 2. Android won't run programs from an app's own files
 
 Apps that target API 29 or later cannot run programs from their own writable data directory, and
-the sandbox depends on doing that. Termux solved it the same way. It is also why Airplane Mode Code
-is sideload-only: the Play Store requires a current target API.
+the sandbox depends on doing that. Cinder, like Termux before it, targeted API 28 to keep the old
+rule. Airplane Mode Code targets API 37: proot and its loader ship in the APK as native
+libraries (`jniLibs/arm64-v8a/libproot.so`, `libproot-loader.so`, with legacy packaging), which
+Android unpacks to the one directory an app may run programs from. Everything else, Claude Code
+included, runs under proot, whose loader maps each program into memory rather than asking Android
+to run the file. The nested proot that `sudo` and `apk` use is the same binary, bound into the
+sandbox at `/usr/local/applib`.
 
 ### 3. aapt silently renames `.gz` assets
 
@@ -1206,7 +1256,7 @@ You need:
 
 - JDK 17 or later;
 - the Android SDK with platform 37, and NDK r30 (`30.0.16248370`, for the small `libtermux.so`);
-- **Git LFS**, because `proot` and `rootfs.tgz` are LFS objects. A clone without LFS builds an APK
+- **Git LFS**, because proot's native libraries (`jniLibs`) and `rootfs.tgz` are LFS objects. A clone without LFS builds an APK
   full of pointer files that fails on its first run.
 
 The build uses Gradle 9.8, AGP 9.4 and Kotlin 2.4.
@@ -1218,13 +1268,23 @@ git clone https://github.com/hahnfeld/airplane-mode-code.git && cd airplane-mode
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-**Tests.** `./gradlew :app:testDebugUnitTest` runs the unit tests. They cover the Offline Model:
+**Tests.** `./gradlew :app:testDebugUnitTest` runs the unit tests. They cover the plain logic,
+apart from Android:
 
-- what the bridge makes of a request and of the model's answer (`WireTest`);
-- the bridge itself, over a real connection, with a scripted engine in place of the model
-  (`BridgeTest`);
-- the offline guard, against its table of commands (`GuardTest`; `sh tools/guard-test.sh` runs the
-  same table alone).
+- what Claude's brief says of what it can't reach (`AccessTest`); the sandbox's hostname, Alpine
+  branch and unpacking (`SandboxTest`); what `xdg-open` may hand another app (`SharedFilesTest`);
+  ⋮ → Recent sessions (`SessionsTest`);
+- what Remote Control's stopping means, and what its sessions are given (`RemoteControlTest`); what
+  the app ends of its own processes as Android's process limit nears (`ProcessGuardTest`);
+- Phone Use: the `phone` command's checks (`PhoneCommandsTest`), the phone screen's size
+  (`PhoneScreenSizeTest`), its checklist, with its Developer options and Wi-Fi checks
+  (`PhoneUseStepsTest`), and Shizuku-Next (`ShizukuNextTest`);
+- the add-ons tip under the terminal and setup's closing lines (`AddOnsTipTest`); App Development's
+  plain progress words for its scripts' lines (`DevProgressTest`);
+- the Offline Model: what the bridge makes of a request and of the model's answer, and fitting it
+  to a small model (`MessagesTest`); the bridge itself, over a real connection, with a scripted
+  engine in place of the model (`BridgeTest`); the offline guard, against its table of commands
+  (`GuardTest`; `sh tools/guard-test.sh` runs the same table alone).
 
 The model itself can only be tested on a phone. Run `offline check` in the Shell tab.
 
@@ -1265,7 +1325,8 @@ The module's Kotlin object implements `Module` (`module/Module.kt`) and override
 needs: an install for the first time it is turned on, prelude lines, request files, activity hooks.
 List it in `Modules.all`. Manifest components that only this module uses get
 `android:enabled="false"` and go in its `components`. The base (`MainActivity`, `SessionService`,
-`Sandbox`) reaches a module only through `Modules`. The iOS app's `AppModule` has the same shape.
+`Sandbox`) reaches a module only through `Modules`, except Phone Use's `ShizukuBridge` and
+`PhoneScreenActivity` (see `module/Module.kt`). The iOS app's `AppModule` has the same shape.
 
 **Claude Code updates.** The app needs no changes for these. Claude Code is in its standard native
 install in the sandbox's home (`/root/.local/bin/claude`). Its own update check slowed every start,
@@ -1273,8 +1334,13 @@ so it is off. Instead, the app runs `claude update` once a day as a separate san
 starts a minute after Claude does. `claude update` in the shell checks at once. ⋮ → Settings → Clean
 reinstall installs the latest release from the start.
 
-**Installing on Android 16–17.** Android 17 still installs apps that target API 24 or later, so
-targetSdk 28 is fine. I have tested the app on Android 17 (API 37). Two platform rules affect
+**Targeting Android 17.** The app targets API 37 and is tested on Android 17. What that target
+asks of it: it draws edge to edge and makes room for the bars and the keyboard itself (`Fitted`);
+Back goes through Android's predictive back callbacks; the phone's files need All files access
+(`MANAGE_EXTERNAL_STORAGE`) and the local network needs `ACCESS_LOCAL_NETWORK`, both of which the
+user allows (`Access`, and the lines Claude's brief gets while they're off); notifications are
+asked for at first start; Remote Control's retries use exact alarms, since only those may start
+its foreground service (type `specialUse`) when it isn't running. Two platform rules affect
 sideloading it, but not the code (see also [Installing](#installing)):
 
 - *Developer verification.* Since September 2026 in Brazil, Indonesia, Singapore and Thailand, and

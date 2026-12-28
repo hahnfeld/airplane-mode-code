@@ -22,4 +22,5 @@ case "$1" in
     request=$file ;;
 esac
 mkdir -p /root/.app-requests
-printf '%s\n' "$request" > /root/.app-requests/open-request.tmp && mv /root/.app-requests/open-request.tmp /root/.app-requests/open-request
+t=/root/.app-requests/open-request.$$.tmp   # its own, so two at once don't mix
+printf '%s\n' "$request" > "$t" && mv "$t" /root/.app-requests/open-request

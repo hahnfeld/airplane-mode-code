@@ -2,9 +2,32 @@ Airplane Mode Code runs Anthropic's own Claude Code CLI on your Android phone, i
 
 ## Install
 
-Download **airplane-mode-code-2.11.2.apk** below and open it on the phone. It installs over 2.11.1 and keeps your login and files. On the home screen its name is "Air Mode Code".
+Download **airplane-mode-code-2.12.0.apk** below and open it on the phone. It installs over 2.11.2 and keeps your login and files. On the home screen its name is "Air Mode Code".
 
-## What's new in 2.11.2
+**Updating?** Android no longer gives Claude your files by itself: turn on ⋮ → Settings → **Phone files** once. On Android 17, turn on **Local network** too if Claude should reach other devices on your Wi-Fi.
+
+## What's new in 2.12.0
+
+- **Built for Android 17.** The app now targets the newest Android instead of Android 9. It draws edge to edge, makes room for the keyboard itself, and Back follows Android's newest rules. Everything runs as before.
+- **Phone files.** Claude uses the phone's files (`/sdcard`, your Download folder) through Android's All files access. Setup asks, and you can skip it; the switch is in ⋮ → Settings → Phone files. When it's off, Claude knows, and says where to turn it on.
+- **Local network.** On Android 17, apps can't reach other devices on your Wi-Fi unless you allow it. ⋮ → Settings → Local network lets Claude ssh to a computer at home or reach a printer or a local server. Android asks about "nearby devices". The internet works without it.
+- **Setup asks for alerts.** It says what they are for, and you can skip it.
+- **Find the add-ons.** Until you first open Settings, a small tip above the keys says where they are. Tap it to see them.
+- **The full-size phone screen fills the window again**, and its keyboard opens from a text field or the keyboard glyph every time. Handing back brings the terminal's keyboard back.
+- **A nicer key row.** The keys look like keys, and the microphone and ⋮ match the app's other icons. With the keyboard down, only esc (to stop Claude), the microphone and ⋮ show; the other keys come back with the keyboard.
+- **Remote Control tries again while the app is closed.** It uses an exact alarm, because only that kind can start the app's service when the app isn't running.
+- **Phone Use says what it means first.** Before its checklist, a short dialog says what Claude can do with it and what setup takes (about 5 minutes).
+- **Phone Use's Start row checks first.** If Developer options are off or the phone isn't on Wi-Fi, the row says so and opens the right page, before it sends you to Shizuku-Next.
+- **Finish with Restart Claude.** When an add-on's checklist is done, tap **Restart Claude** (or **Later**) instead of Done and a second question.
+- **App Development waits for your tap.** Nothing is copied or downloaded until you tap **Download**, and its rows say what they're doing in plain words. Its Settings row says it uses about 700 MB.
+- **Offline Model on phones without AICore.** Settings says "Not available on this phone" instead of letting you turn on something that can't work. Its options screen now has headings.
+- **Clearer words.** Setup, Settings, the add-on checklists, dialogs and notifications use shorter, plainer English. Each add-on's checklist ends with how to try it. TalkBack reads the key row's keys by name.
+- **Slightly smaller.** proot ships once, inside the APK's native libraries.
+- **Your login stays on this phone.** Moving to a new phone with Android's transfer no longer copies the sandbox or your Claude login.
+- **The phone screen waits for you.** `phone stop`, or a switch to landscape, waits until you hand the screen back instead of closing it under you. `phone setup` turns phone screen access on by itself when Shizuku is running.
+- **Small fixes.** `apk update` works without sudo; Python's shared memory (`/dev/shm`) works; reopening the app after Quit starts Claude at once; Clean reinstall isn't offered while setup is working, and says exactly what it deletes and keeps.
+
+## New in 2.11.2
 
 - **Claude knows how to build an APK here again.** With App Development on, its brief names the build chain (javac, d8, aapt2, zip, apksigner), since there's no Gradle on the phone. 2.11.1's shorter briefs had left it out.
 

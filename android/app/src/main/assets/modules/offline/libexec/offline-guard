@@ -11,7 +11,7 @@
 # Only a command that can't mean anything but the internet is refused: one aimed at this phone
 # (localhost, a file, a folder) is let through, and so is anything this doesn't know. A wrong refusal
 # can't be overruled by the user, where a command let through only fails as it would have.
-# (tools/guard-test.sh has what's refused and what isn't, case by case.)
+# (offline-guard-test, beside this, has what's refused and what isn't, case by case.)
 input=$(cat)
 command=$(printf %s "$input" | jq -r '.tool_input.command // empty')
 # Where this session's last refusal is kept, to know a command that's being tried over and over (below).

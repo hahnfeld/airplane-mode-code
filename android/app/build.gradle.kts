@@ -25,12 +25,11 @@ android {
         // The full name stays the app's own (app info, Settings). A test build's app.appName is used for both.
         manifestPlaceholders["launcherLabel"] = localProperties.getProperty("app.appName") ?: "Air Mode Code"
         minSdk = 30
-        // Deliberately 28: apps targeting API 29+ cannot exec binaries out of their own
-        // writable data directory, which is exactly what the sandbox needs to do. Termux
-        // used the same approach. Sideload only — Play Store requires a current target.
-        targetSdk = 28
-        versionCode = 52
-        versionName = "2.11.2"
+        // Apps targeting API 29+ can't exec binaries from their own writable data directory: proot and its
+        // loader ship as jniLibs instead and run from nativeLibraryDir (Sandbox); proot maps the guest's binaries.
+        targetSdk = 37
+        versionCode = 53
+        versionName = "2.12.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -63,14 +62,13 @@ android {
 
     buildFeatures { aidl = true }   // IShellService, Phone Use's Shizuku user service interface
 
-    // targetSdk 28 is deliberate (see above) and this app is never published to Play.
-    // No AppCompat here either, so its advice on custom views doesn't apply.
-    lint { disable += listOf("ExpiredTargetSdkVersion", "AppCompatCustomView") }
+    // No AppCompat here, so its advice on custom views doesn't apply.
+    lint { disable += listOf("AppCompatCustomView") }
 
     // Assets are binaries and an already-gzipped tarball. Leaving aapt to compress them makes
     // AssetManager refuse to stream anything over ~1 MB, which is what broke the rootfs unpack.
     androidResources {
-        noCompress += listOf("tgz", "so", "2", "loader", "proot", "ttf")   // ttf: Font.Builder maps it in place
+        noCompress += listOf("tgz", "so", "2", "ttf")   // ttf: Font.Builder maps it in place
     }
 
     // libtermux, built from source so it's 16 KB page-aligned (see src/main/cpp/CMakeLists.txt).
@@ -78,8 +76,13 @@ android {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }
     }
     // terminal-emulator's AAR ships its own (4 KB-aligned) libtermux.so; ours is packaged first.
+    // Legacy packaging: Android unpacks the native libraries to nativeLibraryDir, proot and its loader
+    // among them, the one place this app may exec from (Sandbox).
     packaging {
-        jniLibs { pickFirsts += "lib/*/libtermux.so" }
+        jniLibs {
+            pickFirsts += "lib/*/libtermux.so"
+            useLegacyPackaging = true
+        }
     }
 
     compileOptions {

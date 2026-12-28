@@ -32,13 +32,13 @@ termux-install --no-deps d8 apksigner
 echo "==> android.jar for API $API (from Google)"
 # Google ships android.jar only inside the whole platform package (~60 MB). It's downloaded to /tmp,
 # checked, and only android.jar comes out of it; the zip goes however this ends (a failure too), and
-# what an interrupted run (or an older version of this, which unpacked it all) left goes first.
+# what an interrupted run left goes first.
 JAR="$SDK/platforms/android-$API/android.jar"
 if [ ! -f "$JAR" ]; then
   command -v unzip >/dev/null 2>&1 || apk add unzip >/dev/null || { echo "! could not install unzip (apk add unzip)"; exit 1; }
   zip=/tmp/platform.zip
   trap 'rm -f "$zip" "$JAR.part"' EXIT
-  rm -rf "$zip" /tmp/platform-x
+  rm -f "$zip"
   wget -O "$zip" "$PLATFORM_URL"   # show progress
   [ "$(sha256sum "$zip" | cut -d' ' -f1)" = "$PLATFORM_SHA256" ] || { echo "! platform download failed its checksum"; exit 1; }
   name=$(unzip -Z1 "$zip" | grep '/android\.jar$' | head -1)

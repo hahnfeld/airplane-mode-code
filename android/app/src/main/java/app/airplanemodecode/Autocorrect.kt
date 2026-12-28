@@ -57,7 +57,7 @@ class Autocorrect(ctx: Context, private val type: (String) -> Unit) : SpellCheck
         undo = null
         if (c == '\r'.code || c == '\n'.code) {
             if (worthChecking()) start(StringBuilder()) else reset()
-            check?.let { it.enter = true; main.postDelayed(giveUp, 500); return true }
+            check?.let { it.enter = true; main.postDelayed(giveUp, ENTER_WAIT_MS); return true }
             return false
         }
         // Retyping erases what came after the word character by character: give up past a line's
@@ -121,7 +121,8 @@ class Autocorrect(ctx: Context, private val type: (String) -> Unit) : SpellCheck
     }
 
     override fun onGetSentenceSuggestions(results: Array<SentenceSuggestionsInfo>?) {
-        val info = results?.firstOrNull()?.takeIf { it.suggestionsCount > 0 }?.getSuggestionsInfoAt(0) ?: return
+        // No word found in it, so no sequence to match: the word waiting goes as typed, rather than Enter waiting it out.
+        val info = results?.firstOrNull()?.takeIf { it.suggestionsCount > 0 }?.getSuggestionsInfoAt(0) ?: return finish(null)
         if (info.sequence == asked) finish(info)   // otherwise an answer that came too late
     }
 
@@ -150,6 +151,8 @@ class Autocorrect(ctx: Context, private val type: (String) -> Unit) : SpellCheck
 
     private companion object {
         const val DEL = "\u007f"   // what the terminal's backspace sends
+        /** The longest Enter waits for the last word's check. */
+        const val ENTER_WAIT_MS = 500L
         val PUNCTUATION = ".,!?;:".map { it.code }.toSet()
         const val TYPO_WITH_FIX = SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO or SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS
     }

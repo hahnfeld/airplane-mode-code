@@ -17,6 +17,8 @@ on:
 permissions:
   contents: write
 
+# Actions are pinned by commit, so a moved tag can't change what runs with the signing key.
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -24,15 +26,16 @@ jobs:
       run:
         working-directory: android
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
-          lfs: true   # proot and rootfs.tgz
+          lfs: true   # proot (jniLibs) and rootfs.tgz
           persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      # The JDK the build's toolchain asks for (app/build.gradle.kts), as on a developer's machine.
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3   # v4.9.1
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 17
 
       # A release is of main or of the version's own tag, and its notes are about this version.
       - name: Check the version
@@ -81,7 +84,7 @@ jobs:
           $(ls -d $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1) verify --print-certs "$APK" |
             grep -q 'SHA-256 digest: c748d46b3d4c230418a08797ce850aa8c2d78ac21d5478ebcf3e35d71dfb0708'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: apk
           path: ${{ env.APK }}

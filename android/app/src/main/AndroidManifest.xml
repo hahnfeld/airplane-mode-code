@@ -4,20 +4,33 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Shared storage, bound into the sandbox at /sdcard. With targetSdk 28 this is the legacy
-         full-access permission, the same one Termux's termux-setup-storage relies on. -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- Devices on the local network (Wi-Fi addresses, .local names), from Android 17: Settings → Local network (Access). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- The phone's files, bound into the sandbox at /sdcard: All files access, which the user turns on in Android's
+         Settings (setup's first row, or Settings → Phone files). -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Phone Use opens any app on the phone screen, and xdg-open any app for a file. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <!-- Remote Control's retries: only an exact alarm may start the service when it isn't running (RemoteSupervisor.retryIn). -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />   <!-- Android 12, before USE_EXACT_ALARM -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Remote Control, when it's on, starts again after the phone restarts (BootReceiver). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Phone Use: installs Shizuku-Next for the user, through Android's own prompt (ShizukuInstall). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- enableOnBackInvokedCallback: Back reaches the activities' own callbacks on Android 13 to 15 as on 16 and later.
+         No backup and no transfer to a new phone: allowBackup for Android 11, dataExtractionRules from 12. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:ignore="DataExtractionRules"
+        android:enableOnBackInvokedCallback="true"
         android:label="${appName}"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
@@ -42,7 +55,10 @@
              so being backgrounded is what would kill it. -->
         <service
             android:name=".SessionService"
-            android:exported="false" />
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Runs Claude Code sessions and Remote Control" />
+        </service>
 
         <!-- Starts Remote Control again, if it's on, after a restart of the phone or an update of the app: both end
              every process, and otherwise nothing runs until the app is opened. -->

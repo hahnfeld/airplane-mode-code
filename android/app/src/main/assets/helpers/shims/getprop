@@ -1,16 +1,15 @@
 #!/bin/sh
-# getprop, out of the box. Android's /system/bin tools are labelled so that this app's
-# SELinux domain may EXEC them but not open them for reading — which is exactly what a
-# linker shim inside proot needs, so that approach fails ("unable to open file"). The app
-# PROCESS, however, can Runtime.exec getprop fine, so the app snapshots its output to
-# /root/.app-requests/getprop.txt (see refreshSystemInfo, run on every sandbox launch). This shim
-# just reads that snapshot — instant, and it works without any /system access here.
+# getprop, by that bare name. /system/bin/getprop can't run in here: this app's SELinux domain may
+# exec Android's tools but not open them for reading, which proot needs. The app process runs
+# getprop itself and leaves its output at /root/.app-requests/getprop.txt on every sandbox launch
+# (Sandbox.refreshSystemInfo); this reads that snapshot.
 
 SNAP=/root/.app-requests/getprop.txt
-[ -f "$SNAP" ] || { echo "(getprop snapshot not ready yet)"; exit 0; }
+[ -f "$SNAP" ] || { echo "getprop: the app hasn't snapshotted the phone's properties yet" >&2; exit 1; }
 # getprop with no name (or a flag) lists everything; getprop <name> prints one value.
 if [ -z "$1" ] || [ "${1#-}" != "$1" ]; then
   cat "$SNAP"
 else
-  sed -n "s/^\[$1\]: \[\(.*\)\]$/\1/p" "$SNAP"
+  # Lines read "[name]: [value]"; the name is matched exactly, not as a pattern.
+  KEY="[$1]: [" awk 'index($0, ENVIRON["KEY"]) == 1 { v = substr($0, length(ENVIRON["KEY"]) + 1); sub(/\]$/, "", v); print v; exit }' "$SNAP"
 fi

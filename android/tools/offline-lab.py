@@ -36,6 +36,10 @@ REPORT = os.environ.get("LAB_REPORT", "/sdcard/Download/offline-lab.txt")
 #   compaction against 3 of 6. In the app.
 #   The line on the network kept current in every request, and a word after the user's message once the
 #   phone is back online: a session begun offline tried the network again 3 of 4, against 0 of 4. In the app.
+#   (In detail: with the line written once as a session started, as claude-offline did, a session begun offline went
+#   on saying it had no connection after the phone was back online, 3 times of 3, and with the line kept current
+#   tried again each time. Then a request to fetch a page, put four ways, was tried again once back online 0 of 4
+#   with the line alone, and 3 of 4 with the word after the request as well.)
 #   curl named among what's installed, and a line for a phone that's online saying to use it for what the
 #   user asks for: went to the network for 8 of 8 requests, against 4 of 8. In the app.
 # December 2026, six questions about the world (the "know" task), which the model met with a question back ("which

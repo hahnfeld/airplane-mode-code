@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Behind everything, and the bars on top of it: the key row, Settings' title bar. -->
-    <color name="ground">#15130F</color>
-    <color name="bar">#1D1A15</color>
-    <!-- colorAccent: switches, radio buttons and dialogs' buttons in the app's orange (Checklist.ORANGE). -->
     <style name="Theme.App" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">@color/ground</item>
-        <item name="android:navigationBarColor">@color/bar</item>
+        <!-- Clear: the screens draw what's under the bars themselves (Fitted), ground under the status bar, bar under the navigation bar. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/ground</item>
-        <item name="android:colorAccent">#E07A3A</item>
+        <!-- Switches, radio buttons and dialogs' buttons, in the app's orange. -->
+        <item name="android:colorAccent">@color/accent</item>
     </style>
 </resources>
