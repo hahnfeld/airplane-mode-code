@@ -2,11 +2,15 @@ Airplane Mode Code runs Anthropic's own Claude Code CLI on your Android phone, i
 
 ## Install
 
-Download **airplane-mode-code-2.12.2.apk** below and open it on the phone. It installs over 2.12.1 and earlier, and keeps your login and files. On the home screen its name is "Air Mode Code".
+Download **airplane-mode-code-2.12.3.apk** below and open it on the phone. It installs over 2.12.2 and earlier, and keeps your login and files. On the home screen its name is "Air Mode Code".
 
 **Updating from 2.11 or earlier?** Android no longer gives Claude your files by itself: turn on ⋮ → Settings → **Phone files** once. On Android 17, turn on **Local network** too if Claude should reach other devices on your Wi-Fi.
 
-## What's new in 2.12.2
+## What's new in 2.12.3
+
+- **Claude closes the phone screen when it's done.** Its brief says again that the phone screen and its apps stay open until `phone stop`.
+
+## New in 2.12.2
 
 - **Smoother Phone Use.** Claude is told again how the phone screen works: open an app, act and look (each action already shows the next screen), read long lists with `phone read`, and use a screenshot for elements with no name. 2.11.1 had cut this down too far.
 - **Long text isn't mistaken for clipped text.** `phone ui` marks text it shortens with …, and Claude is told `phone read` gives more.
