@@ -271,8 +271,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             val line = runCatching { Modules.status(this@MainActivity) }.getOrNull()
             if (line != strip.text.toString()) strip.text = line.orEmpty()
             strip.visibility = if (line == null) View.GONE else View.VISIBLE
-            showTip(AddOnsTip.shows(terminal = Terminals.current != null, checklist = checklist != null,
-                seen = prefs(this@MainActivity).getBoolean(AddOnsTip.SEEN, false)))
+            val terminal = Terminals.current != null
+            val seen = prefs(this@MainActivity).getBoolean(AddOnsTip.SEEN, false)
+            if (terminal && !seen && !claudeOnboarded) checkOnboarded()
+            showTip(AddOnsTip.shows(terminal, checklist = checklist != null, seen = seen, onboarded = claudeOnboarded))
             main.postDelayed(this, 1000)
         }
     }
@@ -574,6 +576,17 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
             setPadding(sp(8f), sp(8f), sp(8f), sp(8f))
             addView(card, LinearLayout.LayoutParams(-1, -2))
         }
+    }
+
+    /** Claude Code's first run is over ([AddOnsTip.onboarded]): once it is, it stays so. Read off the main thread, every few seconds while it matters. */
+    @Volatile private var claudeOnboarded = false
+    private var onboardedAsked = 0L
+    private fun checkOnboarded() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - onboardedAsked < ONBOARDED_POLL_MS) return
+        onboardedAsked = now
+        val config = sandbox.hostFile("/root/.claude.json")
+        thread { if (AddOnsTip.onboarded(readSandboxFile(config, limit = 16 shl 20))) claudeOnboarded = true }
     }
 
     /** The tip, shown or put away. */
@@ -1018,6 +1031,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient {
         private const val AUTOCORRECT = "autocorrect"
         /** How often Remote Control's tab is looked at for the answer to its question ([awaitAnswer]). */
         private const val POLL_MS = 1_000L
+        /** How often the add-ons tip asks whether Claude Code's first run is over. */
+        private const val ONBOARDED_POLL_MS = 3_000L
         /** How long its session may take to be in place, before the answer is no longer waited for. */
         private const val START_WAIT_MS = 30_000L
         /** After yes to Claude Code's question, how long its tab stays to show it starting, before Settings comes back. */

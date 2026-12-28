@@ -105,7 +105,8 @@ Setup runs as a checklist:
 If setup stops or fails, it continues from the first row without a tick. When it is done, Claude
 Code starts. Type `/login`, and finish signing in when the phone's browser opens.
 
-Until you first open Settings, a tip sits above the key row: "Try the add-ons.
+Once Claude Code has finished its own first run (theme and sign-in), and until you first open
+Settings, a tip sits above the key row: "Try the add-ons.
 Claude can use apps, build apps and work offline. Tap ⋮, then Settings." Tap the tip to open
 Settings at Add-ons, or tap ✕ to close it. After you open Settings once, from anywhere, the tip does
 not come back. It takes its own space, so it never covers the terminal.
@@ -1166,7 +1167,8 @@ screen and the 32-bit proot loader.
 - A bundled symbol font for characters that the system fonts lack.
 - First-run setup that cannot run twice at the same time and continues after an interruption. It
   shows download and install progress, and installs bash, git, ripgrep, Python, Node.js and common
-  tools. Until Settings is first opened, a tip card over the key row says where the add-ons are
+  tools. Once Claude Code's own first run is over (`hasCompletedOnboarding` in its config, read
+  only) and until Settings is first opened, a tip card over the key row says where the add-ons are
   (`AddOnsTip`, `MainActivity.tipCard`).
 - Sandbox helper scripts are real files in `assets/helpers/`, not Kotlin strings.
 - `apk` reports real failures (exit codes) and streams its output. The edge and testing
