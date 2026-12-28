@@ -230,9 +230,11 @@ CONTROL = {"Cc", "Cf", "Zl", "Zp", "Co", "Cs"}
 def clean(text, limit=120):
     """Text an app put on screen, made safe to list: on one line, without control or format
     characters (an app could otherwise draw lines of its own that look like elements or
-    messages), at most `limit` characters."""
+    messages), at most `limit` characters, a cut marked with … (so a long line isn't taken for the
+    app's own clipping)."""
     text = "".join(" " if unicodedata.category(c) in CONTROL else c for c in str(text or ""))
-    return " ".join(text.replace('"', "'").split())[:limit]
+    text = " ".join(text.replace('"', "'").split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 LINE = re.compile(r"^(?P<indent> *)(?P<type>[A-Za-z0-9]+)(?P<rest>.*?),? *"
